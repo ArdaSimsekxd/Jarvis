@@ -40,7 +40,7 @@ html, body { margin: 0; }
 body {
   min-height: 100vh; min-height: 100dvh; color: var(--text); font: 400 16px/1.5 var(--sans); -webkit-font-smoothing: antialiased;
   background: radial-gradient(130% 55% at 50% -12%, #0e151a 0%, var(--bg) 62%) fixed, var(--bg);
-  padding: 0 max(18px, env(safe-area-inset-right)) calc(118px + env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
+  padding: 0 max(18px, env(safe-area-inset-right)) calc(164px + env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
 }
 a { color: var(--ice); text-decoration: none; }
 a:hover { text-decoration: underline; text-underline-offset: 3px; }
@@ -208,11 +208,22 @@ footer { margin-top: 44px; text-align: center; font: 500 11px var(--mono); lette
 .convo { display: none; border-bottom: 1px solid var(--line); }
 .dock.open .convo { display: block; animation: rise .22s var(--ease); }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
-.convohead { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 10px 8px 14px; }
-.convohead > span:first-child { font: 400 10.5px var(--wide); letter-spacing: .24em; color: var(--text-2); }
 .quick { display: flex; gap: 6px; }
-.chatlog { display: flex; flex-direction: column; gap: 8px; max-height: min(50vh, 460px); max-height: min(calc(var(--vvh, 100vh) * .5), 460px);
-  overflow-y: auto; overscroll-behavior: contain; padding: 4px 14px 14px; }
+.chatlog { display: flex; flex-direction: column; gap: 8px; max-height: min(50vh, 460px); max-height: min(calc(var(--vvh, 100vh) * .45), 460px);
+  overflow-y: auto; overscroll-behavior: contain; padding: 14px; }
+/* Sohbet, Otobüs ve Tramvay: yazma çubuğunun üstünde hep görünür */
+.dockbar { display: flex; gap: 6px; padding: 8px 8px 0; overflow-x: auto; scrollbar-width: none; }
+.dockbar::-webkit-scrollbar { display: none; }
+.chip { position: relative; flex: 0 0 auto; min-height: 34px; padding: 0 12px 0 10px; gap: 7px; border-radius: 999px; white-space: nowrap;
+  font: 500 13.5px/1 var(--sans); color: var(--text-2); }
+.chip:hover { color: var(--text); }
+.chip svg.i { width: 16px; height: 16px; }
+.chip .caret { width: 14px; height: 14px; margin-left: -2px; color: var(--text-3); transition: transform .2s var(--ease); }
+.dock.open #convoToggle { color: var(--ice); border-color: var(--ice-line); background: var(--ice-dim); }
+.dock.open #convoToggle .caret { color: var(--ice); transform: rotate(180deg); }
+#convoToggle.unread::after { content: ""; position: absolute; top: -2px; right: -2px; width: 10px; height: 10px; border-radius: 50%;
+  background: var(--ice); border: 2px solid var(--surface); }
+@media (pointer: coarse) { .chip { min-height: 38px; } }
 .msg { max-width: 86%; padding: 9px 12px; border-radius: 12px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.5; }
 .msg.me { align-self: flex-end; background: var(--ice-dim); border: 1px solid rgba(142, 205, 240, .24); border-bottom-right-radius: 4px; }
 .msg.bot { align-self: flex-start; background: var(--surface-2); border: 1px solid var(--line); border-bottom-left-radius: 4px; }
@@ -221,13 +232,12 @@ footer { margin-top: 44px; text-align: center; font: 500 11px var(--mono); lette
 #micState { margin: 0; padding: 8px 14px 0; font-size: 13px; }
 #micState:empty { display: none; }
 .chatform { display: flex; align-items: center; gap: 4px; padding: 6px; }
-.chatform input[type=text] { flex: 1 1 auto; border: 0; background: transparent; padding: 0 6px; }
+.chatform input[type=text] { flex: 1 1 auto; border: 0; background: transparent; padding: 0 10px; }
 .chatform input[type=text]:focus { box-shadow: none; }
 .ico { width: 44px; min-height: 44px; padding: 0; border-color: transparent; color: var(--text-2); }
 .ico:hover { color: var(--text); border-color: var(--line-2); }
 .ico.primary { color: #061017; border-color: var(--ice); }
 .ico.primary:hover { color: #061017; }
-.dock.open #convoToggle { color: var(--ice); }
 .mic { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .mic.rec { color: var(--red); border-color: var(--red); background: rgba(239, 107, 92, .12); animation: rec 1.1s ease-in-out infinite; }
 @keyframes rec { 50% { border-color: rgba(239, 107, 92, .25); } }
@@ -413,18 +423,15 @@ footer { margin-top: 44px; text-align: center; font: 500 11px var(--mono); lette
     <div class="dock" id="dock">
       <div class="dockin">
         <div class="convo" id="convo">
-          <div class="convohead"><span>KONUŞMA</span>
-            <span class="quick">
-              <button type="button" id="bus" class="mini" title="Yakınımdaki durağa gelen otobüsler (konumunu bir kez kullanır)">Otobüs</button>
-              <button type="button" id="tram" class="mini" title="Yakınımdaki tramvay durağı (konumunu bir kez kullanır)">Tramvay</button>
-              <button type="button" id="convoClose" class="mini" aria-label="Konuşmayı kapat">Kapat</button>
-            </span>
-          </div>
           <div class="chatlog" id="chatlog" aria-live="polite"></div>
         </div>
         <div class="toast" id="micState" aria-live="polite"></div>
+        <div class="dockbar">
+          <button type="button" class="chip" id="convoToggle" aria-expanded="false" aria-controls="convo" title="Konuşma geçmişini aç ya da kapat"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Sohbet<svg class="i caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button>
+          <button type="button" class="chip" id="bus" title="Yakınımdaki durağa gelen otobüsler (konumunu bir kez kullanır)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="15" rx="3"/><path d="M5 11h14"/><path d="M8 18v3"/><path d="M16 18v3"/><path d="M8.5 14.5h.01"/><path d="M15.5 14.5h.01"/></svg>Otobüs</button>
+          <button type="button" class="chip" id="tram" title="Yakınımdaki tramvay durağı (konumunu bir kez kullanır)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 2h8"/><path d="M12 2v4"/><rect x="6" y="6" width="12" height="12" rx="3"/><path d="M6 12h12"/><path d="M9 18l-2 3"/><path d="M15 18l2 3"/></svg>Tramvay</button>
+        </div>
         <form class="chatform" id="chatForm" autocomplete="off">
-          <button type="button" class="ico" id="convoToggle" aria-label="Konuşmayı aç" aria-expanded="false" aria-controls="convo"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></button>
           <input type="text" id="chatInput" placeholder="Jarvis'e yaz…" maxlength="1000" aria-label="Jarvis'e mesaj" enterkeyhint="send">
           <button type="button" id="mic" class="ico mic" aria-label="Basılı tut ve konuş" title="Basılı tut ve konuş (ya da dokun, konuş, yeniden dokun)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M18.5 11a6.5 6.5 0 0 1-13 0"/><path d="M12 17.5V21"/></svg></button>
           <button type="submit" class="ico primary" aria-label="Gönder"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5"/><path d="M5.5 11.5L12 5l6.5 6.5"/></svg></button>
@@ -1204,16 +1211,16 @@ footer { margin-top: 44px; text-align: center; font: 500 11px var(--mono); lette
   drawChat();
 
   // Yazma çubuğu ekranın altında hep durur; konuşma geçmişi üstünde açılıp kapanır.
+  // Sohbet, Otobüs ve Tramvay düğmeleri çubuğun üstünde hep görünür.
   function openConvo(on) {
     var dock = $("dock");
+    if (on) $("convoToggle").classList.remove("unread");
     if (on === dock.classList.contains("open")) return;
     dock.classList.toggle("open", on);
     $("convoToggle").setAttribute("aria-expanded", on ? "true" : "false");
-    $("convoToggle").setAttribute("aria-label", on ? "Konuşmayı kapat" : "Konuşmayı aç");
     if (on) { stick = true; keepBottom(); }
   }
   $("convoToggle").addEventListener("click", function () { openConvo(!$("dock").classList.contains("open")); });
-  $("convoClose").addEventListener("click", function () { openConvo(false); });
   $("chatInput").addEventListener("focus", function () { openConvo(true); });
   // iPhone'da klavye açılınca çubuk klavyenin üstüne çıkar, geçmiş görünür alana sığar
   function viewport() {
@@ -1251,6 +1258,9 @@ footer { margin-top: 44px; text-align: center; font: 500 11px var(--mono); lette
         history = log.slice(-40);
         try { localStorage.setItem(CHAT, JSON.stringify(history)); } catch (e) {}
         drawChat();
+        // Başka cihazdan yeni cevap geldiyse ve konuşma kapalıysa Sohbet düğmesinde nokta yanar
+        var last = history[history.length - 1];
+        if (last && last.w === "bot" && !$("dock").classList.contains("open")) $("convoToggle").classList.add("unread");
       })
       .catch(function () {});
   }
