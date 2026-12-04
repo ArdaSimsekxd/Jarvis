@@ -32,7 +32,7 @@ There is no build or lint step. Deployment happens only in CI. A push to `main` 
 - `fetch`: `/telegram` (a webhook checked against `WEBHOOK_SECRET`; the work runs in `waitUntil` and the handler answers `ok` at once), `/panel*` (the web panel / iPhone PWA) and `/pc/*` (the Windows agent).
 - `scheduled`: a 2-minute cron runs reminders, `runSchedule`, fitness booking, date scanning, quake, cargo, and bus/tram crawling in parallel. Each piece has its own `.catch`, so one failure does not stop the others.
 - `runSchedule` makes the worker the real scheduler for the Python jobs. With `GH_TOKEN` (the `DISPATCH_TOKEN` secret) set, it fires `workflow_dispatch` on time, because GitHub's own cron can lag by hours. The workflow crons are only a fallback. The morning and evening jobs use an `actions/cache` marker so they send once a day.
-- Storage: KV (`env.KV`) uses prefixed keys such as `rem:` (one key per reminder), `mem:notes`, `fit:state`, `ai:*`, `sched:*`, `cache:*` and `panel:key`. Most modules export a `*_KEY` constant. The `PcHub` Durable Object (`src/pc.js`) holds the WebSocket to the PC agent, the panel chat log, Web Push subscriptions, panel login codes, a short-lived cache and uploaded files.
+- Storage: KV (`env.KV`) uses prefixed keys such as `rem:` (one key per reminder), `mem:notes`, `fit:state`, `ai:*`, `sched:*`, `cache:*` and `panel:key`. Most modules export a `*_KEY` constant. The `PcHub` Durable Object (`src/pc.js`) holds the WebSocket to the PC agent, the panel chat log, Web Push subscriptions, panel login codes and a short-lived cache.
 - The Python→worker bridge: `jarvis/recent_mail.py` writes `mail:recent` into KV through the Cloudflare REST API. That key must match `MAIL_KEY` in `worker/src/logic.js`.
 
 ### The `ctx` object and commands
@@ -65,7 +65,7 @@ Background work goes into the `scheduled` `Promise.all`. A new secret also has t
 
 ### Panel and PC agent
 
-- `src/panel.js` serves the panel's data API. `src/panel_page.js` is one large `String.raw` HTML/JS template, so do not use `${` in it. Untrusted text (mail subjects and similar) must be rendered with `textContent`. The panel's secret key lives in the URL `#` fragment.
+- `src/panel.js` serves the panel's data API. `src/panel_page.js` is one large `String.raw` HTML/JS template, so do not use `${` in it. Its `PANEL_VERSION` is a hash of the page; `/panel/api` returns it as `v`, and an open page whose version differs reloads itself. Untrusted text (mail subjects and similar) must be rendered with `textContent`. The panel's secret key lives in the URL `#` fragment.
 - `pc/jarvis_pc.py` is the Windows agent. Users download it through `/pc bağla`. The worker fetches it from `raw.githubusercontent.com/.../main/pc/jarvis_pc.py` and fills in the `PAIRING = ""` line (`injectPairing`), so changes reach users only after they merge to `main`. Bump `VERSION` on protocol changes. It runs only allowlisted operations, never arbitrary commands. Keep it that way.
 
 ## Constraints that shape the code

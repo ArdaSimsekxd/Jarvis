@@ -3,7 +3,7 @@ import { test } from "node:test";
 import {
   MAX_PANEL_AUDIO, PANEL_KEY, buildPanel, cmdPanel, isWav, greeting, handlePanel, homeworkItems, lessonDays, mailList, menuItems, upcomingItems,
 } from "../src/panel.js";
-import { PANEL_HTML } from "../src/panel_page.js";
+import { PANEL_HTML, PANEL_VERSION } from "../src/panel_page.js";
 import { parseSchedule, trToMs } from "../src/logic.js";
 
 const NOW = trToMs(2026, 11, 22, 1, 40);   // Pazar gecesi
@@ -119,6 +119,14 @@ test("panel sayfası boş gelir, veriler anahtarsız okunamaz", async () => {
   assert.equal(await handlePanel(req("/baska"), ctx, SRC), null);
 });
 
+test("panel sayfası kendi sürümünü taşır; harcama ve dosyalar bölümü yok", () => {
+  assert.match(PANEL_VERSION, /^[0-9a-z]+$/);
+  assert.ok(PANEL_HTML.includes(`var BUILD = "${PANEL_VERSION}";`), "sürüm sayfaya yazılır");
+  assert.ok(!PANEL_HTML.includes("__SURUM__"));
+  for (const gone of ["HARCAMA", "DOSYALAR", "renderFiles", "/panel/file/"]) assert.ok(!PANEL_HTML.includes(gone), gone);
+  assert.ok(PANEL_HTML.includes("if (stale(data.v)) return;"));
+});
+
 test("panel verisi toplanır ve kısa süre saklanır", async () => {
   const { ctx, store } = panelCtx();
   let canvasCalls = 0;
@@ -133,6 +141,8 @@ test("panel verisi toplanır ve kısa süre saklanır", async () => {
   assert.deepEqual(data.upcoming.map((u) => u.text), ["Not"]);
   assert.deepEqual(data.mails, [{ id: "7", from: "B", subject: "S", at: 1, preview: "Selam Tamamı burada.", more: true }]);
   assert.deepEqual(data.pc, { paired: true, online: true });
+  assert.equal(data.files, undefined, "Dosyalar bölümü kaldırıldı");
+  assert.equal(data.v, PANEL_VERSION, "açık kalmış eski sayfa sürümü karşılaştırır");
   assert.ok(store.has("canvas") && store.has("data"));
 
   await buildPanel(ctx, src);

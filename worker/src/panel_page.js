@@ -1,6 +1,6 @@
 // Jarvis panelinin sayfası. Sayfa veri içermez: verileri adresin # kısmındaki gizli anahtarla /panel/api'den okur.
 // Bütün yazılar textContent ile basılır (mail konusu gibi dışarıdan gelen yazılar HTML olarak çalışmaz).
-export const PANEL_HTML = String.raw`<!doctype html>
+const PAGE = String.raw`<!doctype html>
 <html lang="tr">
 <head>
 <meta charset="utf-8">
@@ -122,7 +122,6 @@ button:disabled { opacity: .4; cursor: default; box-shadow: none; }
 .toast { min-height: 22px; margin-top: 10px; color: var(--cyan); font-size: 15px; }
 
 .card.full { grid-column: 1 / -1; }
-.dl { display: inline-block; margin-top: 4px; padding: 4px 12px; border: 1px solid var(--cyan); border-radius: 3px; font: 600 13px var(--head); letter-spacing: .14em; }
 .chatlog { max-height: 300px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 4px; margin-bottom: 10px; }
 .msg { max-width: 88%; padding: 8px 12px; border-radius: 10px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 16px; }
 .msg.me { align-self: flex-end; background: rgba(63, 216, 255, .16); border: 1px solid var(--line); }
@@ -329,7 +328,6 @@ input[type=date] { font: 500 16px var(--body); color: var(--text); background: r
         </div>
         <div class="toast" id="toast"></div>
       </section>
-      <section class="card"><h2>DOSYALAR <span class="count" id="cFiles"></span></h2><div id="files"></div></section>
     </main>
     <footer id="foot"></footer>
   </div>
@@ -345,6 +343,19 @@ input[type=date] { font: 500 16px var(--body); color: var(--text); background: r
 (function () {
   "use strict";
   var STORE = "jarvis-panel-key";
+  var BUILD = "__SURUM__";   // sunucu sayfayı gönderirken doldurur
+
+  // Jarvis'in yeni sürümü kurulduysa sayfa kendini yeniler (ana ekrandaki uygulama eski sayfada kalmasın).
+  // Dakikada en fazla bir kez: bir sorun olursa döngüye girmez.
+  function stale(v) {
+    if (!v || v === BUILD) return false;
+    try {
+      if (Date.now() - Number(sessionStorage.getItem("jarvis-yenilendi") || 0) < 60000) return false;
+      sessionStorage.setItem("jarvis-yenilendi", String(Date.now()));
+    } catch (e) { return false; }
+    location.reload();
+    return true;
+  }
   var key = location.hash.replace(/^#/, "");
   try {
     if (key) localStorage.setItem(STORE, key); else key = localStorage.getItem(STORE) || "";
@@ -962,25 +973,6 @@ input[type=date] { font: 500 16px var(--body); color: var(--text); background: r
     box.appendChild(ul);
   }
 
-  function size(n) { return n >= 1048576 ? (n / 1048576).toFixed(1).replace(".", ",") + " MB" : Math.max(1, Math.round(n / 1024)) + " KB"; }
-  function renderFiles(data) {
-    var box = $("files"), ul = el("ul", "list"), files = data.files || [];
-    box.textContent = "";
-    $("cFiles").textContent = files.length ? String(files.length) : "";
-    if (!files.length) return empty(box, "Bilgisayardan dosya istemek için yaz: \"bilgisayardan devre raporunu getir\"");
-    files.forEach(function (f) {
-      var w = el("span");
-      w.appendChild(el("span", null, f.name));
-      if (/^\/panel\/file\/[0-9a-f]+\?t=[\w-]+$/.test(f.url)) {
-        var a = el("a", "dl", "İNDİR");
-        a.href = f.url; a.target = "_blank"; a.rel = "noopener";
-        w.appendChild(el("br")); w.appendChild(a);
-      }
-      ul.appendChild(row(left(f.exp).replace(" geçti", "") + " kaldı", w, size(f.size)));
-    });
-    box.appendChild(ul);
-  }
-
   var pcOnline = false;
   function renderPc(data) {
     var pc = data.pc, dot = $("pcDot"), text = $("pcText");
@@ -995,7 +987,7 @@ input[type=date] { font: 500 16px var(--body); color: var(--text); background: r
     $("greet").textContent = data.greeting + ".";
     $("dotCanvas").className = "dot " + (data.canvas ? "on" : "off");
     var left = renderLessons(data);
-    renderHomework(data); renderUpcoming(data); renderReminders(data); renderAklimda(data); renderAni(data); renderMails(data); renderMenu(data); renderPc(data); renderFiles(data);
+    renderHomework(data); renderUpcoming(data); renderReminders(data); renderAklimda(data); renderAni(data); renderMails(data); renderMenu(data); renderPc(data);
     var late = data.homework.filter(function (h) { return h.overdue; }).length;
     var soon = data.homework.filter(function (h) { return !h.overdue && h.due - Date.now() < 3 * 864e5; }).length;
     var parts = [];
@@ -1263,7 +1255,6 @@ input[type=date] { font: 500 16px var(--body); color: var(--text); background: r
       var d = {};
       try { d = JSON.parse(ev.data); } catch (e) { return; }
       if (d.tip === "yenile") load();
-      if (d.tip === "dosya") { load(); $("foot").textContent = "📄 " + String(d.name || "Dosya") + " hazır: Dosyalar bölümünden indir."; }
       if (d.tip === "bulundu") $("foot").textContent = "📱 Telefon bulundu, bildirimler durdu.";
       if (d.tip === "pc") renderPc({ pc: { paired: true, online: d.online } });
     };
@@ -1362,6 +1353,7 @@ input[type=date] { font: 500 16px var(--body); color: var(--text); background: r
         return res.json();
       })
       .then(function (data) {
+        if (stale(data.v)) return;
         $("gate").classList.add("hidden");
         $("app").classList.remove("hidden");
         render(data);
@@ -1402,3 +1394,13 @@ input[type=date] { font: 500 16px var(--body); color: var(--text); background: r
 </script>
 </body>
 </html>`;
+
+// Sayfanın sürümü içeriğinden hesaplanır: sayfa değişip yeniden kurulunca değişir. Açık kalmış eski sayfa
+// /panel/api'den gelen sürümü kendi sürümüyle karşılaştırır, farklıysa kendini yeniler.
+function fnv(text) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+  return (h >>> 0).toString(36);
+}
+export const PANEL_VERSION = fnv(PAGE);
+export const PANEL_HTML = PAGE.replace("__SURUM__", PANEL_VERSION);
