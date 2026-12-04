@@ -457,15 +457,15 @@ def open_thing(what, cfg):
     return f"🚀 Açıyorum: {what}"
 
 
-def send_to_panel(cfg, path):
+def send_fetched(cfg, path):
     try:
-        upload(cfg, path, "panel", Path(path).name)
+        upload(cfg, path, "getir", Path(path).name)
     except Exception as err:   # noqa: BLE001 - kullanıcıya kısa haber yeter
-        log(f"dosya panele gönderilemedi: {err}")
+        log(f"dosya Telegram'a gönderilemedi: {err}")
 
 
 def fetch_file(cfg, arg):
-    """'getir devre raporu' adına en yakın dosyayı panele gönderir; 'getir 2' son aramadan seçer."""
+    """'getir devre raporu' adına en yakın dosyayı Telegram'a gönderir; 'getir 2' son aramadan seçer."""
     global last_found
     arg = arg.strip()
     if arg.isdigit():
@@ -489,8 +489,8 @@ def fetch_file(cfg, arg):
         path, size, _ = found[0]
     if size > MAX_FILE:
         return f"{Path(path).name} çok büyük ({human_size(size)}); en fazla 45 MB gönderebilirim."
-    threading.Thread(target=send_to_panel, args=(cfg, path), daemon=True).start()
-    return f"📄 {Path(path).name} ({human_size(size)}) buldum, panele gönderiyorum."
+    threading.Thread(target=send_fetched, args=(cfg, path), daemon=True).start()
+    return f"📄 {Path(path).name} ({human_size(size)}) buldum, Telegram'a gönderiyorum."
 
 
 def send_file(cfg, path, size):

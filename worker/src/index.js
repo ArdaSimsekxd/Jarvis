@@ -637,8 +637,8 @@ export default {
       return env.PC.get(env.PC.idFromName("pc")).fetch(new Request(request, { headers }));
     }
     // Jarvis paneli: sayfa herkese açık ama boş; veriler yalnızca gizli anahtarla okunur
-    // Telefondaki uygulamanın canlı bağlantısı ve bilgisayardan gelen dosyalar (anahtar kontrolünü PcHub yapar)
-    if (url.pathname === "/panel/live" || url.pathname.startsWith("/panel/file/")) {
+    // Telefondaki uygulamanın canlı bağlantısı (anahtar kontrolünü PcHub yapar)
+    if (url.pathname === "/panel/live") {
       return env.PC ? env.PC.get(env.PC.idFromName("pc")).fetch(request) : new Response("yok", { status: 404 });
     }
     if (url.pathname === "/panel" || url.pathname.startsWith("/panel/")) {

@@ -6,7 +6,7 @@ import { MAIL_KEY, WEEKDAYS, dateKey, esc, isMissing, isSubmitted, oneLine, plai
 import { loadMemory } from "./memory.js";
 import { dateSuggestions, remindNote } from "./dates.js";
 import { loadState, wantedSlots } from "./fitness.js";
-import { PANEL_HTML } from "./panel_page.js";
+import { PANEL_HTML, PANEL_VERSION } from "./panel_page.js";
 import { ICON_180, ICON_512 } from "./app_icons.js";
 
 export const PANEL_KEY = "panel:key";
@@ -193,14 +193,12 @@ export async function buildPanel(ctx, src) {
   });
 
   const pcPart = ctx.pc ? ctx.pc.call("status").catch(() => null) : Promise.resolve(null);
-  const filesPart = ctx.pc ? ctx.pc.call("files").then((r) => r.files ?? []).catch(() => []) : Promise.resolve([]);
-  const [canvas, data, pc, files] = await Promise.all([canvasPart, dataPart, pcPart, filesPart]);
+  const [canvas, data, pc] = await Promise.all([canvasPart, dataPart, pcPart]);
   return {
-    now, greeting: greeting(now),
+    now, greeting: greeting(now), v: PANEL_VERSION,
     homework: canvas.homework, canvas: canvas.ok,
     ...data,
     pc: pc ? { paired: Boolean(pc.paired), online: Boolean(pc.online) } : null,
-    files,
   };
 }
 
