@@ -1,0 +1,85 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+Jarvis is a personal assistant for one university student (AGÜ, Kayseri) that talks over Telegram. The README is the user-facing manual (in Turkish). It lists every command and feature, so keep it in sync when behavior changes.
+
+## Kurallar
+
+- Her değişiklik ayrı bir dalda yapılır ve PR ile main'e alınır; main'e doğrudan push yapılmaz.
+- Commit ve PR'dan önce testler çalıştırılır: `python -m unittest discover tests` ve `cd worker && node --test`
+- `.env` ve hiçbir anahtar koda ya da sohbete yazılmaz; anahtarlar GitHub Secrets'ta durur.
+- Kullanıcıya Türkçe ve kısa cevap ver.
+
+## Commands
+
+```bash
+python -m unittest discover tests            # Python agents (stdlib only, no install needed)
+python -m unittest tests.test_canvas_notifier # one Python test module
+cd worker && node --test                     # Cloudflare Worker (node:test, no npm deps)
+cd worker && node --test test/tram.test.js   # one worker test file
+cd worker && node --test --test-name-pattern="komut ayrıştırma"   # by test name
+python -m jarvis.agents.canvas_notifier      # run an agent locally (needs CANVAS_*/TELEGRAM_* env vars)
+```
+
+There is no build or lint step. Deployment happens only in CI. A push to `main` that touches `worker/**`, `scripts/deploy_worker.sh` or `deploy-worker.yml` runs the worker tests and then `scripts/deploy_worker.sh` (`wrangler@4 deploy`, uploads secrets, sets the Telegram webhook and the command menu). Do not deploy by hand.
+
+## Architecture: two runtimes
+
+**1. Python agents (`jarvis/`), run by GitHub Actions.** These are batch jobs: `canvas.yml` (Canvas and Zimbra IMAP mail every 10 min), `morning.yml` (08:00) and `evening.yml` (21:00). They use only the standard library. The exception is menu OCR, for which the workflow installs tesseract, pillow and numpy on demand. Every agent sends through `jarvis/channels/telegram.py`. Their memory of "already seen" events is a JSON file in `state/`, carried between runs by `actions/cache`. It is never committed. Tests point it elsewhere with `JARVIS_STATE_DIR`. When a new menu image arrives, `menu_import` commits `data/menu.json` to `main` from CI.
+
+**2. The bot (`worker/`), a Cloudflare Worker on the free plan.** `src/index.js` is the hub:
+- `fetch`: `/telegram` (a webhook checked against `WEBHOOK_SECRET`; the work runs in `waitUntil` and the handler answers `ok` at once), `/panel*` (the web panel / iPhone PWA) and `/pc/*` (the Windows agent).
+- `scheduled`: a 2-minute cron runs reminders, `runSchedule`, fitness booking, date scanning, quake, cargo, and bus/tram crawling in parallel. Each piece has its own `.catch`, so one failure does not stop the others.
+- `runSchedule` makes the worker the real scheduler for the Python jobs. With `GH_TOKEN` (the `DISPATCH_TOKEN` secret) set, it fires `workflow_dispatch` on time, because GitHub's own cron can lag by hours. The workflow crons are only a fallback. The morning and evening jobs use an `actions/cache` marker so they send once a day.
+- Storage: KV (`env.KV`) uses prefixed keys such as `rem:` (one key per reminder), `mem:notes`, `fit:state`, `ai:*`, `sched:*`, `cache:*` and `panel:key`. Most modules export a `*_KEY` constant. The `PcHub` Durable Object (`src/pc.js`) holds the WebSocket to the PC agent, the panel chat log, Web Push subscriptions, panel login codes, a short-lived cache and uploaded files.
+- The Python→worker bridge: `jarvis/recent_mail.py` writes `mail:recent` into KV through the Cloudflare REST API. That key must match `MAIL_KEY` in `worker/src/logic.js`.
+
+### The `ctx` object and commands
+
+Every command handler is `cmdX(args, ctx) → reply` (an HTML string or `{photo, caption}`). `context(env)` in `index.js` builds `ctx`. Optional integrations (`ctx.ai`, `ctx.canvas`, `ctx.booked`, `ctx.dispatch`, `ctx.pc`, `ctx.webKey`, `ctx.cargoKey`) are `null` when their secret is missing. Handlers must check for that and reply "not set up" instead of throwing. Tests build fake `ctx` objects (`fakeKv()`, `send` collectors, fake `ai.chat`) rather than mocking `fetch` globally. Follow that pattern.
+
+`runCommand` in `index.js` is the only dispatch table. It maps command names and their Turkish aliases to handlers.
+
+### Natural language (`src/brain.js`)
+
+The LLM (Workers AI, model in `wrangler.toml` `AI_MODEL`) never acts directly:
+1. `plannerPrompt` + `PLAN_SCHEMA` (JSON mode) turn the message into actions from the fixed `ACTIONS` enum.
+2. `toSteps` maps the actions to `run`/`say`/`confirm`/`reminder`/`rule` steps, which are ordinary slash commands sent through `runCommand`.
+3. Destructive steps (delete, cancel, PC shutdown) become `confirm` and wait for "evet" (pending state in `ai:pending`, 10 min TTL).
+
+When the AI is down, commands still work (`AI_DOWN` message).
+
+### Adding a feature end to end
+
+A new bot capability usually touches all of these:
+- a module in `worker/src/`
+- a `runCommand` entry in `index.js`
+- the `HELP` text in `logic.js`
+- (for natural language) the `ACTIONS` enum, the planner prompt and `toSteps` in `brain.js`
+- the `setMyCommands` list in `scripts/deploy_worker.sh`
+- the README command table and the "Yapı" section
+- a test file in `worker/test/`
+
+Background work goes into the `scheduled` `Promise.all`. A new secret also has to be added to `deploy-worker.yml` env and to the `jq` secrets list in `deploy_worker.sh`.
+
+### Panel and PC agent
+
+- `src/panel.js` serves the panel's data API. `src/panel_page.js` is one large `String.raw` HTML/JS template, so do not use `${` in it. Untrusted text (mail subjects and similar) must be rendered with `textContent`. The panel's secret key lives in the URL `#` fragment.
+- `pc/jarvis_pc.py` is the Windows agent. Users download it through `/pc bağla`. The worker fetches it from `raw.githubusercontent.com/.../main/pc/jarvis_pc.py` and fills in the `PAIRING = ""` line (`injectPairing`), so changes reach users only after they merge to `main`. Bump `VERSION` on protocol changes. It runs only allowlisted operations, never arbitrary commands. Keep it that way.
+
+## Constraints that shape the code
+
+- **Time zone:** all local time is Turkey, fixed UTC+3 with no DST. In JS, use `trToMs`, `trParts` and `dateKey` from `logic.js`, never the host's local time. In Python, use `LOCAL_TZ` from `canvas_notifier.py`. Quiet hours (00:00–07:00) are defined twice and must stay in sync: `QUIET_FROM`/`QUIET_UNTIL` in `jarvis/agents/canvas_notifier.py` and in `worker/src/logic.js`.
+- **Cloudflare free-plan limits** explain many constants:
+  - 50 subrequests per invocation (`MAX_COURSES`)
+  - ~10 ms CPU (`MAX_PHOTO_BYTES`)
+  - 1,000 KV `list` calls a day (the panel caches data for 3–10 min)
+  - Telegram's 30 s retry window (`AI_TIMEOUT_MS`, PC `WAIT_MS`)
+  - the daily Workers AI quota
+
+  Keep new features inside these limits.
+- **The repo is public:** Actions logs are world-readable. Never log mail subjects, addresses, account IDs or personal data. `deploy_worker.sh` runs `::add-mask::` on IDs. Personal data such as the class schedule (`DERS_PROGRAMI`) lives only in secrets.
+- **Telegram output** is `parse_mode: HTML`. Escape interpolated text with `esc()` (JS `logic.js`, Python `canvas_notifier.esc`). The Python sender falls back to plain text on a 400 error.
+- **Language:** user-facing strings, code comments, test names, commit messages and branch names are all in Turkish. Commits use a short subject, often `Area: what changed` (e.g. `Tramvay: her peronu gittiği yönle göster`), plus an explanatory body. Branch names are short Turkish slugs (e.g. `tram-yon`).
+- Bus/tram (`bus.js`, `tram.js`) and pharmacy (`pharmacy.js`) scrape unofficial site endpoints. When they break, the fix is usually in the request shape (headers, cookies, body), and the tests capture the expected request.

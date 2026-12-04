@@ -1,8 +1,9 @@
 name: Botu kur
 
-# worker/ klasörü değişince botu Cloudflare'e yeniden kurar. Elle de çalıştırılabilir.
+# worker/ klasörü main'de değişince (PR birleşince) botu Cloudflare'e yeniden kurar. Elle de çalıştırılabilir.
 on:
   push:
+    branches: [main]   # diğer dallara push kurulum yapmaz
     paths:
       - "worker/**"
       - "scripts/deploy_worker.sh"
