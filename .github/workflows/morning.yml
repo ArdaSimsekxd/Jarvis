@@ -31,16 +31,22 @@ jobs:
       - name: Bugünün tarihi
         id: day
         run: echo "day=$(TZ=Europe/Istanbul date +%F)" >> "$GITHUB_OUTPUT"
+      # Yedek zamanlayıcı saatlerce gecikebiliyor. Geç kalan yedek, günün tek gönderim hakkını yanlış saatte
+      # harcamasın: yalnızca 08:00–12:00 arasında gönderir, yoksa işi bota bırakır. (Sabah özeti 2 Aralık'ta gece 02:18'de gitmişti.)
+      - name: Saat uygun mu?
+        id: window
+        if: ${{ github.event_name == 'schedule' }}
+        run: python -m jarvis.send_window morning >> "$GITHUB_OUTPUT"
       - name: Bugün gönderildi mi?
         id: mark
-        if: ${{ github.event_name == 'schedule' || inputs.otomatik }}
+        if: ${{ (github.event_name == 'schedule' && steps.window.outputs.on_time == 'true') || inputs.otomatik }}
         uses: actions/cache@v4
         with:
           path: .morning-sent
           key: morning-sent-${{ steps.day.outputs.day }}
 
       - name: Özeti gönder
-        if: ${{ steps.mark.outputs.cache-hit != 'true' }}
+        if: ${{ steps.mark.outputs.cache-hit != 'true' && steps.window.outputs.on_time != 'false' }}
         env:
           CANVAS_BASE_URL: ${{ vars.CANVAS_BASE_URL || 'https://canvas.agu.edu.tr' }}
           CANVAS_TOKEN: ${{ secrets.CANVAS_TOKEN }}
