@@ -90,7 +90,7 @@ Jarvis'in bildiği her şeyi tek ekranda gösteren, Iron Man tarzı bir sayfa:
 - **Aklımda:** saati olmayan yapılacaklar listesi; kartın içinden yazıp ekle, yapınca ✓'ye dokun
 - **Anı defteri:** her güne bir fotoğraf ve kısa not. 📷 ile bugünün fotoğrafını ekle, 📖 Defteri aç ile sayfaları parmağınla çevir (sayfa sesi 🔊 ile kapatılabilir). Fotoğraf telefonda ~1440 px'e küçültülür, KV'de günde bir kayıt olarak durur ve yalnızca panel anahtarıyla görülür
 - bütün bekleyen hatırlatmalar ayrı bir kartta (SİL'e iki kez dokununca silinir, "+ EKLE" sohbet kutusuna götürür). Kartın üstünde maillerde ve duyurularda bulunan tarihler durur; **🔔 HATIRLAT**'a basınca o tarih için hatırlatma kurulur
-- son 15 mail: konu, gönderen ve kısa önizleme; **DEVAMINI GÖSTER** mailin tamamını açar, **TÜM MAİLLER** listenin hepsini gösterir
+- son mailler ve Canvas duyuruları (📢) tek listede, yeniden eskiye (en fazla 15): konu, gönderen ve kısa önizleme; **DEVAMINI GÖSTER** mailin ya da duyurunun tamamını açar (duyuru o anda Canvas'tan okunur), **TÜM MAİLLER** listenin hepsini gösterir
 - yemekhane menüsü
 - bilgisayarın açık mı (kilitle, ekran görüntüsü, uyku, ses ve müzik düğmeleriyle)
 

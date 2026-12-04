@@ -645,6 +645,7 @@ export default {
       const c = context(env, Date.now(), url.origin);
       const src = {
         canvas: () => canvasData(c),
+        stream: () => c.canvas("users/self/activity_stream?only_active_courses=true&per_page=30"),   // Son mailler kartındaki duyurular
         reminders: () => listReminders(env.KV),
         names: () => courseNames(c),
         menu: () => c.fetchMenu(),

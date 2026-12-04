@@ -4,7 +4,7 @@ import { addItem, doneById, loadItems } from "./aklimda.js";
 import { MAX_ANI_BYTES, aniImage, aniList, aniSummary, dropAni, isJpeg, loadAni, saveAni, setCaption, validDay } from "./ani.js";
 import { MAIL_KEY, WEEKDAYS, dateKey, esc, isMissing, isSubmitted, oneLine, plain, trParts, trToMs } from "./logic.js";
 import { loadMemory } from "./memory.js";
-import { dateSuggestions, remindNote } from "./dates.js";
+import { dateSuggestions, htmlText, remindNote } from "./dates.js";
 import { loadState, wantedSlots } from "./fitness.js";
 import { PANEL_HTML, PANEL_VERSION } from "./panel_page.js";
 import { ICON_180, ICON_512 } from "./app_icons.js";
@@ -108,6 +108,45 @@ export function mailList(mails) {
     });
 }
 
+// Canvas duyuruları da Son mailler kartında durur: Telegram'a "📢 Yeni duyuru" diye gelen her şey panelde de okunur.
+// Kimlik "c<ders>-<duyuru>": "Devamını göster" duyurunun tamamını Canvas'tan bu kimlikle okur.
+export const ANN_ID = /^c(\d{1,15})-(\d{1,15})$/;
+
+function announcementMail(it, course) {
+  return {
+    uid: `c${it.course_id}-${it.announcement_id ?? it.id}`,
+    from: [it.author?.display_name, course].filter(Boolean).join(" · ") || "Canvas",
+    subject: `📢 ${String(it.title ?? "").trim() || "Duyuru"}`,
+    at: Date.parse(it.posted_at ?? it.created_at ?? it.updated_at ?? "") || null,
+    text: htmlText(it.message),
+    files: (Array.isArray(it.attachments) ? it.attachments : []).map((a) => a?.display_name).filter(Boolean),
+  };
+}
+
+// Canvas aktivite akışındaki duyurular, Son mailler kartının biçiminde (yeniden eskiye)
+export function announcementCards(stream, courses) {
+  const code = new Map((Array.isArray(courses) ? courses : []).map((c) => [c?.id, c?.course_code || c?.name || ""]));
+  const anns = (Array.isArray(stream) ? stream : [])
+    .filter((it) => it?.type === "Announcement" && /^\d+$/.test(String(it.course_id)) && /^\d+$/.test(String(it.announcement_id ?? it.id)))
+    .map((it) => announcementMail(it, code.get(it.course_id)))
+    .sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
+  return mailList(anns);
+}
+
+// Mailler ve duyurular tek listede, yeniden eskiye
+export function mergeMailCards(mails, anns) {
+  return [...(mails ?? []), ...(anns ?? [])].sort((a, b) => (b.at ?? 0) - (a.at ?? 0)).slice(0, MAIL_CARD);
+}
+
+// Bir duyurunun tamamı: Canvas'tan o anda okunur
+async function announcementDetail(ctx, id) {
+  const m = ANN_ID.exec(id);
+  if (!m || !ctx.canvas) return null;
+  const topic = await ctx.canvas(`courses/${m[1]}/discussion_topics/${m[2]}`).catch(() => null);
+  if (!topic || typeof topic !== "object" || topic.errors) return null;
+  return mailDetail([announcementMail({ ...topic, course_id: m[1], announcement_id: m[2] }, "")], id);
+}
+
 // Bir mailin tamamı (panelde "Devamını göster")
 export function mailDetail(mails, id) {
   const m = (Array.isArray(mails) ? mails : []).find((x) => x && typeof x === "object" && String(x.uid) === String(id));
@@ -162,14 +201,15 @@ export async function buildPanel(ctx, src) {
   const canvasPart = ctx.canvas
     ? cached(ctx, "canvas", CANVAS_TTL, async () => {
       try {
-        const { courses, assignments } = await src.canvas();
-        return { ok: true, homework: homeworkItems(courses, assignments, now) };
+        // Duyurular okunamasa da ödevler gösterilsin
+        const [{ courses, assignments }, stream] = await Promise.all([src.canvas(), src.stream ? src.stream().catch(() => []) : []]);
+        return { ok: true, homework: homeworkItems(courses, assignments, now), ann: announcementCards(stream, courses) };
       } catch (err) {
         console.error("panel: canvas okunamadı", err?.message);
         return undefined;   // saklama, bir dahakine yeniden dene
       }
-    }).then((v) => v ?? { ok: false, homework: [] })
-    : Promise.resolve({ ok: false, homework: [] });
+    }).then((v) => v ?? { ok: false, homework: [], ann: [] })
+    : Promise.resolve({ ok: false, homework: [], ann: [] });
 
   const dataPart = cached(ctx, "data", DATA_TTL, async () => {
     const [mem, reminders, fit, mails, names, menu] = await Promise.all([
@@ -198,6 +238,7 @@ export async function buildPanel(ctx, src) {
     now, greeting: greeting(now), v: PANEL_VERSION,
     homework: canvas.homework, canvas: canvas.ok,
     ...data,
+    mails: mergeMailCards(data.mails, canvas.ann),
     pc: pc ? { paired: Boolean(pc.paired), online: Boolean(pc.online) } : null,
   };
 }
@@ -430,6 +471,10 @@ export async function handlePanel(request, ctx, src) {
   if (path === "/panel/mail" && request.method === "GET") {
     if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
     const id = new URL(request.url).searchParams.get("id") ?? "";
+    if (ANN_ID.test(id)) {
+      const ann = await announcementDetail(ctx, id);
+      return ann ? json({ mail: ann }) : json({ error: "Duyuru Canvas'tan okunamadı, biraz sonra yeniden dene." }, 404);
+    }
     const mail = /^[\w-]{1,40}$/.test(id) ? mailDetail((await readJson(ctx.kv, MAIL_KEY))?.mails, id) : null;
     return mail ? json({ mail }) : json({ error: "Bu mail artık listede yok." }, 404);
   }

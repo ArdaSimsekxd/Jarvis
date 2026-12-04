@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  MAX_PANEL_AUDIO, PANEL_KEY, buildPanel, cmdPanel, isWav, greeting, handlePanel, homeworkItems, lessonDays, mailList, menuItems, upcomingItems,
+  MAX_PANEL_AUDIO, PANEL_KEY, announcementCards, buildPanel, cmdPanel, isWav, greeting, handlePanel, homeworkItems, lessonDays, mailList, menuItems, upcomingItems,
 } from "../src/panel.js";
 import { PANEL_HTML, PANEL_VERSION } from "../src/panel_page.js";
 import { parseSchedule, trToMs } from "../src/logic.js";
@@ -156,6 +156,44 @@ test("panel: mailin tamamı yalnızca anahtarla okunur", async () => {
   assert.equal((await handlePanel(req("/panel/mail?id=7"), ctx, SRC)).status, 401);
   assert.equal((await handlePanel(req("/panel/mail?id=8", { key: "dogru-anahtar" }), ctx, SRC)).status, 404);
   assert.equal((await handlePanel(req("/panel/mail?id=../x", { key: "dogru-anahtar" }), ctx, SRC)).status, 404);
+});
+
+test("panel: Canvas duyuruları Son mailler kartında maillerle birlikte durur ve tamamı okunur", async () => {
+  const stream = [
+    { type: "Announcement", id: 900, announcement_id: 55, course_id: 1, title: "Project Materials", message: "<p>Dear All,</p><p>For the 1st project ...</p>", created_at: "2026-11-21T09:41:00Z" },
+    { type: "Announcement", id: 901, course_id: 1, title: "Eski", message: "kısa", created_at: "1970-01-01T00:00:00.000Z" },
+    { type: "Submission", id: 902, course_id: 1, title: "Not" },
+    { type: "Announcement", id: 903, course_id: "x", title: "Bozuk kimlik" },
+  ];
+  assert.deepEqual(announcementCards(stream, [{ id: 1, course_code: "EE4005-S1" }]).map((m) => [m.id, m.from, m.subject]),
+    [["c1-55", "EE4005-S1", "📢 Project Materials"], ["c1-901", "EE4005-S1", "📢 Eski"]]);
+
+  const { ctx } = panelCtx();
+  const asked = [];
+  ctx.canvas = async (path) => {
+    asked.push(path);
+    if (path === "courses/1/discussion_topics/55") return { title: "Project Materials", message: "<p>Dear All,</p><p>Tamamı burada.</p>", posted_at: "2026-11-21T09:41:00Z", author: { display_name: "Müzeyyen" }, attachments: [{ display_name: "liste.pdf" }] };
+    throw new Error("canvas 404");
+  };
+  const src = { ...SRC, stream: async () => stream };
+  const data = await (await handlePanel(req("/panel/api", { key: "dogru-anahtar" }), ctx, src)).json();
+  assert.deepEqual(data.mails.map((m) => m.id), ["c1-55", "7", "c1-901"], "mailler ve duyurular yeniden eskiye");
+
+  const res = await handlePanel(req("/panel/mail?id=c1-55", { key: "dogru-anahtar" }), ctx, src);
+  assert.equal(res.status, 200);
+  const { mail } = await res.json();
+  assert.equal(mail.text, "Dear All,\nTamamı burada.");
+  assert.equal(mail.from, "Müzeyyen");
+  assert.deepEqual(mail.files, ["liste.pdf"]);
+  assert.deepEqual(asked, ["courses/1/discussion_topics/55"]);
+  assert.equal((await handlePanel(req("/panel/mail?id=c1-99", { key: "dogru-anahtar" }), ctx, src)).status, 404);
+  assert.equal((await handlePanel(req("/panel/mail?id=c1-55"), ctx, src)).status, 401);
+
+  // Duyurular okunamasa da ödevler ve mailler gelir
+  const { ctx: ctx2 } = panelCtx();
+  const data2 = await (await handlePanel(req("/panel/api", { key: "dogru-anahtar" }), ctx2, { ...SRC, stream: async () => { throw new Error("x"); } })).json();
+  assert.equal(data2.canvas, true);
+  assert.deepEqual(data2.mails.map((m) => m.id), ["7"]);
 });
 
 test("panel: maillerde bulunan tarihe 🔔 ile hatırlatma kurulur, kendiliğinden kurulmaz", async () => {
