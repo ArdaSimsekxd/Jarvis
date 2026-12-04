@@ -342,8 +342,10 @@ const MAIL_LIST = 8;           // liste görünümünde gösterilen mail sayıs�
 const MAIL_FULL = 2;           // en fazla bu kadar mail tam metniyle gösterilir
 const MAIL_PREVIEW = 160;
 const MAIL_MAX_CHARS = 3600;   // Telegram mesaj sınırının altında kal
+const MAIL_FULL_CHARS = 2800;  // tam metinle gösterilen maillerin toplam yazısı (uzunsa kesilir, tamamı panelde)
 
 const cut = (text, n) => (text.length <= n ? text : `${text.slice(0, n).trimEnd()}…`);
+export const oneLine = (text) => String(text ?? "").replace(/\s+/g, " ").trim();
 
 // "/mailler" komutunun cevabı. args: boş (son mailler), sayı (son N mail) ya da aranan kelime.
 // Az sayıda mail gösteriliyorsa metinleri tam yazılır.
@@ -365,11 +367,17 @@ export function formatMails(mails, args = "") {
     picked = all.slice(0, MAIL_LIST);
   }
   const full = picked.length <= MAIL_FULL;
+  const room = Math.floor(MAIL_FULL_CHARS / picked.length);
   const blocks = picked.map((m, i) => {
     const head = `${picked.length > 1 ? `${i + 1}. ` : ""}<b>${esc(m.from)}</b>${m.at ? ` · ${esc(fmtDateTime(m.at))}` : ""}`;
     const lines = [head, esc(m.subject)];
-    const body = String(m.text ?? "");
-    if (body) lines.push(`<i>${esc(full ? body : cut(body, MAIL_PREVIEW))}</i>`);
+    const body = String(m.text ?? "").trim();
+    if (body && full) {
+      lines.push(`<i>${esc(cut(body, room))}</i>`);
+      if (body.length > room) lines.push("<i>(Devamı panelde: /panel › Son mailler › Devamını göster)</i>");
+    } else if (body) {
+      lines.push(`<i>${esc(cut(oneLine(body), MAIL_PREVIEW))}</i>`);
+    }
     if (m.files?.length) lines.push(`📎 ${esc(m.files.join(", "))}`);
     return lines.join("\n");
   });
@@ -391,7 +399,6 @@ export const HELP = [
   "<i>aklımda kalsın, kitabı iade edeceğim</i> (saatsiz yapılacaklar)",
   "<i>salı günkü fitness'ı iptal et</i>",
   "<i>Ahmet'in doğum günü 3 Mart, kaydet</i>",
-  "<i>kahveye 120 TL verdim</i> ya da <i>bu ay yemeğe ne kadar harcadım?</i>",
   "<i>yarın Kayseri'den Ankara'ya otobüs var mı?</i> (internette ararım)",
   "<i>bilgisayarı kilitle</i>, <i>sesi 30 yap</i>, <i>ekranın fotoğrafını at</i>",
   "<i>az önce deprem mi oldu?</i>, <i>kargom nerede?</i>, <i>telefonumu bulamıyorum</i>, <i>açık eczane var mı?</i>",
@@ -423,10 +430,6 @@ export const HELP = [
   "/bul — telefonumu bul: iPhone'daki Jarvis uygulaması 3 dakika çalar",
   "/pc — bilgisayarın (kilitle, uyku, ekran, kamera, konum, ses, uygulama aç; dosya: <code>/pc getir devre raporu</code>; çalınırsa <code>/pc kayıp</code>; ayrıntı: <code>/pc yardım</code>, ilk kez: <code>/pc bağla</code>)",
   "/kisilik — Jarvis'in \"efendim\" diyen, esprili konuşma tarzı (<code>/kisilik kapat</code> ile düz cevaplar)",
-  "",
-  "/harcama 120 kahve — harcama kaydet (fiş fotoğrafı da olur)",
-  "/harcamalar — bu ayın harcamaları (ya da: <code>/harcamalar ekim</code>, <code>/harcamalar kafe</code>)",
-  "/butce 6000 — aylık bütçe",
   "",
   "/mailler — okul mailine gelen son mailler (ya da: <code>/mailler 1</code>, <code>/mailler burs</code>)",
   "",

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  SEEN_KEY, announcementItems, cmdTarihler, htmlText, isDuplicate, isScanTime, mailItems, parseEvents, reminderTimes, scanDates,
+  SEEN_KEY, announcementItems, cmdTarihler, dateSuggestions, htmlText, isDuplicate, isScanTime, mailItems, noteEvent, parseEvents,
+  reminderTimes, scanDates,
 } from "../src/dates.js";
 import { MEMORY_KEY, cmdHafiza, loadMemory } from "../src/memory.js";
 import { MAIL_KEY, trParts, trToMs } from "../src/logic.js";
@@ -42,6 +43,7 @@ function fakeCtx(answers = [], { stream = [] } = {}) {
       list: reminders,
       add: async (at, text, ev) => { reminders.push({ at, text, ev }); },
       room: async () => 100 - reminders.length,
+      pending: async () => reminders,
     },
     dropReminders: async (id) => {
       const before = reminders.length;
@@ -106,7 +108,7 @@ test("mail ve duyuru kaynakları: Canvas kopya mailleri atlanır, HTML yazıya �
   assert.equal(htmlText("a &amp;lt; b"), "a &lt; b");
 });
 
-test("yeni mailden tarih bulunur, kaydedilir, hatırlatılır ve haber verilir; aynı mail bir daha okunmaz", async () => {
+test("yeni mailden tarih bulunur, kaydedilir ve haber verilir; hatırlatma ancak istenince kurulur", async () => {
   const ctx = fakeCtx([JSON.stringify({ olaylar: [{ ne: "Staj fuarı", tarih: "2026-12-02", saat: "13:00" }] })]);
   await ctx.kv.put(MAIL_KEY, JSON.stringify({ mails: [
     { uid: 7, from: "Kariyer Merkezi", subject: "Staj fuarı", at: NOW - 3600000, text: "Staj fuarı 2 Aralık 13:00'te." },
@@ -123,14 +125,24 @@ test("yeni mailden tarih bulunur, kaydedilir, hatırlatılır ve haber verilir; 
   assert.equal(mem.notes[0].day, "2026-12-02");
   assert.match(mem.notes[0].text, /Staj fuarı: Çarşamba 02\.12 13:00\. Kaynak: mail · Kariyer Merkezi · Staj fuarı/);
 
-  assert.deepEqual(ctx.reminders.list.map((r) => [hhmm(r.at), r.ev]), [["29.11 13:00", 1], ["1.12 13:00", 1], ["2.12 11:00", 1]]);
-  assert.match(ctx.reminders.list[2].text, /Staj fuarı: Çarşamba 02\.12 13:00 \(2 saat kaldı\)/);
+  assert.equal(mem.notes[0].time, "13:00");
+
+  // Hatırlatma kendiliğinden kurulmaz; haber mesajı nasıl kurulacağını söyler
+  assert.equal(ctx.reminders.list.length, 0);
   assert.equal(ctx.sent.length, 1);
-  assert.match(ctx.sent[0], /Mailde tarih buldum[\s\S]*Staj fuarı[\s\S]*Hatırlatacağım[\s\S]*\/hafiza sil 1/);
+  assert.match(ctx.sent[0], /Mailde tarih buldum[\s\S]*Staj fuarı[\s\S]*HATIRLAT[\s\S]*\/tarihler hatirlat 1[\s\S]*\/hafiza sil 1/);
 
   ctx.now += 10 * 60000;
   assert.equal(await scanDates(ctx), 0);
   assert.equal(ctx.asked.length, 1, "görülen mail yeniden okunmadı");
+
+  // İstenince kurulur: 3 gün, 1 gün ve 2 saat önce; ikinci kez kurulmaz
+  assert.match(await cmdTarihler("hatirlat 1", ctx), /Staj fuarı<\/b> için hatırlatma kurdum: Pazar 29\.11 13:00, Salı 01\.12 13:00, Çarşamba 02\.12 11:00/);
+  assert.deepEqual(ctx.reminders.list.map((r) => [hhmm(r.at), r.ev]), [["29.11 13:00", 1], ["1.12 13:00", 1], ["2.12 11:00", 1]]);
+  assert.match(ctx.reminders.list[2].text, /Staj fuarı: Çarşamba 02\.12 13:00 \(2 saat kaldı\)/);
+  assert.match(await cmdTarihler("hatırlat 1", ctx), /zaten kurulu/);
+  assert.equal(ctx.reminders.list.length, 3);
+  assert.match(await cmdTarihler("hatirlat 9", ctx), /bulunan bir tarih yok/);
 
   // notu silmek hatırlatmalarını da siler
   const reply = await cmdHafiza("sil 1", ctx);
@@ -151,7 +163,7 @@ test("aynı olay duyuruda tekrar geçerse ikinci kez kaydedilmez; tarih yoksa se
   assert.equal(ctx.sent.length, 1);
   assert.match(ctx.sent[0], /Duyuruda tarih buldum/);
   assert.equal((await loadMemory(ctx.kv)).notes.length, 1);
-  assert.equal(ctx.reminders.list.length, 3);
+  assert.equal(ctx.reminders.list.length, 0, "hatırlatma kendiliğinden kurulmaz");
   assert.deepEqual(JSON.parse(await ctx.kv.get(SEEN_KEY)).ids, ["ann:1", "ann:2"]);
 
   const quiet = fakeCtx([JSON.stringify({ olaylar: [] })], { stream: [stream[0]] });
@@ -184,4 +196,25 @@ test("benzer olay tespiti ve /tarihler listesi", async () => {
   assert.match(out, /#4<\/b> EE452 ara sınavı: Cuma 27\.11 10:30/);
   assert.doesNotMatch(out, /Eski|başka|Kaynak/);
   assert.match(await cmdTarihler("", fakeCtx()), /yaklaşan bir tarih yok/);
+});
+
+test("bulunan tarihler: eski notlardan saat okunur, panelde yalnızca hatırlatılabilecekler çıkar", () => {
+  const old = { id: 4, kind: "tarih", day: "2026-11-27", title: "EE452 ara sınavı", text: "EE452 ara sınavı: Cuma 27.11 10:30. Kaynak: mail · Hoca" };
+  const ev = noteEvent(old);
+  assert.equal(ev.timed, true);
+  assert.equal(hhmm(ev.at), "27.11 10:30");
+  assert.equal(noteEvent({ id: 5, kind: "tarih", day: "2026-12-05", title: "Erasmus son gün", text: "Erasmus son gün: Cumartesi 05.12. Kaynak: mail" }).timed, false);
+  assert.equal(noteEvent({ id: 6, kind: "not", text: "başka" }), null);
+
+  const notes = [
+    old,
+    { id: 5, kind: "tarih", day: "2026-12-05", title: "Erasmus son gün", text: "Erasmus son gün: Cumartesi 05.12. Kaynak: Canvas duyurusu · Erasmus" },
+    { id: 7, kind: "tarih", day: "2026-11-21", time: "17:00", title: "Çok yakın", text: "Çok yakın: Cumartesi 21.11 17:00. Kaynak: mail" },
+    { id: 8, kind: "tarih", day: "2026-11-01", title: "Geçmiş", text: "Geçmiş: 01.11. Kaynak: mail" },
+    { id: 9, kind: "not", text: "başka" },
+  ];
+  assert.deepEqual(dateSuggestions(notes, [], NOW).map((d) => d.id), [4, 5], "çok yakın ve geçmiş olanlar çıkmaz");
+  const [first] = dateSuggestions(notes, [], NOW);
+  assert.deepEqual([first.text, first.source, first.allDay], ["EE452 ara sınavı: Cuma 27.11 10:30", "mail · Hoca", false]);
+  assert.deepEqual(dateSuggestions(notes, [{ at: NOW + 86400000, ev: 4 }], NOW).map((d) => d.id), [5], "hatırlatması kurulu olan çıkmaz");
 });

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  MAX_PANEL_AUDIO, PANEL_KEY, buildPanel, cmdPanel, isWav, expenseSummary, greeting, handlePanel, homeworkItems, lessonDays, mailList, menuItems, upcomingItems,
+  MAX_PANEL_AUDIO, PANEL_KEY, buildPanel, cmdPanel, isWav, greeting, handlePanel, homeworkItems, lessonDays, mailList, menuItems, upcomingItems,
 } from "../src/panel.js";
 import { PANEL_HTML } from "../src/panel_page.js";
 import { parseSchedule, trToMs } from "../src/logic.js";
@@ -51,17 +51,16 @@ test("yaklaşanlar: tarih notları, hatırlatmalar ve fitness birlikte sıralan�
   ]);
 });
 
-test("harcama, mail ve menü özetleri", () => {
-  const month = { items: [{ at: NOW - H, amount: 12000, cat: "kafe", what: "kahve" }, { at: NOW - 2 * H, amount: 30000, cat: "yemek" }] };
-  const e = expenseSummary(month, 600000, NOW);
-  assert.equal(e.spent, 42000);
-  assert.equal(e.left, 558000);
-  assert.equal(e.perDay, Math.floor(558000 / 9), "22 Kasım dahil 9 gün kaldı");
-  assert.deepEqual(e.categories.map((c) => c.label), ["🍽 Yemek", "☕ Kafe"]);
-  assert.equal(expenseSummary({ items: [] }, null, NOW).perDay, null);
-
-  const mails = mailList([{ from: "A", subject: "eski", at: 1 }, { from: "B", subject: "yeni", at: 2, text: "gizli içerik" }]);
-  assert.deepEqual(mails, [{ from: "B", subject: "yeni", at: 2 }, { from: "A", subject: "eski", at: 1 }], "mail metni panele gitmez");
+test("mail ve menü özetleri", () => {
+  const long = "Merhaba,\n\n" + "uzun yazı ".repeat(40);
+  const mails = mailList([
+    { uid: 1, from: "A", subject: "eski", at: 1 }, { uid: 2, from: "B", subject: "yeni", at: 2, text: "Kısa\niçerik", files: [] },
+    { uid: 3, from: "C", subject: "uzun", at: 3, text: long }, { from: "kimliksiz" },
+  ]);
+  assert.deepEqual(mails.map((m) => [m.id, m.subject, m.more]), [["3", "uzun", true], ["2", "yeni", true], ["1", "eski", false]]);
+  assert.equal(mails[1].preview, "Kısa içerik", "önizleme tek satır");
+  assert.ok(mails[0].preview.length <= 141 && mails[0].preview.endsWith("…"), "panel verisine yalnızca kısa önizleme girer");
+  assert.equal(mailList(Array.from({ length: 20 }, (_, i) => ({ uid: i, subject: String(i) }))).length, 15);
 
   assert.deepEqual(menuItems({ days: { "2026-11-22": { "Çorba": "Mercimek", "Öğle": ["Pilav"], Kalori: 900 } } }, NOW), ["Çorba: Mercimek", "Öğle: Pilav"]);
   assert.deepEqual(menuItems(null, NOW), []);
@@ -92,7 +91,7 @@ function panelCtx() {
   return {
     sent, store,
     ctx: {
-      now: NOW, kv: fakeKv({ [PANEL_KEY]: "dogru-anahtar", "mail:recent": JSON.stringify({ mails: [{ from: "B", subject: "S", at: 1 }] }) }),
+      now: NOW, kv: fakeKv({ [PANEL_KEY]: "dogru-anahtar", "mail:recent": JSON.stringify({ mails: [{ uid: 7, from: "B", subject: "S", at: 1, text: "Selam\n\nTamamı burada.", files: ["a.pdf"] }] }) }),
       schedule, canvas: () => {},
       cache: { get: async (n) => store.get(n) ?? null, put: async (n, v) => { store.set(n, v); } },
       pc: { call: async (op, body) => { sent.push([op, body]); return op === "status" ? { paired: true, online: true } : { paired: true, online: true, reply: "🔒 Kilitlendi" }; } },
@@ -132,12 +131,47 @@ test("panel verisi toplanır ve kısa süre saklanır", async () => {
   assert.deepEqual(data.homework.map((h) => h.name), ["Ödev"]);
   assert.equal(data.canvas, true);
   assert.deepEqual(data.upcoming.map((u) => u.text), ["Not"]);
-  assert.deepEqual(data.mails, [{ from: "B", subject: "S", at: 1 }]);
+  assert.deepEqual(data.mails, [{ id: "7", from: "B", subject: "S", at: 1, preview: "Selam Tamamı burada.", more: true }]);
   assert.deepEqual(data.pc, { paired: true, online: true });
   assert.ok(store.has("canvas") && store.has("data"));
 
   await buildPanel(ctx, src);
   assert.equal(canvasCalls, 1, "ikinci açılışta Canvas'a yeniden gidilmez");
+});
+
+test("panel: mailin tamamı yalnızca anahtarla okunur", async () => {
+  const { ctx } = panelCtx();
+  const ok = await handlePanel(req("/panel/mail?id=7", { key: "dogru-anahtar" }), ctx, SRC);
+  assert.deepEqual(await ok.json(), { mail: { id: "7", from: "B", subject: "S", at: 1, text: "Selam\n\nTamamı burada.", files: ["a.pdf"] } });
+  assert.equal((await handlePanel(req("/panel/mail?id=7"), ctx, SRC)).status, 401);
+  assert.equal((await handlePanel(req("/panel/mail?id=8", { key: "dogru-anahtar" }), ctx, SRC)).status, 404);
+  assert.equal((await handlePanel(req("/panel/mail?id=../x", { key: "dogru-anahtar" }), ctx, SRC)).status, 404);
+});
+
+test("panel: maillerde bulunan tarihe 🔔 ile hatırlatma kurulur, kendiliğinden kurulmaz", async () => {
+  const { ctx, store, sent } = panelCtx();
+  const added = [];
+  ctx.reminders = { add: async (at, text, ev) => { added.push({ at, text, ev }); }, room: async () => 100 };
+  await ctx.kv.put("mem:notes", JSON.stringify({ notes: [
+    { id: 3, kind: "tarih", day: "2026-11-27", time: "10:30", title: "EE452 ara sınavı", text: "EE452 ara sınavı: Cuma 27.11 10:30. Kaynak: mail · Hoca" },
+  ] }));
+  const data = await (await handlePanel(req("/panel/api", { key: "dogru-anahtar" }), ctx, SRC)).json();
+  assert.deepEqual(data.dates.map((d) => [d.id, d.text, d.source]), [[3, "EE452 ara sınavı: Cuma 27.11 10:30", "mail · Hoca"]]);
+  assert.equal(added.length, 0, "panel açılınca hatırlatma kurulmaz");
+
+  assert.equal((await handlePanel(req("/panel/date", { method: "POST", body: { id: 3 } }), ctx, SRC)).status, 401);
+  const res = await handlePanel(req("/panel/date", { method: "POST", key: "dogru-anahtar", body: { id: 3 } }), ctx, SRC);
+  assert.equal(res.status, 200);
+  assert.deepEqual(added.map((r) => r.ev), [3, 3, 3]);
+  assert.match(added[0].text, /EE452 ara sınavı: Cuma 27\.11 10:30 \(3 gün kaldı\)/);
+  assert.ok(sent.some(([op]) => op === "notify"), "açık paneller yenilenir");
+
+  const src = { ...SRC, reminders: async () => added.map((r) => ({ ...r, key: "rem:x" })) };
+  store.clear();
+  const again = await handlePanel(req("/panel/date", { method: "POST", key: "dogru-anahtar", body: { id: 3 } }), ctx, src);
+  assert.equal(again.status, 409, "ikinci kez kurulmaz");
+  assert.deepEqual((await (await handlePanel(req("/panel/api", { key: "dogru-anahtar" }), ctx, src)).json()).dates, [], "kurulunca listeden düşer");
+  assert.equal((await handlePanel(req("/panel/date", { method: "POST", key: "dogru-anahtar", body: { id: 99 } }), ctx, SRC)).status, 400);
 });
 
 test("panelden yalnızca güvenli bilgisayar işleri yapılır", async () => {

@@ -214,6 +214,15 @@ class RecentMailTest(unittest.TestCase):
     def stored(self, store):
         return json.loads(store.values[recent_mail.KEY])["mails"]
 
+    def test_body_text_keeps_paragraphs(self):
+        m = EmailMessage()
+        m["From"], m["Subject"] = "a@agu.edu.tr", "Duyuru"
+        m.set_content("<div>Merhaba&nbsp;  arkadaşlar,</div><p>Sınav <b>cuma</b> günü.<br>Salon: F0C04</p><p></p><p></p><p>Sevgiler</p>", subtype="html")
+        msg = email.message_from_bytes(m.as_bytes(), policy=email.policy.default)
+        self.assertEqual(mn.body_text(msg, 500), "Merhaba arkadaşlar,\nSınav cuma günü.\nSalon: F0C04\n\nSevgiler")
+        self.assertEqual(mn.body_preview(msg), "Merhaba arkadaşlar, Sınav cuma günü. Salon: F0C04 Sevgiler", "bildirim önizlemesi tek satır kalır")
+        self.assertEqual(mn.body_text(msg, 10), "Merhaba ar…")
+
     def test_record(self):
         msg = make("Öğrenci İşleri <ogrenci@agu.edu.tr>", "Burs <duyurusu>", "Merhaba,\n\n" + "çok uzun " * 400,
                    attachments=["a.pdf"])
@@ -221,7 +230,7 @@ class RecentMailTest(unittest.TestCase):
         rec = mn.mail_record(9, email.message_from_bytes(msg.as_bytes(), policy=email.policy.default))
         self.assertEqual((rec["uid"], rec["from"], rec["subject"], rec["files"]), (9, "Öğrenci İşleri", "Burs <duyurusu>", ["a.pdf"]))
         self.assertEqual(rec["at"], 1794575100000)
-        self.assertTrue(rec["text"].startswith("Merhaba, çok uzun"))
+        self.assertTrue(rec["text"].startswith("Merhaba,\n\nçok uzun"), "paragraflar korunur")
         self.assertLessEqual(len(rec["text"]), recent_mail.TEXT_CHARS + 1)
         self.assertIsNone(mn.mail_record(1, make("x@agu.edu.tr", ""))["at"])       # tarihi olmayan mail
         self.assertEqual(mn.mail_record(1, make("x@agu.edu.tr", ""))["subject"], "(konusuz)")

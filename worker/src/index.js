@@ -19,7 +19,6 @@ import { cmdAklimda } from "./aklimda.js";
 import { MAX_ANI_BYTES, aniCaption, cmdAni, loadAni, saveAni, savedText } from "./ani.js";
 
 export { PcHub } from "./pc.js";   // Durable Object: bilgisayar bağlantısı
-import { cmdButce, cmdHarcama, cmdHarcamalar, monthlyReport, recordReceipt } from "./expenses.js";
 
 const REMINDER_PREFIX = "rem:";
 const MAX_REMINDERS = 100;
@@ -35,6 +34,7 @@ const MAX_VOICE_SECONDS = 120;
 const MAX_VOICE_BYTES = 2 * 1024 * 1024;
 const MAX_PHOTO_BYTES = 350 * 1024;    // fotoğrafın okunacak boyu; büyüğü ücretsiz plandaki 10 ms işlem süresini zorlar
 const VISION_TIMEOUT_MS = 14000;
+const MAX_APP_PUSHES = 3;              // bir turda uygulamaya giden en fazla bildirim (alt istek sınırı); fazlası Telegram'dan bildirir
 const PAGE_TIMEOUT_MS = 5000;
 const PAGE_MAX_BYTES = 64 * 1024;
 
@@ -52,12 +52,14 @@ async function telegram(env, method, body) {
   return res.ok;
 }
 
+// silent: mesaj sohbete düşer ama telefonda ses ve bildirim çıkarmaz (uygulama zaten bildirdiyse)
 function sender(env) {
-  return (text) => telegram(env, "sendMessage", {
+  return (text, { silent = false } = {}) => telegram(env, "sendMessage", {
     chat_id: env.TELEGRAM_CHAT_ID,
     text: text.slice(0, 4000),
     parse_mode: "HTML",
     disable_web_page_preview: true,
+    ...(silent ? { disable_notification: true } : {}),
   });
 }
 
@@ -341,9 +343,6 @@ async function runCommand(cmd, ctx) {
   if (["not", "kaydet"].includes(cmd.command)) return cmdNot(cmd.args, ctx);
   if (["hafiza", "hatiralar"].includes(cmd.command)) return cmdHafiza(cmd.args, ctx);
   if (["tarihler", "tarih"].includes(cmd.command)) return cmdTarihler(cmd.args, ctx);
-  if (["harcama", "harca", "gider"].includes(cmd.command)) return cmdHarcama(cmd.args, ctx);
-  if (["harcamalar", "giderler"].includes(cmd.command)) return cmdHarcamalar(cmd.args, ctx);
-  if (["butce", "bütçe"].includes(cmd.command)) return cmdButce(cmd.args, ctx);
   if (["ara", "internet", "google"].includes(cmd.command)) return cmdAra(cmd.args, ctx);
   if (["ozetle", "özetle", "oku"].includes(cmd.command)) return cmdOzetle(cmd.args, ctx);
   if (["pc", "bilgisayar"].includes(cmd.command)) return cmdPc(cmd.args, ctx);
@@ -417,13 +416,11 @@ async function handlePhoto(message, ctx) {
   }
   const lines = [`📸 Hafızaya kaydettim (<b>#${note.id}</b>)${note.desc ? `: ${esc(note.desc)}` : ""}`];
   if (ctx.ai && !seen) lines.push("İçini okuyamadım; sonra kolay bulabilmem için fotoğrafın altına kısa bir açıklama yazman işe yarar.");
-  const receipt = seen ? await recordReceipt(ctx, seen, note.id).catch((err) => { console.error("fiş kaydedilemedi", err?.message); return null; }) : null;
-  if (receipt) lines.push("", receipt);
   await ctx.send(lines.join("\n"));
   if (caption && ctx.ai) {
-    const context = noteData(note).split("\n").slice(1).join("\n") + (receipt ? "\n(Bu fiş harcama olarak zaten kaydedildi.)" : "");
+    const context = noteData(note).split("\n").slice(1).join("\n");
     await deliver(ctx, await converse(caption, { ...ctx, reminders: () => listReminders(ctx.kv) }, (c) => runCommand(c, ctx),
-      { context, quiet: true, skip: receipt ? ["harcama_ekle"] : [] }));
+      { context, quiet: true }));
   }
 }
 
@@ -509,16 +506,19 @@ async function notifyApp(env) {
   if (env.PC) await pcCall(env, "notify").catch(() => {});
 }
 
-// Kendiliğinden gönderilen mesajları telefona bildirim olarak yollar (en fazla 3 tane).
-export async function pushToApp(env, said) {
-  if (!env.PC || !said.length) return;
-  for (const text of said.slice(0, 3)) {
+// Kendiliğinden gönderilen bir mesajı telefondaki uygulamaya bildirim olarak yollar (bir turda en fazla max tane).
+// Bildirim en az bir cihaza ulaştıysa true döner: o zaman aynı mesaj Telegram'a sessiz gider, iki uygulama birden çalmaz.
+export function appPusher(env, max = MAX_APP_PUSHES) {
+  let left = max;
+  return async (text) => {
+    if (!env.PC || left <= 0) return false;
+    left -= 1;
     const body = plainText(text);
     const [first, ...rest] = body.split("\n");
     const title = rest.length && first.length <= 60 ? first : "Jarvis";
-    await pcCall(env, "push", { title, body: title === "Jarvis" ? body : rest.join("\n").trim() || first }).catch(() => {});
-  }
-  await notifyApp(env);
+    const r = await pcCall(env, "push", { title, body: title === "Jarvis" ? body : rest.join("\n").trim() || first }).catch(() => null);
+    return (r?.sent ?? 0) > 0;
+  };
 }
 
 // Uygulamanın içinden yazılan mesaj: Telegram'daki gibi işlenir, cevaplar uygulamaya döner.
@@ -599,6 +599,7 @@ function context(env, now = Date.now(), origin = null) {
     reminders: {
       add: (at, text, ev) => env.KV.put(reminderKey(at, crypto.randomUUID().slice(0, 8)), "1", { metadata: { text: text.slice(0, MAX_TEXT), ev } }),
       room: async () => MAX_REMINDERS - (await listReminders(env.KV)).length,
+      pending: () => listReminders(env.KV),
     },
     dropReminders: (noteId) => dropReminders(env.KV, noteId),
     // İnternette arama (Tavily). Anahtar yalnızca Cloudflare'deki gizli alanda durur.
@@ -680,20 +681,21 @@ export default {
 
   async scheduled(event, env, ctx) {
     const c = context(env, event?.scheduledTime ?? Date.now());
-    // Jarvis'in kendiliğinden gönderdiği mesajlar (hatırlatma, bulunan tarih, bütçe...) telefona bildirim olarak da gider.
-    const said = [];
+    // Jarvis'in kendiliğinden gönderdiği mesajlar (hatırlatma, bulunan tarih, deprem...) önce telefondaki uygulamaya bildirim
+    // olarak gider. Bildirim ulaştıysa Telegram'a sessiz düşer; uygulamaya ulaşılamadıysa Telegram normal bildirir.
+    const push = appPusher(env);
     const send = c.send;
-    c.send = async (text) => { said.push(text); return send(text); };
+    let said = 0;
+    c.send = async (text) => { said += 1; return send(text, { silent: await push(text) }); };
     ctx.waitUntil(Promise.all([
       sendDueReminders(c),
       runSchedule(c),
       runFitness(c).catch((err) => console.error("fitness çalışmadı", err?.message)),
       scanDates(c).catch((err) => console.error("tarihler okunamadı", err?.message)),
-      monthlyReport(c).catch((err) => console.error("harcama özeti gönderilemedi", err?.message)),
       checkQuakes(c).catch((err) => console.error("deprem kontrolü çalışmadı", err?.message)),
       checkCargo(c).catch((err) => console.error("kargo kontrolü çalışmadı", err?.message)),
       crawlBus(c).catch((err) => console.error("durak taraması çalışmadı", err?.message)),
       crawlTram(c).catch((err) => console.error("tramvay taraması çalışmadı", err?.message)),
-    ]).then(() => pushToApp(env, said)));
+    ]).then(() => (said ? notifyApp(env) : undefined)));
   },
 };

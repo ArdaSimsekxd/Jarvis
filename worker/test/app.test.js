@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { b64url, encryptPayload, fromB64url, makeVapidKeys, trustedEndpoint, vapidHeader } from "../src/webpush.js";
 import { PcHub } from "../src/pc.js";
 import { PANEL_KEY, SERVICE_WORKER, cmdPanel, handlePanel, plainText, reminderItems } from "../src/panel.js";
-import { pushToApp } from "../src/index.js";
+import { appPusher } from "../src/index.js";
 
 const enc = new TextEncoder();
 
@@ -172,13 +172,22 @@ test("uygulama dosyaları, kodla giriş ve sohbet", async () => {
 test("Jarvis'in kendiliğinden gönderdiği mesajlar bildirime çevrilir", async () => {
   assert.equal(plainText("⏰ <b>Hatırlatma</b>\nKütüphane &amp; kitap &lt;3"), "⏰ Hatırlatma\nKütüphane & kitap <3");
   const ops = [];
-  const env = { PC: { idFromName: (n) => n, get: () => ({ fetch: async (url, init) => { ops.push([new URL(url).pathname, JSON.parse(init.body)]); return new Response("{}"); } }) } };
-  await pushToApp(env, ["⏰ <b>Hatırlatma</b>\nKütüphane", "tek satır", "3", "4"]);
-  assert.deepEqual(ops.filter(([p]) => p.endsWith("/push")).map(([, b]) => b), [
+  let devices = 1;
+  const env = { PC: { idFromName: (n) => n, get: () => ({ fetch: async (url, init) => {
+    ops.push([new URL(url).pathname, JSON.parse(init.body)]);
+    return new Response(JSON.stringify({ sent: devices }));
+  } }) } };
+  const push = appPusher(env);
+  // Bildirim uygulamaya ulaşınca true: o zaman Telegram mesajı sessiz gider
+  assert.equal(await push("⏰ <b>Hatırlatma</b>\nKütüphane"), true);
+  assert.equal(await push("tek satır"), true);
+  devices = 0;
+  assert.equal(await push("3"), false, "uygulamaya ulaşılamadı: Telegram normal bildirir");
+  assert.equal(await push("4"), false, "bir turda en fazla 3 bildirim; fazlası Telegram'dan");
+  assert.deepEqual(ops.map(([, b]) => b), [
     { title: "⏰ Hatırlatma", body: "Kütüphane" }, { title: "Jarvis", body: "tek satır" }, { title: "Jarvis", body: "3" },
   ]);
-  assert.equal(ops.at(-1)[0], "/internal/notify");
-  await pushToApp({}, ["x"]);
+  assert.equal(await appPusher({})("x"), false, "uygulama kurulu değilse Telegram bildirir");
 });
 
 test("panel: ortak sohbet geçmişi ve hatırlatma silme", async () => {

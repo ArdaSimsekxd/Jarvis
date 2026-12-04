@@ -1,5 +1,6 @@
 // Mail ve Canvas duyurularındaki tarihler: yapay zekâ yeni gelenlerde ileri tarihli olayları (sınav, son başvuru,
-// etkinlik...) bulur; bot bunları hafızaya kaydeder ve 3 gün, 1 gün ve 2 saat önce hatırlatır.
+// etkinlik...) bulur; bot bunları hafızaya kaydeder ve haber verir. Hatırlatma kendiliğinden kurulmaz: kullanıcı
+// panelde 🔔 HATIRLAT'a basarsa (ya da /tarihler hatirlat 12 yazarsa) 3 gün, 1 gün ve 2 saat önce hatırlatılır.
 // Mail ve duyuru yazısı dışarıdan gelir: yalnızca veri olarak işlenir, modelden yalnızca olay adı ve tarih alınır.
 import { askJson, looseJson } from "./ai.js";
 import { MAIL_KEY, WEEKDAYS, esc, fmtDateTime, isQuiet, trParts, trToMs } from "./logic.js";
@@ -162,7 +163,7 @@ function itemPrompt(item) {
   ].filter((l) => l !== "").join("\n");
 }
 
-// Bir mail ya da duyurudaki olayları kaydeder, hatırlatmaları kurar ve haber verir. Kaydedilen olay sayısını döndürür.
+// Bir mail ya da duyurudaki olayları kaydeder ve haber verir (hatırlatma kurmaz). Kaydedilen olay sayısını döndürür.
 export async function processItem(item, ctx) {
   const raw = await askJson(ctx, [
     { role: "system", content: extractPrompt(ctx.now) },
@@ -175,27 +176,73 @@ export async function processItem(item, ctx) {
 
   const source = sourceText(item);
   const saved = await addNotes(ctx.kv, events.map((ev) => makeNote({
-    kind: "tarih", day: ev.day, title: ev.what, text: `${ev.what}: ${whenText(ev)}. Kaynak: ${source}`,
+    kind: "tarih", day: ev.day, time: ev.timed ? `${two(ev.hh)}:${two(ev.mm)}` : "", title: ev.what,
+    text: `${ev.what}: ${whenText(ev)}. Kaynak: ${source}`,
   }, ctx.now)), { careful: true, wait: ctx.wait });
 
-  let room = ctx.reminders.room ? await ctx.reminders.room() : Infinity;
   const blocks = [];
   for (const ev of events) {
     const note = saved?.find((n) => n.day === ev.day && n.title === ev.what) ?? null;
-    const times = reminderTimes(ev, ctx.now).slice(0, Math.max(room, 0));
-    for (const r of times) {
-      await ctx.reminders.add(r.at, `📅 ${ev.what}: ${whenText(ev)} (${r.label})`, note?.id ?? null);
-    }
-    room -= times.length;
     blocks.push([
       `• <b>${esc(ev.what)}</b>: ${esc(whenText(ev))}`,
-      times.length ? `  Hatırlatacağım: ${times.map((r) => esc(fmtDateTime(r.at))).join(", ")}` : "  Hatırlatma kuramadım (zaman çok yakın ya da liste dolu).",
-      note ? `  Yanlışsa: <code>/hafiza sil ${note.id}</code>` : "  Hafıza dolu olduğu için kaydedemedim.",
+      note
+        ? `  Hatırlatayım mı? Panelde <b>Hatırlatmalar › 🔔 HATIRLAT</b> ya da <code>/tarihler hatirlat ${note.id}</code>\n  Yanlışsa: <code>/hafiza sil ${note.id}</code>`
+        : "  Hafıza dolu olduğu için kaydedemedim.",
     ].join("\n"));
   }
   const head = item.source === "mail" ? "📅 <b>Mailde tarih buldum</b>" : "📅 <b>Duyuruda tarih buldum</b>";
   await ctx.send(`${head}\n<i>${esc(source.slice(0, 200))}</i>\n\n${blocks.join("\n\n")}`);
   return events.length;
+}
+
+// Hafızadaki bir tarih notunu olaya çevirir (hatırlatma zamanlarını hesaplamak için). Tarih notu değilse null.
+// Eski notlarda saat ayrı alanda durmaz; o zaman not yazısındaki "Cuma 27.11 10:30" kısmından okunur.
+export function noteEvent(note) {
+  const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(note?.day ?? "");
+  if (note?.kind !== "tarih" || !day) return null;
+  const [y, m, d] = day.slice(1).map(Number);
+  const title = String(note.title ?? "").trim();
+  const when = String(note.text ?? "").replace(/\. Kaynak: [\s\S]*$/, "").slice(title.length);
+  const time = /^(\d{2}):(\d{2})$/.exec(note.time ?? "") ?? /\d{2}\.\d{2} (\d{2}):(\d{2})\s*$/.exec(when);
+  const hh = time ? Number(time[1]) : null, mm = time ? Number(time[2]) : null;
+  const timed = time !== null && hh < 24 && mm < 60;
+  return {
+    what: title || String(note.text ?? "").split(":")[0].slice(0, 120), y, m, d, hh: timed ? hh : null, mm: timed ? mm : null, timed,
+    at: timed ? trToMs(y, m, d, hh, mm) : trToMs(y, m, d, 23, 59), day: note.day,
+  };
+}
+
+// Bulunan bir tarih için hatırlatmaları kurar (panelde 🔔 HATIRLAT ya da /tarihler hatirlat 12).
+// existing: bekleyen hatırlatmalar; bu not için zaten kurulmuşsa yeniden kurulmaz.
+export async function remindNote(ctx, id, existing = []) {
+  const note = (await loadMemory(ctx.kv)).notes.find((n) => n.id === Number(id));
+  const ev = noteEvent(note);
+  if (!ev) return { error: "Bu numarada mail ya da duyurudan bulunan bir tarih yok. Liste için: /tarihler" };
+  if (existing.some((r) => r.ev === note.id && r.at > ctx.now)) return { error: `"${ev.what}" için hatırlatma zaten kurulu.`, already: true };
+  const room = ctx.reminders?.room ? await ctx.reminders.room() : Infinity;
+  if (room <= 0) return { error: "Hatırlatma listesi dolu. Birkaçını silip yeniden dener misin?" };
+  const times = reminderTimes(ev, ctx.now).slice(0, room);
+  if (!times.length) return { error: `"${ev.what}" çok yakın ya da geçmiş; kurulacak hatırlatma kalmadı.` };
+  for (const r of times) await ctx.reminders.add(r.at, `📅 ${ev.what}: ${whenText(ev)} (${r.label})`, note.id);
+  return { note, ev, times };
+}
+
+// Panelde hatırlatma bekleyen bulunan tarihler: günü geçmemiş, hatırlatması kurulmamış ve kurulacak zamanı kalmış olanlar.
+export function dateSuggestions(notes, reminders, nowMs) {
+  const set = new Set(reminders.filter((r) => r.ev && r.at > nowMs).map((r) => r.ev));
+  return notes
+    .map((n) => ({ n, ev: noteEvent(n) }))
+    .filter(({ n, ev }) => ev && !set.has(n.id) && reminderTimes(ev, nowMs).length)
+    .sort((a, b) => a.ev.at - b.ev.at)
+    .slice(0, 8)
+    .map(({ n, ev }) => ({
+      id: n.id, at: ev.at, allDay: !ev.timed, text: `${ev.what}: ${whenText(ev)}`.slice(0, 160),
+      source: (/\. Kaynak: ([\s\S]*)$/.exec(n.text ?? "")?.[1] ?? "").slice(0, 120),
+    }));
+}
+
+export function remindedText(r) {
+  return `🔔 <b>${esc(r.ev.what)}</b> için hatırlatma kurdum: ${r.times.map((t) => esc(fmtDateTime(t.at))).join(", ")}`;
 }
 
 async function loadSeen(kv) {
@@ -244,8 +291,14 @@ export async function scanDates(ctx, { force = false } = {}) {
   return found;
 }
 
-// "/tarihler" komutu: mail ve duyurulardan bulunan, günü henüz geçmemiş olaylar
+// "/tarihler" komutu: mail ve duyurulardan bulunan, günü henüz geçmemiş olaylar.
+// "/tarihler hatirlat 12": 12 numaralı tarih için hatırlatmaları kurar.
 export async function cmdTarihler(args, ctx) {
+  const ask = /^(hat[ıi]rlat|kur)\s+#?(\d{1,4})$/i.exec(String(args ?? "").trim());
+  if (ask) {
+    const r = await remindNote(ctx, ask[2], (await ctx.reminders?.pending?.()) ?? []);
+    return r.error ?? remindedText(r);
+  }
   const p = trParts(ctx.now);
   const today = `${p.y}-${two(p.m)}-${two(p.d)}`;
   const mem = await loadMemory(ctx.kv);
@@ -255,5 +308,5 @@ export async function cmdTarihler(args, ctx) {
     return "📅 Mail ve duyurulardan bulduğum yaklaşan bir tarih yok. Yeni gelen mail ve Canvas duyurularına 10 dakikada bir bakıyorum.";
   }
   const lines = coming.slice(0, 20).map((n) => `• <b>#${n.id}</b> ${esc(n.text.replace(/\. Kaynak: .*$/, ""))}`);
-  return `📅 <b>Yaklaşan tarihler</b> (mail ve duyurulardan)\n${lines.join("\n")}\n\nAyrıntı: <code>/hafiza 12</code> · Yanlışsa sil: <code>/hafiza sil 12</code>`;
+  return `📅 <b>Yaklaşan tarihler</b> (mail ve duyurulardan)\n${lines.join("\n")}\n\nHatırlat: <code>/tarihler hatirlat 12</code> · Ayrıntı: <code>/hafiza 12</code> · Yanlışsa sil: <code>/hafiza sil 12</code>`;
 }

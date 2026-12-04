@@ -7,6 +7,7 @@ Repo herkese açık olduğu için kayıtlara gönderen, konu ya da adres yazılm
 """
 import email
 import email.policy
+import html
 import imaplib
 import os
 import re
@@ -61,19 +62,48 @@ def own_text(text, is_html=False, keep_quote=False):
     return DISCLAIMER.sub("", text)
 
 
-def body_preview(msg, limit=PREVIEW_CHARS):
-    """Mailin yazı kısmından kısa bir önizleme çıkarır."""
+def _body(msg):
+    """Mailin yazı kısmı: (yazı, HTML mi). Yazı yoksa None."""
     part = msg.get_body(preferencelist=("plain", "html")) if hasattr(msg, "get_body") else None
     if part is None:
-        return ""
+        return None
     try:
-        text = part.get_content()
+        return part.get_content(), part.get_content_type() == "text/html"
     except Exception:
+        return None
+
+
+def body_preview(msg, limit=PREVIEW_CHARS):
+    """Mailin yazı kısmından tek satırlık kısa bir önizleme çıkarır (bildirim için)."""
+    body = _body(msg)
+    if body is None:
         return ""
-    is_html = part.get_content_type() == "text/html"
+    text, is_html = body
     # Yeni yazılan kısım boşsa (ör. sadece iletilen bir mail) alıntıyı da göster.
     return (strip_html(own_text(text, is_html), limit)
             or strip_html(own_text(text, is_html, keep_quote=True), limit))
+
+
+LINE_BREAKS = re.compile(r"(?i)<br\s*/?>|</(?:p|div|li|tr|h[1-6]|table|blockquote)\s*>")
+
+
+def readable(text, is_html, limit):
+    """Okumak için yazı: satır ve paragraf aralarını korur, fazla boşlukları atar."""
+    if is_html:
+        text = html.unescape(re.sub(r"<[^>]+>", " ", LINE_BREAKS.sub("\n", text)))
+    lines = [re.sub(r"[ \t\r\f\v ]+", " ", line).strip() for line in text.split("\n")]
+    text = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+    return text if len(text) <= limit else text[:limit].rstrip() + "…"
+
+
+def body_text(msg, limit):
+    """Mailin okunacak tam yazısı (bot ve panel için), paragraflarıyla."""
+    body = _body(msg)
+    if body is None:
+        return ""
+    text, is_html = body
+    return (readable(own_text(text, is_html), is_html, limit)
+            or readable(own_text(text, is_html, keep_quote=True), is_html, limit))
 
 
 # Canvas her duyuru, ödev ve tartışma için bir de mail atar; bunları Canvas ajanı zaten bildiriyor.
@@ -229,7 +259,7 @@ class Mailbox:
 
 
 def mail_record(uid, msg):
-    return recent_mail.record(uid, msg, decode, body_preview, attachment_names)
+    return recent_mail.record(uid, msg, decode, body_text, attachment_names)
 
 
 def latest_records(mailbox, count):
