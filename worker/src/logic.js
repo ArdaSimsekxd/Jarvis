@@ -52,6 +52,7 @@ export function fmtDate(ms) {
 
 // Zamanlayıcı: GitHub'ın kendi zamanlayıcısı işleri saatlerce geciktirebildiği için
 // Canvas/mail kontrolünü ve sabah özetini bot başlatır. Şu an zamanı gelen işleri döndürür.
+// Sabah/akşam saatleri Python tarafında da var: jarvis/send_window.py (GitHub'ın yedek zamanlayıcısı bu aralık dışında göndermez).
 export const CANVAS_EVERY_MIN = 10;
 export const MORNING_HOUR = 8;      // Türkiye saati
 export const MORNING_UNTIL = 12;    // bu saatten sonra o günün özeti artık gönderilmez
