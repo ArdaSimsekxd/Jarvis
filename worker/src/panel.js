@@ -288,7 +288,7 @@ async function authorized(request, kv) {
 // /panel, /panel/api ve /panel/pc isteklerini karşılar. Bu yollardan biri değilse null.
 const MANIFEST = JSON.stringify({
   name: "Jarvis", short_name: "Jarvis", id: "/panel", start_url: "/panel", scope: "/panel", display: "standalone",
-  background_color: "#03070d", theme_color: "#03070d", lang: "tr",
+  background_color: "#07090b", theme_color: "#07090b", lang: "tr",
   icons: [
     { src: "/panel/icon-180.png", sizes: "180x180", type: "image/png" },
     { src: "/panel/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
