@@ -1222,6 +1222,8 @@ footer { margin-top: 44px; text-align: center; font: 500 11px var(--mono); lette
   }
   $("convoToggle").addEventListener("click", function () { openConvo(!$("dock").classList.contains("open")); });
   $("chatInput").addEventListener("focus", function () { openConvo(true); });
+  // Konuşma küçüldükten sonra kutu hâlâ odaktaysa focus yeniden gelmez; dokunuş da açsın
+  $("chatInput").addEventListener("click", function () { openConvo(true); });
   // iPhone'da klavye açılınca çubuk klavyenin üstüne çıkar, geçmiş görünür alana sığar
   function viewport() {
     var v = window.visualViewport, root = document.documentElement;
@@ -1234,10 +1236,14 @@ footer { margin-top: 44px; text-align: center; font: 500 11px var(--mono); lette
     window.visualViewport.addEventListener("scroll", viewport);
     viewport();
   }
-  // Sistem menüsü: dışarıya dokununca ya da bir düğmeye basınca kapanır
-  document.addEventListener("click", function (ev) {
-    var sys = $("sys");
-    if (sys.open && (!sys.contains(ev.target) || ev.target.closest(".syspanel button"))) sys.open = false;
+  // Dışarıya dokunma: sistem menüsü kapanır, açık konuşma küçülür.
+  // Dinleyici document'ta değil #app'te: iPhone Safari düz bir yazıya ya da boşluğa dokununca
+  // document'a click göndermez, tıklanabilir bir atası olan öğelerde gönderir.
+  $("app").addEventListener("click", function (ev) {
+    var sys = $("sys"), dock = $("dock"), t = ev.target;
+    if (sys.open && (!sys.contains(t) || t.closest(".syspanel button"))) sys.open = false;
+    // "+ Ekle" konuşmayı bilerek açar; ona dokununca kapanmasın
+    if (dock.classList.contains("open") && !dock.contains(t) && !t.closest("#addReminder")) openConvo(false);
   });
   document.addEventListener("keydown", function (ev) {
     if (ev.key !== "Escape" || !$("book").classList.contains("hidden")) return;
