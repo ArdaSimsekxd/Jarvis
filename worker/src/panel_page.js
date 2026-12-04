@@ -109,15 +109,13 @@ button:disabled { opacity: .4; cursor: default; box-shadow: none; }
 .ak .age { flex: 0 0 auto; color: var(--muted); font-size: 13px; }
 .rem { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .subhead { margin: 14px 0 8px; font: 600 12px var(--head); letter-spacing: .22em; color: var(--muted); }
-
-.money { display: grid; grid-template-columns: 120px 1fr; gap: 16px; align-items: center; }
-.gauge { width: 120px; height: 120px; }
-.gauge text { font-family: var(--head); }
-.big { font: 700 26px var(--head); color: #fff; }
-.bars { display: grid; gap: 6px; margin-top: 12px; }
-.bar { display: grid; grid-template-columns: 1fr auto; gap: 8px; font-size: 15px; }
-.bar i { grid-column: 1 / -1; display: block; height: 4px; background: rgba(63, 216, 255, .12); border-radius: 2px; overflow: hidden; }
-.bar i b { display: block; height: 100%; background: var(--cyan); box-shadow: 0 0 8px var(--cyan); }
+.mail .mini { margin-top: 6px; }
+.mailpre { margin-top: 4px; font-size: 15px; color: var(--text); opacity: .8; }
+.mailtext { margin-top: 6px; padding: 8px 10px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.45;
+  background: rgba(63, 216, 255, .05); border-left: 2px solid var(--cyan-soft); max-height: 60vh; overflow-y: auto; }
+.mini.wide { display: block; width: 100%; margin-top: 10px; padding: 8px; }
+.datebox { margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid rgba(63, 216, 255, .15); }
+.datebox .subhead { margin-top: 0; }
 
 .pcbox { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; font-size: 18px; }
 .actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
@@ -317,8 +315,7 @@ input[type=date] { font: 500 16px var(--body); color: var(--text); background: r
       <section class="card wide"><h2>ÖDEVLER <span class="count" id="cHomework"></span></h2><div id="homework"></div></section>
       <section class="card wide"><h2>YAKLAŞANLAR <span class="count" id="cUpcoming"></span></h2><div id="upcoming"></div></section>
       <section class="card wide"><h2>HATIRLATMALAR <span class="count"><span id="cReminders"></span> <button type="button" class="mini" id="addReminder">+ EKLE</button></span></h2><div id="reminders"></div></section>
-      <section class="card"><h2>BU AY HARCAMA</h2><div id="money"></div></section>
-      <section class="card"><h2>SON MAİLLER</h2><div id="mails"></div></section>
+      <section class="card"><h2>SON MAİLLER <span class="count" id="cMails"></span></h2><div id="mails"></div></section>
       <section class="card"><h2>YEMEKHANE</h2><div id="menu"></div></section>
       <section class="card"><h2>BİLGİSAYAR</h2>
         <div class="pcbox"><span class="dot" id="pcDot"></span><span id="pcText">Bilinmiyor</span></div>
@@ -359,7 +356,6 @@ input[type=date] { font: 500 16px var(--body); color: var(--text); background: r
   var fDate = new Intl.DateTimeFormat("tr-TR", { timeZone: TZ, weekday: "long", day: "numeric", month: "long" });
   var fDay = new Intl.DateTimeFormat("tr-TR", { timeZone: TZ, weekday: "short", day: "2-digit", month: "2-digit" });
   var fKey = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" });
-  var fMoney = new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 2 });
   var $ = function (id) { return document.getElementById(id); };
 
   function el(tag, cls, text) {
@@ -368,7 +364,6 @@ input[type=date] { font: 500 16px var(--body); color: var(--text); background: r
     if (text !== undefined && text !== null) n.textContent = text;
     return n;
   }
-  function money(k) { return fMoney.format(k / 100) + " TL"; }
   function dayLabel(ms) {
     var k = fKey.format(new Date(ms)), now = Date.now();
     if (k === fKey.format(new Date(now))) return "Bugün";
@@ -840,11 +835,41 @@ input[type=date] { font: 500 16px var(--body); color: var(--text); background: r
   $("stage").addEventListener("pointercancel", endDrag);
 
   // Bütün bekleyen hatırlatmalar. SİL'e iki kez dokununca silinir (yanlışlıkla silinmesin).
+  // Maillerde ve duyurularda bulunan tarihler: Jarvis kendiliğinden hatırlatma kurmaz, 🔔 HATIRLAT'a basınca kurar.
+  var dateDone = {};   // kurulanlar: depo listesi birkaç saniye geç güncellenebilir, düğme yeniden çıkmasın
+  function renderDates(box, all) {
+    var dates = all.filter(function (d) { return !dateDone[d.id]; });
+    if (!dates.length) return;
+    var wrap = el("div", "datebox"), ul = el("ul", "list");
+    wrap.appendChild(el("div", "subhead", "MAİLLERDE BULUNAN TARİHLER"));
+    dates.forEach(function (d) {
+      var w = el("span", "rem");
+      w.appendChild(el("span", null, "📅 " + d.text));
+      var b = el("button", "mini", "🔔 HATIRLAT");
+      b.type = "button";
+      b.title = "3 gün, 1 gün ve 2 saat önce hatırlatır";
+      b.addEventListener("click", function () {
+        b.disabled = true; b.textContent = "…";
+        fetch("/panel/date", { method: "POST", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify({ id: d.id }) })
+          .then(function (res) { return res.json().then(function (r) { if (!res.ok && res.status !== 409) throw new Error(r.error || ""); }); })
+          .then(function () { dateDone[d.id] = true; b.textContent = "KURULDU ✓"; setTimeout(load, 1500); })
+          .catch(function (err) { b.disabled = false; b.textContent = "🔔 HATIRLAT"; b.title = err.message || "Kurulamadı, yeniden dene"; });
+      });
+      w.appendChild(b);
+      ul.appendChild(row(dayLabel(d.at), w, (d.allDay ? "" : fTime.format(new Date(d.at)) + " · ") + left(d.at) + (d.source ? " · " + d.source : "")));
+    });
+    wrap.appendChild(ul);
+    box.appendChild(wrap);
+  }
   function renderReminders(data) {
     var box = $("reminders"), ul = el("ul", "list"), list = data.reminders || [];
     box.textContent = "";
+    renderDates(box, data.dates || []);
     $("cReminders").textContent = list.length ? list.length + " hatırlatma" : "";
-    if (!list.length) return empty(box, "Bekleyen hatırlatma yok. Eklemek için yaz: \"yarın 15:00'te kütüphaneye gitmeyi hatırlat\"");
+    if (!list.length) {
+      box.appendChild(el("div", "empty", "Bekleyen hatırlatma yok. Eklemek için yaz: \"yarın 15:00'te kütüphaneye gitmeyi hatırlat\""));
+      return;
+    }
     list.forEach(function (r) {
       var w = el("span", "rem");
       w.appendChild(el("span", null, (r.auto ? "📧 " : "⏰ ") + r.text));
@@ -869,67 +894,64 @@ input[type=date] { font: 500 16px var(--body); color: var(--text); background: r
     input.scrollIntoView({ block: "center", behavior: "smooth" });
   });
 
-  function gauge(pct) {
-    var ns = "http://www.w3.org/2000/svg", r = 50, c = 2 * Math.PI * r, svg = document.createElementNS(ns, "svg");
-    svg.setAttribute("viewBox", "0 0 120 120"); svg.setAttribute("class", "gauge");
-    var color = pct >= 100 ? "#ff5a6e" : pct >= 80 ? "#ffb547" : "#3fd8ff";
-    function circle(stroke, dash) {
-      var n = document.createElementNS(ns, "circle");
-      n.setAttribute("cx", 60); n.setAttribute("cy", 60); n.setAttribute("r", r); n.setAttribute("fill", "none");
-      n.setAttribute("stroke", stroke); n.setAttribute("stroke-width", 8);
-      if (dash) { n.setAttribute("stroke-dasharray", dash); n.setAttribute("transform", "rotate(-90 60 60)"); n.setAttribute("stroke-linecap", "round");
-        n.setAttribute("style", "filter: drop-shadow(0 0 4px " + color + ")"); }
-      return n;
-    }
-    svg.appendChild(circle("rgba(63,216,255,.12)"));
-    svg.appendChild(circle(color, (Math.min(pct, 100) / 100 * c) + " " + c));
-    var t = document.createElementNS(ns, "text");
-    t.setAttribute("x", 60); t.setAttribute("y", 67); t.setAttribute("text-anchor", "middle"); t.setAttribute("fill", "#fff"); t.setAttribute("font-size", 22);
-    t.textContent = "%" + pct;
-    svg.appendChild(t);
-    return svg;
-  }
-
-  function renderMoney(data) {
-    var e = data.expenses, box = $("money");
+  // Son mailler: konu, gönderen ve kısa önizleme. "DEVAMINI GÖSTER" mailin tamamını getirir.
+  // Açılan mailler 3 dakikalık yenilemede açık kalır; metin bir kez indirilir.
+  var MAIL_SHOW = 5, mailOpen = {}, mailBody = {}, mailAll = false;
+  function fillMail(box, m) {
     box.textContent = "";
-    var top = el("div", "money"), info = el("div");
-    if (e.budget) {
-      top.appendChild(gauge(Math.floor(e.spent * 100 / e.budget)));
-      info.appendChild(el("div", "big", money(e.spent)));
-      info.appendChild(el("div", "sub", "Bütçe " + money(e.budget)));
-      info.appendChild(el("div", "sub", e.left >= 0 ? "Kalan " + money(e.left) + (e.perDay !== null ? " · günde " + money(e.perDay) : "") : "Bütçe " + money(-e.left) + " aşıldı"));
-    } else {
-      top.style.gridTemplateColumns = "1fr";
-      info.appendChild(el("div", "big", money(e.spent)));
-      info.appendChild(el("div", "sub", "Bütçe yok. Telegram'da /butce 6000 gibi ayarlayabilirsin."));
-    }
-    top.appendChild(info);
-    box.appendChild(top);
-    if (e.categories.length) {
-      var bars = el("div", "bars"), max = e.categories[0].amount;
-      e.categories.forEach(function (c) {
-        var b = el("div", "bar");
-        b.appendChild(el("span", null, c.label));
-        b.appendChild(el("span", null, money(c.amount)));
-        var track = el("i"), fill = el("b");
-        fill.style.width = Math.max(4, Math.round(c.amount * 100 / max)) + "%";
-        track.appendChild(fill); b.appendChild(track); bars.appendChild(b);
+    box.appendChild(el("div", "mailtext", m.text || "(Bu mailde yazı yok.)"));
+    if (m.files && m.files.length) box.appendChild(el("div", "sub", "📎 " + m.files.join(", ")));
+  }
+  function openMail(m, box, btn) {
+    if (mailBody[m.id]) { fillMail(box, mailBody[m.id]); btn.textContent = "KISALT"; return; }
+    btn.disabled = true; btn.textContent = "…";
+    fetch("/panel/mail?id=" + encodeURIComponent(m.id), { headers: { Authorization: "Bearer " + key }, cache: "no-store" })
+      .then(function (res) { return res.json().then(function (d) { if (!res.ok) throw new Error(d.error || ""); return d.mail; }); })
+      .then(function (full) {
+        mailBody[m.id] = full;
+        btn.disabled = false;
+        if (mailOpen[m.id]) { fillMail(box, full); btn.textContent = "KISALT"; }
+      })
+      .catch(function (err) {
+        mailOpen[m.id] = false; btn.disabled = false; btn.textContent = "DEVAMINI GÖSTER";
+        box.textContent = "";
+        box.appendChild(el("div", "empty", err.message || "Mail açılamadı, biraz sonra yeniden dene."));
       });
-      box.appendChild(bars);
-    } else {
-      box.appendChild(el("div", "empty", "Bu ay henüz harcama yok."));
-    }
   }
-
   function renderMails(data) {
-    var box = $("mails"), ul = el("ul", "list");
+    var box = $("mails"), ul = el("ul", "list"), list = data.mails || [];
     box.textContent = "";
-    if (!data.mails.length) return empty(box, "Mail bilgisi yok.");
-    data.mails.forEach(function (m) {
-      ul.appendChild(row(m.at ? ago(m.at) : "", m.subject || "(konu yok)", m.from));
+    $("cMails").textContent = list.length ? list.length + " mail" : "";
+    if (!list.length) return empty(box, "Mail bilgisi yok. Mail ajanı 10 dakikada bir son mailleri buraya aktarır.");
+    list.slice(0, mailAll ? list.length : MAIL_SHOW).forEach(function (m) {
+      var w = el("span", "mail");
+      w.appendChild(el("b", null, m.subject || "(konu yok)"));
+      w.appendChild(el("span", "sub", m.from));
+      var body = el("div", "mailbody");
+      if (m.preview) body.appendChild(el("div", "mailpre", m.preview));
+      w.appendChild(body);
+      if (m.more) {
+        var b = el("button", "mini", "DEVAMINI GÖSTER");
+        b.type = "button";
+        b.addEventListener("click", function () {
+          mailOpen[m.id] = !mailOpen[m.id];
+          if (mailOpen[m.id]) return openMail(m, body, b);
+          body.textContent = "";
+          if (m.preview) body.appendChild(el("div", "mailpre", m.preview));
+          b.textContent = "DEVAMINI GÖSTER";
+        });
+        w.appendChild(b);
+        if (mailOpen[m.id]) openMail(m, body, b);
+      }
+      ul.appendChild(row(m.at ? ago(m.at) : "", w));
     });
     box.appendChild(ul);
+    if (list.length > MAIL_SHOW) {
+      var more = el("button", "mini wide", mailAll ? "DAHA AZ GÖSTER" : "TÜM MAİLLER (" + list.length + ")");
+      more.type = "button";
+      more.addEventListener("click", function () { mailAll = !mailAll; renderMails(data); });
+      box.appendChild(more);
+    }
   }
 
   function renderMenu(data) {
@@ -973,7 +995,7 @@ input[type=date] { font: 500 16px var(--body); color: var(--text); background: r
     $("greet").textContent = data.greeting + ".";
     $("dotCanvas").className = "dot " + (data.canvas ? "on" : "off");
     var left = renderLessons(data);
-    renderHomework(data); renderUpcoming(data); renderReminders(data); renderAklimda(data); renderAni(data); renderMoney(data); renderMails(data); renderMenu(data); renderPc(data); renderFiles(data);
+    renderHomework(data); renderUpcoming(data); renderReminders(data); renderAklimda(data); renderAni(data); renderMails(data); renderMenu(data); renderPc(data); renderFiles(data);
     var late = data.homework.filter(function (h) { return h.overdue; }).length;
     var soon = data.homework.filter(function (h) { return !h.overdue && h.due - Date.now() < 3 * 864e5; }).length;
     var parts = [];
@@ -981,7 +1003,6 @@ input[type=date] { font: 500 16px var(--body); color: var(--text); background: r
     if (late) parts.push(late + " ödevin gecikmiş");
     if (soon) parts.push(soon + " ödevin 3 gün içinde teslim");
     if (!late && !soon) parts.push("yakın teslim yok");
-    if (data.expenses.budget && data.expenses.left < 0) parts.push("bütçe aşıldı");
     $("summary").textContent = parts.join(", ") + ".";
     $("foot").textContent = "Son güncelleme " + fTime.format(new Date()) + " · 3 dakikada bir yenilenir";
   }

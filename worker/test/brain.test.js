@@ -260,6 +260,14 @@ test("mail listesi: son mailler, sayı, arama ve boş depo", () => {
   const many = Array.from({ length: 15 }, (_, i) => ({ uid: i, from: "A", subject: `Konu ${i}`, at: null, text: "x".repeat(1500), files: [] }));
   assert.equal((formatMails(many).match(/<b>A<\/b>/g) ?? []).length, 8);
   assert.ok(formatMails(many, "15").length <= 4000);
+  // Uzun mail Telegram'a sığacak kadar gösterilir, tamamı için panele yönlendirilir; paragraflar korunur
+  const long = [{ uid: 1, from: "A", subject: "Uzun", at: null, text: `Paragraf bir.\n\n${"kelime ".repeat(900)}`, files: [] }];
+  const one = formatMails(long, "1");
+  assert.ok(one.length <= 3600);
+  assert.match(one, /<i>Paragraf bir\.\n\nkelime/);
+  assert.match(one, /Devamı panelde/);
+  assert.doesNotMatch(formatMails([{ ...long[0], text: "Kısa mail" }], "1"), /Devamı panelde/);
+  assert.match(formatMails([...long, { ...long[0], uid: 2 }, { ...long[0], uid: 3 }]), /<i>Paragraf bir\. kelime kelime/, "listede önizleme tek satır");
 });
 
 test("mailler normal cümleyle sorulur", async () => {

@@ -1,4 +1,4 @@
-// Yapay zekâya soru sormanın ortak parçaları (planlayıcı, hafıza, tarihler ve harcamalar kullanır).
+// Yapay zekâya soru sormanın ortak parçaları (planlayıcı, hafıza ve tarihler kullanır).
 
 // Metin içinden JSON nesnesini çıkarır; olmazsa null
 export function looseJson(raw) {

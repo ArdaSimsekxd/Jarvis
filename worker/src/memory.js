@@ -44,6 +44,7 @@ export function makeNote(fields, nowMs) {
   if (fields.url) note.url = String(fields.url).slice(0, 500);
   if (fields.title) note.title = clip(fields.title, 200);
   if (fields.day) note.day = String(fields.day).slice(0, 10);       // tarih notları: olayın günü (YYYY-AA-GG)
+  if (/^\d{2}:\d{2}$/.test(fields.time ?? "")) note.time = fields.time;   // tarih notları: olayın saati (varsa)
   return note;
 }
 

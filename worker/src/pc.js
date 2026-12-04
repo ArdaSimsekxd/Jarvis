@@ -360,7 +360,7 @@ export class PcHub {
       await storage.put(`cache:${body.name}`, { value: body.value, exp: Date.now() + Number(body.ttl) * 1000 });
       return { ok: true };
     }
-    // Bir şey değişti (yeni mesaj, harcama, hatırlatma): panelin önbelleği silinir, açık uygulamalar yenilenir.
+    // Bir şey değişti (yeni mesaj, hatırlatma): panelin önbelleği silinir, açık uygulamalar yenilenir.
     if (op === "notify") {
       await storage.delete("cache:data");
       this.broadcast({ tip: "yenile" });
@@ -619,8 +619,9 @@ export class PcHub {
     for (const r of [screen, camera]) if (r?.reply && !lines.includes(esc(r.reply))) lines.push(esc(r.reply));   // fotoğraf gönderilemediyse nedeni
     lines.push(lock?.reply ? "🔒 Bilgisayarı kilitledim." : "🔒 Kilitleme cevabı gelmedi.");
     lines.push("", steps.length < 4 ? "Bilgisayarın bağlantısı koptu; yeniden bağlanınca devam ederim." : "15 dakika sonra yeniden bakarım. Bulunca: <code>/pc bulundu</code>");
-    await this.tg(lines.join("\n"), quiet ? { disable_notification: true } : {});
-    await this.pushAll({ title: "🚨 Kayıp modu", body: `${lost.n}. rapor geldi (${time}). Ayrıntı Telegram'da.`, url: "/panel", tag: "kayip" });
+    // Önce uygulamaya bildirim; ulaştıysa Telegram mesajı sessiz gider (iki uygulama birden çalmasın)
+    const { sent } = await this.pushAll({ title: "🚨 Kayıp modu", body: `${lost.n}. rapor geldi (${time}). Ayrıntı Telegram'da.`, url: "/panel", tag: "kayip" });
+    await this.tg(lines.join("\n"), quiet || sent ? { disable_notification: true } : {});
     return true;
   }
 

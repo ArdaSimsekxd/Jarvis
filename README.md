@@ -5,7 +5,7 @@ Küçük ajanlardan oluşan kişisel asistan. Bütün ajanlar Telegram'dan telef
 | Ajan | Ne zaman | Ne yapar |
 | --- | --- | --- |
 | **Canvas bildirimleri** | 10 dakikada bir | Yeni duyuru, ödev, teslim tarihi değişikliği, not, mesaj ve ders materyalini (dosya, sayfa, bağlantı) haber verir. Duyuruların tamamını gönderir (paragraflar, kalın yazı ve bağlantılarla). Yeni yüklenen dosyaların (PDF, slayt vb.) kendisini de gönderir; 45 MB'tan büyük ya da indirilemeyen dosyaların yalnızca bağlantısı gelir. Teslim etmediğin ödevler için teslime 24 saat ve 3 saat kala hatırlatır |
-| **Okul maili** | 10 dakikada bir | Okul mailine (Zimbra) gelen yeni mailleri gönderen, konu ve kısa önizlemeyle haber verir. Mailleri okunmuş işaretlemez. Son 15 mailin kısa hâlini bota aktarır; böylece `/mailler` komutu ve "en son ne mail geldi?" sorusu çalışır. Canvas'ın duyuru, tartışma ve ödevler için attığı kopya mailleri atlar, çünkü onları Canvas bildirimi zaten gönderir |
+| **Okul maili** | 10 dakikada bir | Okul mailine (Zimbra) gelen yeni mailleri gönderen, konu ve kısa önizlemeyle haber verir. Mailleri okunmuş işaretlemez. Son 15 mailin metnini (paragraflarıyla, en fazla 6.000 karakter) bota aktarır; böylece `/mailler` komutu, "en son ne mail geldi?" sorusu ve paneldeki **Son mailler** kartı çalışır. Canvas'ın duyuru, tartışma ve ödevler için attığı kopya mailleri atlar, çünkü onları Canvas bildirimi zaten gönderir |
 | **Sabah özeti** | Her sabah 08:00 | Günün derslerini, gecikmiş ödevleri, bugün ve önümüzdeki 7 günde teslim edilecekleri (teslim ettiklerin hariç), son 24 saatin duyurularını ve günün yemek menüsünü tek mesajda toplar |
 | **Akşam önizlemesi** | Her akşam 21:00 | Bu gece ve yarın teslim edilecekleri, yarının derslerini ve yemek menüsünü tek mesajda toplar. Yarın için söylenecek bir şey yoksa mesaj atmaz |
 | **Fitness randevusu** | Randevu açılınca | Söylediğin gün ve saatler için okulun rezervasyon sitesinden fitness randevusu alır, sonucu haber verir |
@@ -24,7 +24,6 @@ Komut ezberlemek gerekmez; Jarvis'e normal cümleyle ya da sesli mesajla yazabil
 - "Her salı 13:00-14:30 fitness'a yaz beni" ya da "Salı günkü fitness'ı iptal et"
 - "Dişçi hatırlatmasını sil"
 - "Ahmet'in doğum günü 3 Mart, kaydet" ve sonra "Ahmet'in doğum günü ne zamandı?"
-- "Kahveye 120 TL verdim" ya da "Bu ay yemeğe ne kadar harcadım?"
 
 Nasıl çalışır: yapay zekâ yalnızca ne istediğini anlar ve bunu aşağıdaki komutlara çevirir; işi yine o komutlar yapar. Silme ve iptal gibi işlerden önce "evet" diye onayını ister. Sesli mesajda önce ne duyduğunu yazar. Ödev ve ders sorularına da genel sorulara da cevap verir, ama her yapay zekâ gibi yanılabilir; önemli bir tarih ya da not için `/odevler` ve `/notlar` komutlarının çıktısı esastır.
 
@@ -40,20 +39,9 @@ Aklında tutmak istediğin her şeyi Jarvis'e bırakabilirsin, sonra normal cüm
 - **Sormak:** "Ahmet'in doğum günü ne zamandı?", "staj ile ilgili ne kaydetmiştim?"
 - **Silmek:** "Dolap notunu hafızadan sil" (önce onay ister) ya da `/hafiza sil 12`
 
-**Mail ve duyurulardaki tarihler:** Yeni gelen okul maillerine ve Canvas duyurularına 10 dakikada bir bakar. İçlerinde ileri tarihli bir olay (sınav, son başvuru, etkinlik, toplantı) varsa onu hafızaya kaydeder, **3 gün, 1 gün ve 2 saat önce** hatırlatır ve sana "Mailde tarih buldum" diye haber verir. Saat yazmıyorsa hatırlatmalar o günlerin sabahı 09:00'da gelir; gece 00:00-07:00 arasına düşen hatırlatma önceki akşam 23:30'a alınır. Canvas ödevlerinin teslim tarihlerini almaz, onlar zaten ayrıca hatırlatılıyor. Yapay zekâ yanlış bir tarih bulduysa haber mesajındaki `/hafiza sil 12` komutu notu ve hatırlatmalarını birlikte siler. Yaklaşanları görmek için: `/tarihler`. Son 3 günden eski mail ve duyurulara bakmaz.
+**Mail ve duyurulardaki tarihler:** Yeni gelen okul maillerine ve Canvas duyurularına 10 dakikada bir bakar. İçlerinde ileri tarihli bir olay (sınav, son başvuru, etkinlik, toplantı) varsa onu hafızaya kaydeder ve sana "Mailde tarih buldum" diye haber verir. **Hatırlatmayı kendiliğinden kurmaz:** istediğin tarih için paneldeki **Hatırlatmalar** kartında **🔔 HATIRLAT**'a bas (ya da Telegram'da `/tarihler hatirlat 12` yaz); o zaman **3 gün, 1 gün ve 2 saat önce** hatırlatır. Saat yazmıyorsa hatırlatmalar o günlerin sabahı 09:00'da gelir; gece 00:00-07:00 arasına düşen hatırlatma önceki akşam 23:30'a alınır. Canvas ödevlerinin teslim tarihlerini almaz, onlar zaten ayrıca hatırlatılıyor. Yapay zekâ yanlış bir tarih bulduysa haber mesajındaki `/hafiza sil 12` komutu notu (ve kurduysan hatırlatmalarını) siler. Yaklaşanları görmek için: `/tarihler`. Son 3 günden eski mail ve duyurulara bakmaz.
 
 En fazla 300 not saklanır. Fotoğrafların kendisi Telegram'da kalır; botun kendi Cloudflare hesabında yalnızca yazıların ve fotoğrafın Telegram kimliği durur. Şifre gibi çok hassas bilgileri kaydetmeden önce bunu düşün: sorduğunda notların cevap için Cloudflare'in yapay zekâsına gider.
-
-## Harcamalar ve bütçe
-
-- **Kaydetmek:** "Kahveye 120 TL verdim", "dün markete 450 lira gitti" ya da `/harcama 120 kahve`. Türü (yemek, kafe, market, ulaşım...) kendisi tahmin eder.
-- **Fiş:** Fişin fotoğrafını atman yeter. Yapay zekâ genel toplamı, işletmeyi ve türü okuyup harcama olarak kaydeder; fotoğraf da hafızada kalır.
-- **Sormak:** "Bu ay yemeğe ne kadar harcadım?", "bütçem ne durumda?" ya da `/harcamalar`, `/harcamalar ekim`, `/harcamalar kafe`.
-- **Bütçe:** `/butce 6000` aylık bütçeyi ayarlar. Bütçenin %80'ine gelince ve aşınca haber verir, ay içinde günde ne kadar harcayabileceğini söyler.
-- **Ay sonu:** Her ayın 1'inde sabah 10:00'da geçen ayın özeti gelir: toplam, türlere göre dağılım, önceki aya göre fark, en büyük harcamalar.
-- **Silmek:** Kayıt mesajındaki `/harcama sil 5` ya da "kahve harcamasını sil" (önce onay ister).
-
-Harcamalar botun kendi Cloudflare deposunda, her ay için tek bir kayıtta durur. Fişi okumak için fotoğraftaki yazı Cloudflare'in yapay zekâsına gider. Yapay zekâ tutarı yanlış okuyabilir; kayıt mesajındaki tutara bir göz at.
 
 ## İnternet
 
@@ -61,7 +49,7 @@ Jarvis güncel bilgi için internette arar: "yarın Kayseri'den Ankara'ya otobü
 
 - **Komutla:** `/ara soru` ve `/ozetle bağlantı [istek]`.
 - **Kurulum:** [tavily.com](https://app.tavily.com)'a ücretsiz üye ol (kredi kartı istemez, ayda 1.000 arama), anahtarı GitHub'da `TAVILY_API_KEY` secret'ı olarak ekle ve **Botu kur**'u çalıştır.
-- Kendi bilgilerin (ödev, ders, hafıza, harcama) için internete çıkmaz; onları botun kendisinden okur.
+- Kendi bilgilerin (ödev, ders, hafıza) için internete çıkmaz; onları botun kendisinden okur.
 - Soru Tavily'ye, bulunan yazılar Cloudflare'in yapay zekâsına gider. Kişisel bir şey aratmadan önce bunu düşün.
 - Cevaplar internetten geldiği için yanlış ya da eski olabilir; fiyat ve saat gibi bilgileri kaynağından kontrol et. Sayfalardaki yazılar yalnızca veri olarak okunur, içlerindeki talimatlar uygulanmaz.
 
@@ -101,9 +89,9 @@ Jarvis'in bildiği her şeyi tek ekranda gösteren, Iron Man tarzı bir sayfa:
 - mail ve duyurulardan bulunan tarihler, hatırlatmalar ve fitness randevuları
 - **Aklımda:** saati olmayan yapılacaklar listesi; kartın içinden yazıp ekle, yapınca ✓'ye dokun
 - **Anı defteri:** her güne bir fotoğraf ve kısa not. 📷 ile bugünün fotoğrafını ekle, 📖 Defteri aç ile sayfaları parmağınla çevir (sayfa sesi 🔊 ile kapatılabilir). Fotoğraf telefonda ~1440 px'e küçültülür, KV'de günde bir kayıt olarak durur ve yalnızca panel anahtarıyla görülür
-- bütün bekleyen hatırlatmalar ayrı bir kartta (SİL'e iki kez dokununca silinir, "+ EKLE" sohbet kutusuna götürür)
-- bu ayın harcaması ve bütçe göstergesi
-- son mailler ve yemekhane menüsü
+- bütün bekleyen hatırlatmalar ayrı bir kartta (SİL'e iki kez dokununca silinir, "+ EKLE" sohbet kutusuna götürür). Kartın üstünde maillerde ve duyurularda bulunan tarihler durur; **🔔 HATIRLAT**'a basınca o tarih için hatırlatma kurulur
+- son 15 mail: konu, gönderen ve kısa önizleme; **DEVAMINI GÖSTER** mailin tamamını açar, **TÜM MAİLLER** listenin hepsini gösterir
+- yemekhane menüsü
 - bilgisayarın açık mı (kilitle, ekran görüntüsü, uyku, ses ve müzik düğmeleriyle)
 
 - **Açmak:** Telegram'da `/panel` yaz, gelen bağlantıya dokun.
@@ -111,7 +99,7 @@ Jarvis'in bildiği her şeyi tek ekranda gösteren, Iron Man tarzı bir sayfa:
   - **Eş zamanlı:** Telegram'a yazdığında, hatırlatma geldiğinde ya da bilgisayar açılıp kapandığında ekran hemen yenilenir (üstteki "Canlı" ışığı).
   - **Sohbet:** "Jarvis ile konuş" kutusundan Telegram'daki gibi yazabilirsin. Konuşma telefondaki ve bilgisayardaki panelde ortaktır (son 60 mesaj); birinde yazdığını öbüründe de görürsün. Telegram'daki konuşma bu geçmişe girmez.
   - **Sesli komut:** 🎙 düğmesine basılı tut, konuş, bırak (ya da bir kez dokun, konuş, yeniden dokun). En fazla 1 dakika. Kayıt Jarvis'te yazıya çevrilir ve yazmışsın gibi cevaplanır; ses saklanmaz. İlk seferde tarayıcı mikrofon izni ister. iPhone'da izin verilmediyse: **Ayarlar > Safari > Mikrofon**.
-  - **Bildirimler:** "🔔 Bildirimler" düğmesine bas ve izin ver (iOS 16.4 ve üstü, yalnızca ana ekrandaki uygulamada). Jarvis'in kendiliğinden gönderdiği mesajlar (hatırlatmalar, mailde bulunan tarihler, bütçe uyarıları, fitness, ay sonu özeti) bildirim olarak da gelir. Canvas, mail ve sabah özeti bildirimleri şimdilik yalnızca Telegram'a gelir.
+  - **Bildirimler:** "🔔 Bildirimler" düğmesine bas ve izin ver (iOS 16.4 ve üstü, yalnızca ana ekrandaki uygulamada). Jarvis'in kendiliğinden gönderdiği mesajlar (hatırlatmalar, mailde bulunan tarihler, fitness, deprem, kargo) uygulamadan bildirim olarak gelir; aynı mesaj Telegram'a da düşer ama sessiz gelir, iki uygulama birden çalmaz. Uygulamaya ulaşılamazsa (bildirimler kapalıysa) Telegram normal bildirir. Canvas, mail ve sabah özeti bildirimleri şimdilik yalnızca Telegram'a gelir.
 - Sayfa 3 dakikada bir kendini yeniler. Canvas ödevleri 10 dakikada bir okunur.
 - **Güvenlik:** Bağlantının sonundaki gizli anahtar olmadan sayfa boş gelir ve veri okunamaz. Anahtar adresin `#` kısmında durduğu için sunucu kayıtlarına düşmez. Bağlantıyı yanlışlıkla paylaştıysan `/panel yenile` yaz; eski bağlantı ve uygulamadaki girişler çalışmaz olur, eski cihazlara bildirim gitmez. Panelden bilgisayar kapatılamaz, yalnızca kilitlenir ya da uyutulur.
 
@@ -144,10 +132,7 @@ Telegram'da Jarvis botuna yazılır:
 | `/sil 2` | Listedeki 2 numaralı hatırlatmayı siler |
 | `/not metin` | Metni hafızaya kaydeder |
 | `/hafiza` | Hafızaya son kaydedilenler; `/hafiza staj` içinde "staj" geçenleri, `/hafiza 12` 12 numaralı notu (fotoğrafsa fotoğrafıyla) gösterir, `/hafiza sil 12` siler |
-| `/harcama 120 kahve` | Harcama kaydeder; `/harcama sil 5` siler |
-| `/harcamalar` | Bu ayın harcamaları, türlere göre toplam ve bütçe; `/harcamalar ekim`, `/harcamalar kafe` de olur |
-| `/butce 6000` | Aylık bütçeyi ayarlar; `/butce` durumu gösterir, `/butce sil` kaldırır |
-| `/tarihler` | Mail ve Canvas duyurularından bulunan yaklaşan tarihler |
+| `/tarihler` | Mail ve Canvas duyurularından bulunan yaklaşan tarihler; `/tarihler hatirlat 12` o tarih için hatırlatma kurar |
 | `/ara yarın Kayseri Ankara otobüs` | İnternette arar, kaynaklı kısa cevap yazar (`TAVILY_API_KEY` gerekir) |
 | `/ozetle https://...` | Bağlantıdaki sayfayı okuyup özetler; arkasına soru da yazılabilir |
 | `/panel` | Jarvis panelinin özel bağlantısı; `/panel yenile` bağlantıyı değiştirir |

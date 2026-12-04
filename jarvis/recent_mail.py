@@ -16,7 +16,7 @@ CF = "https://api.cloudflare.com/client/v4"
 NAMESPACE = "jarvis"          # botun deposunun adı (scripts/deploy_worker.sh ile aynı)
 KEY = "mail:recent"           # worker/src/logic.js içindeki MAIL_KEY ile aynı
 LIMIT = 15                    # saklanan mail sayısı
-TEXT_CHARS = 1500             # her mailden saklanan yazı uzunluğu
+TEXT_CHARS = 6000             # her mailden saklanan yazı uzunluğu (panelde "Devamını göster" ile tamamı okunur)
 READY_FLAG = "mail_recent_ready"
 
 

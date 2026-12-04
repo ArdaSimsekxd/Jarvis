@@ -2,9 +2,9 @@
 // Sayfanın kendisi veri içermez; veriler yalnızca gizli anahtarla (/panel komutunun verdiği bağlantı) okunur.
 import { addItem, doneById, loadItems } from "./aklimda.js";
 import { MAX_ANI_BYTES, aniImage, aniList, aniSummary, dropAni, isJpeg, loadAni, saveAni, setCaption, validDay } from "./ani.js";
-import { MAIL_KEY, WEEKDAYS, dateKey, esc, isMissing, isSubmitted, plain, trParts, trToMs } from "./logic.js";
-import { CATEGORIES, loadBudget, loadMonth, monthKey } from "./expenses.js";
+import { MAIL_KEY, WEEKDAYS, dateKey, esc, isMissing, isSubmitted, oneLine, plain, trParts, trToMs } from "./logic.js";
 import { loadMemory } from "./memory.js";
+import { dateSuggestions, remindNote } from "./dates.js";
 import { loadState, wantedSlots } from "./fitness.js";
 import { PANEL_HTML } from "./panel_page.js";
 import { ICON_180, ICON_512 } from "./app_icons.js";
@@ -15,6 +15,9 @@ const CANVAS_TTL = 10 * 60;       // Canvas'tan okunan ödevler 10 dakika saklan
 const DATA_TTL = 3 * 60;          // geri kalan veriler 3 dakika (KV list sınırı: günde 1.000)
 const HOMEWORK_DAYS = 14;
 const PC_ACTIONS = new Set(["durum", "kilitle", "uyku", "ekran", "medya", "ses"]);   // panelden kapatma yok
+const MAIL_CARD = 15;             // panelde listelenen mail sayısı (mail ajanı en fazla 15 mail saklar)
+const MAIL_PREVIEW = 140;
+const MAIL_TEXT_MAX = 10000;
 
 function newKey() {
   const bytes = crypto.getRandomValues(new Uint8Array(24));
@@ -92,27 +95,27 @@ export function reminderItems(reminders = [], nowMs) {
     .map((r) => ({ key: r.key, at: r.at, text: String(r.text ?? "").slice(0, 200), auto: Boolean(r.ev) }));
 }
 
-export function expenseSummary(month, budget, nowMs) {
-  const spent = month.items.reduce((sum, it) => sum + it.amount, 0);
-  const byCat = {};
-  for (const it of month.items) byCat[it.cat] = (byCat[it.cat] ?? 0) + it.amount;
-  const p = trParts(nowMs);
-  const daysInMonth = new Date(Date.UTC(p.y, p.m, 0)).getUTCDate();
-  const daysLeft = daysInMonth - p.d + 1;
-  return {
-    spent, budget,
-    left: budget ? budget - spent : null,
-    perDay: budget && budget > spent ? Math.floor((budget - spent) / daysLeft) : null,
-    categories: Object.entries(byCat).sort((a, b) => b[1] - a[1]).slice(0, 5)
-      .map(([cat, amount]) => ({ label: CATEGORIES[cat] ?? CATEGORIES.diger, amount })),
-    last: month.items.slice().sort((a, b) => b.at - a.at).slice(0, 3)
-      .map((it) => ({ at: it.at, amount: it.amount, what: String(it.what ?? "").slice(0, 60), label: CATEGORIES[it.cat] ?? CATEGORIES.diger })),
-  };
+// Son mailler kartı: konu, gönderen ve kısa önizleme. Tam metin panele ancak "Devamını göster"e basınca gelir (/panel/mail).
+export function mailList(mails) {
+  return (Array.isArray(mails) ? mails : []).filter((m) => m && typeof m === "object" && m.uid !== undefined).slice(-MAIL_CARD).reverse()
+    .map((m) => {
+      const text = oneLine(m.text);
+      const preview = text.length <= MAIL_PREVIEW ? text : `${text.slice(0, MAIL_PREVIEW).trimEnd()}…`;
+      return {
+        id: String(m.uid), from: String(m.from ?? "").slice(0, 60), subject: String(m.subject ?? "").slice(0, 120), at: Number(m.at) || null,
+        preview, more: text.length > MAIL_PREVIEW || String(m.text ?? "").includes("\n") || Boolean(m.files?.length),
+      };
+    });
 }
 
-export function mailList(mails) {
-  return (Array.isArray(mails) ? mails : []).filter((m) => m && typeof m === "object").slice(-5).reverse()
-    .map((m) => ({ from: String(m.from ?? "").slice(0, 60), subject: String(m.subject ?? "").slice(0, 120), at: Number(m.at) || null }));
+// Bir mailin tamamı (panelde "Devamını göster")
+export function mailDetail(mails, id) {
+  const m = (Array.isArray(mails) ? mails : []).find((x) => x && typeof x === "object" && String(x.uid) === String(id));
+  if (!m) return null;
+  return {
+    id: String(m.uid), from: String(m.from ?? ""), subject: String(m.subject ?? ""), at: Number(m.at) || null,
+    text: String(m.text ?? "").slice(0, MAIL_TEXT_MAX), files: (Array.isArray(m.files) ? m.files : []).map(String).slice(0, 10),
+  };
 }
 
 export function menuItems(menu, dayMs) {
@@ -169,9 +172,8 @@ export async function buildPanel(ctx, src) {
     : Promise.resolve({ ok: false, homework: [] });
 
   const dataPart = cached(ctx, "data", DATA_TTL, async () => {
-    const [mem, reminders, fit, month, budget, mails, names, menu] = await Promise.all([
-      loadMemory(ctx.kv), src.reminders().catch(() => []), loadState(ctx.kv), loadMonth(ctx.kv, monthKey(now)),
-      loadBudget(ctx.kv), readJson(ctx.kv, MAIL_KEY), src.names().catch(() => ({})), src.menu().catch(() => null),
+    const [mem, reminders, fit, mails, names, menu] = await Promise.all([
+      loadMemory(ctx.kv), src.reminders().catch(() => []), loadState(ctx.kv), readJson(ctx.kv, MAIL_KEY), src.names().catch(() => ({})), src.menu().catch(() => null),
     ]);
     const aklimda = (await loadItems(ctx.kv)).map((i) => ({ id: i.id, text: i.text, at: i.at }));
     const ani = aniSummary(await loadAni(ctx.kv), now);
@@ -181,9 +183,9 @@ export async function buildPanel(ctx, src) {
       lessons: lessonDays(ctx.schedule, now, names),
       upcoming: upcomingItems({ notes: mem.notes, reminders, fitness }, now),
       reminders: reminderItems(reminders, now),
+      dates: dateSuggestions(mem.notes, reminders, now),
       aklimda,
       ani,
-      expenses: expenseSummary(month, budget, now),
       mails: mailList(mails?.mails),
       menu: menuItems(menu, trToMs(p.y, p.m, p.d)),
       notes: mem.notes.length,
@@ -425,6 +427,22 @@ export async function handlePanel(request, ctx, src) {
     }
     if (ok) await ctx.pc?.call("notify").catch(() => {});
     return json({ ok }, ok ? 200 : 404);
+  }
+  // Son mailler: bir mailin tamamı ("Devamını göster")
+  if (path === "/panel/mail" && request.method === "GET") {
+    if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
+    const id = new URL(request.url).searchParams.get("id") ?? "";
+    const mail = /^[\w-]{1,40}$/.test(id) ? mailDetail((await readJson(ctx.kv, MAIL_KEY))?.mails, id) : null;
+    return mail ? json({ mail }) : json({ error: "Bu mail artık listede yok." }, 404);
+  }
+  // Maillerde bulunan bir tarih için hatırlatma kur (🔔 HATIRLAT). Jarvis bunu kendiliğinden yapmaz.
+  if (path === "/panel/date" && request.method === "POST") {
+    if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
+    const body = await request.json().catch(() => ({}));
+    const r = await remindNote(ctx, Number(body.id), await src.reminders().catch(() => []));
+    if (r.error) return json({ ok: false, error: r.error }, r.already ? 409 : 400);
+    await ctx.pc?.call("notify").catch(() => {});
+    return json({ ok: true, times: r.times.map((t) => t.at) });
   }
   if (path === "/panel/reminder" && request.method === "DELETE") {
     if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
