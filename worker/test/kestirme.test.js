@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  COOLDOWN_S, KESTIRME_KEY, cmdKestirme, dueText, handleKestirme, homeText, inText, schoolText, speakable, wakeText,
+  COOLDOWN_S, KESTIRME_KEY, cmdKestirme, cmdSiri, dueText, handleAsk, handleKestirme, homeText, inText, schoolText, wakeText,
 } from "../src/kestirme.js";
 import { WEATHER_KEY, parseForecast } from "../src/hava.js";
-import { PERSONA_KEY } from "../src/brain.js";
+import { PERSONA_KEY, toSteps } from "../src/brain.js";
 import { parseSchedule, trToMs } from "../src/logic.js";
 import worker from "../src/index.js";
 
@@ -110,11 +110,6 @@ test("kestirme: eve varınca teslimler, akşamın hatırlatmaları, yarın ve ya
   assert.equal(noon, "🏠 <b>Hoş geldin efendim</b>\n📚 Bugün sırada: 13:00 EE4005 (EECAPSLAB)\n💨 <b>Kuvvetli rüzgâr</b>: 15:00–17:00 arası, hamlelerde 70 km/sa");
 });
 
-test("kestirme: sesli okunacak yazıda etiket, emoji ve komut adı olmaz", () => {
-  assert.equal(speakable("☀️ <b>Günaydın efendim</b> · Cumartesi\n⚠️ Geciken 1 ödev var: /odevler\n🍽 Öğle: Et &amp; pilav"),
-    "Günaydın efendim · Cumartesi\nGeciken 1 ödev var\nÖğle: Et & pilav");
-});
-
 function fakeKv(init = {}) {
   const values = new Map(Object.entries(init)), opts = new Map();
   return {
@@ -158,7 +153,7 @@ test("kestirme: alarm tetikleyicisi Telegram'a yazar, sesli okunacak yazıyı d�
   assert.match(sent[0], /^☀️ <b>Günaydın efendim<\/b> · Cumartesi 05\.12\n🌡 Şu an 1°C/);
   assert.match(sent[0], /📝 Bugün teslim: EE452 Lab 3/);
   const spoken = await res.text();
-  assert.match(spoken, /^Günaydın efendim · Cumartesi 05\.12\nŞu an 1°C/);
+  assert.match(spoken, /^Günaydın efendim, Cumartesi 05\.12\nŞu an 1 derece/);
   assert.doesNotMatch(spoken, /<|☀|\/odevler/);
   assert.equal(kv.opts.get("kestirme:son:uyandim").expirationTtl, COOLDOWN_S);
   assert.equal(kv.values.get(WEATHER_KEY), "2026-12-05:sabah");   // 07:00'deki ayrı hava uyarısı gelmesin
@@ -198,4 +193,87 @@ test("kestirme: /kestirme kurulum adımlarını ve kişiye özel bağlantıları
   const renewed = await cmdKestirme("yenile", { kv, origin: "https://jarvis.example" });
   assert.notEqual(kv.values.get(KESTIRME_KEY), key);
   assert.match(renewed, /^🛡 Bağlantıları yeniledim/);
+});
+
+// ---------- "Hey Siri, Jarvis" ----------
+
+const ask = (path, init) => new Request(`https://jarvis.example${path}`, init);
+const post = (body, type = "application/json") => ({ method: "POST", headers: { "Content-Type": type }, body });
+
+// answers: sorulara sırayla verilecek cevaplar (HTML listesi ya da fırlatılacak Error)
+function siri(answers = [], kv = fakeKv({ [KESTIRME_KEY]: "gizli" })) {
+  const asked = [], sent = [];
+  const ctx = { now: at(5, 20), kv, send: async (t) => { sent.push(t); return true; } };
+  const fn = async (q) => {
+    asked.push(q);
+    const next = answers.shift();
+    if (next instanceof Error) throw next;
+    return next;
+  };
+  return { ctx, fn, asked, sent };
+}
+
+test("siri: soru JSON, form, düz yazı ya da adres olarak gelir; cevap Siri'nin okuyacağı düz yazıdır", async () => {
+  const s = siri([["📚 <b>Yarın</b> 2 ders"], ["Tamam."], ["Tamam."], ["Tamam."]]);
+  const res = await handleAsk(ask("/kestirme/sor?k=gizli", post(JSON.stringify({ metin: "  yarın   derslerim ne " }))), s.ctx, s.fn);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("Content-Type"), "text/plain; charset=utf-8");
+  assert.equal(await res.text(), "Yarın 2 ders");
+  const form = new FormData();
+  form.append("metin", "süt al");
+  await handleAsk(ask("/kestirme/sor?k=gizli", { method: "POST", body: form }), s.ctx, s.fn);
+  await handleAsk(ask("/kestirme/sor?k=gizli", post("hava nasıl", "text/plain")), s.ctx, s.fn);
+  await handleAsk(ask("/kestirme/sor?k=gizli&metin=saat%20ka%C3%A7"), s.ctx, s.fn);
+  assert.deepEqual(s.asked, ["yarın derslerim ne", "süt al", "hava nasıl", "saat kaç"]);
+  assert.equal(s.sent.length, 0, "kısa cevap Telegram'a yazılmaz");
+});
+
+test("siri: yanlış anahtarla soru dinlenmez; boş soru, vedalaşma ve hata yapay zekâya gitmez", async () => {
+  const s = siri();
+  assert.equal((await handleAsk(ask("/kestirme/sor?k=yanlis", post('{"metin":"selam"}')), s.ctx, s.fn)).status, 403);
+  assert.equal((await handleAsk(ask("/kestirme/sor", post('{"metin":"selam"}')), s.ctx, s.fn)).status, 403);
+  assert.equal(await (await handleAsk(ask("/kestirme/sor?k=gizli", post('{"metin":""}')), s.ctx, s.fn)).text(), "Seni duyamadım efendim.");
+  assert.equal(await (await handleAsk(ask("/kestirme/sor?k=gizli", post("bozuk{")), s.ctx, s.fn)).text(), "Seni duyamadım efendim.");
+  assert.equal(await (await handleAsk(ask("/kestirme/sor?k=gizli", post('{"metin":"Teşekkürler Jarvis"}')), s.ctx, s.fn)).text(), "Rica ederim efendim.");
+  assert.deepEqual(s.asked, []);
+  const broken = siri([new Error("ai yok")]);
+  const res = await handleAsk(ask("/kestirme/sor?k=gizli", post('{"metin":"selam"}')), broken.ctx, broken.fn);
+  assert.equal(res.status, 200);
+  assert.match(await res.text(), /cevap veremedim/);
+  // Kişilik kapalıysa "efendim" yok
+  const flat = siri([], fakeKv({ [KESTIRME_KEY]: "gizli", [PERSONA_KEY]: "kapali" }));
+  assert.equal(await (await handleAsk(ask("/kestirme/sor?k=gizli", post('{"metin":"iyi geceler"}')), flat.ctx, flat.fn)).text(), "İyi geceler.");
+});
+
+test("siri: uzun cevabın başı okunur, tamamı Telegram'a yazılır", async () => {
+  const list = Array.from({ length: 30 }, (_, i) => `• ${i + 1}. ödev: yeterince uzun bir ödev adı burada`).join("\n");
+  const s = siri([[`📝 <b>Ödevler</b>\n${list}`]]);
+  const text = await (await handleAsk(ask("/kestirme/sor?k=gizli", post('{"metin":"ödevlerim"}')), s.ctx, s.fn)).text();
+  assert.match(text, /^Ödevler\n1\. ödev/);
+  assert.match(text, /\nTamamını Telegram'a yazdım\.$/);
+  assert.ok(text.length < 700);
+  assert.deepEqual(s.sent, [`📝 <b>Ödevler</b>\n${list}`]);
+});
+
+test("siri: worker /kestirme/sor yolunu soruyu cevaplayan sohbete bağlar", async () => {
+  const kv = fakeKv({ [KESTIRME_KEY]: "gizli" });
+  assert.equal((await worker.fetch(ask("/kestirme/sor?k=yanlis", post('{"metin":"/yeni"}')), { KV: kv }, { waitUntil() {} })).status, 403);
+  const res = await worker.fetch(ask("/kestirme/sor?k=gizli", post('{"metin":"/yeni"}')), { KV: kv }, { waitUntil() {} });
+  assert.equal(res.status, 200);
+  assert.match(await res.text(), /^Yeni sohbet: önceki konuşmayı unuttum\./);
+});
+
+test("siri: /siri kurulum adımlarını ve kestirmelerle aynı anahtarlı bağlantıyı verir", async () => {
+  const kv = fakeKv();
+  assert.match(await cmdSiri("", { kv, origin: null }), /hazırlayamadım/);
+  const text = await cmdSiri("", { kv, origin: "https://jarvis.example" });
+  const key = kv.values.get(KESTIRME_KEY);
+  assert.ok(text.includes(`<code>https://jarvis.example/kestirme/sor?k=${key}</code>`));
+  assert.match(text, /^🗣 <b>Hey Siri, Jarvis<\/b>/);
+  assert.match(text, /Girdi İste/);
+  assert.match(text, /anahtar <b>metin<\/b>/);
+  assert.match(text, /Metni Seslendir/);
+  assert.match(await cmdKestirme("", { kv, origin: "https://jarvis.example" }), /\/siri$/);
+  assert.equal(kv.values.get(KESTIRME_KEY), key, "aynı anahtar");
+  assert.deepEqual(toSteps([{ ad: "siri" }], at(5, 10)).map((x) => [x.command, x.args]), [["siri", ""]]);
 });

@@ -33,7 +33,7 @@ const ACTIONS = [
   "yemek", "dersler", "odevler", "notlar", "mailler", "hatirlatma_ekle", "hatirlatmalar", "hatirlatma_sil",
   "fitness_ekle", "fitness_liste", "fitness_iptal", "fitness_istek_sil", "hafiza_kaydet", "hafiza_ara", "hafiza_sil", "tarihler",
   "internet_ara", "sayfa_ozetle", "bilgisayar", "deprem", "kargo", "telefonu_bul", "nobetci_eczane", "kisilik", "otobus", "tramvay", "aklimda_ekle", "aklimda_liste", "aklimda_bitti", "ani_defteri",
-  "jarvis_durumu", "sohbet_sifirla", "hava", "kestirme", "inisiyatif", "takip",
+  "jarvis_durumu", "sohbet_sifirla", "hava", "kestirme", "siri", "inisiyatif", "takip",
 ];
 
 // "/yeni": konuşma geçmişini unutur. Hafıza notları, hatırlatmalar ve listeler durur.
@@ -162,6 +162,7 @@ Yapabildiğin işlemler:
 - {"ad":"tramvay","metin":""} Kayseri'de tramvayın durağa kaç dakikada geleceği ("İldem'e tramvay ne zaman gelir?", "Cumhuriyet Meydanı tramvay"). metin durağın adı (ör. "Cumhuriyet Meydanı"); söylenmediyse boş.
 - {"ad":"telefonu_bul","metin":""} kullanıcının telefonunu (iPhone) birkaç dakika sesli bildirimle çaldırır ("telefonumu bulamıyorum", "telefonumu çaldır"). Durdurmak için metin "dur".
 - {"ad":"jarvis_durumu"} Jarvis'in kendi durumu: Canvas ve mail kontrolü, sabah özeti ve akşam önizlemesi en son ne zaman çalıştı, yapay zekâ çalışıyor mu, bugünkü yapay zekâ kotasından ne kadar kaldı, eksik kurulum var mı ("sistem durumu", "her şey yolunda mı?", "bildirimler neden gelmiyor?", "Canvas kontrolü çalışıyor mu?", "kotam ne kadar kaldı?"). Bilgisayarın durumu soruluyorsa bu değil, bilgisayar "durum"dur.
+- {"ad":"siri"} "Hey Siri, Jarvis" kurulumu: Siri'ye konuşarak Jarvis'e sorma, cevabı sesli dinleme ("Siri ile nasıl konuşurum?", "Siri'den Jarvis'e sor", "sesli asistan kur").
 - {"ad":"kestirme"} iPhone'daki Kestirmeler otomasyonlarının kurulumu ve bağlantıları: alarm kapanınca, okula ya da eve varınca Jarvis'in kendiliğinden yazması ("alarmı kapatınca günaydın desin", "okula varınca haber ver", "iPhone otomasyonu nasıl kurulur?").
 - {"ad":"inisiyatif","metin":""} Jarvis'in sorulmadan, kendiliğinden yazması. metin tam olarak şunlardan biri: "" (açık mı, son düşünceleri; "neden bir şey yazmadın?"), "kapat" (kendiliğinden yazmasın), "ac", "simdi" (şimdi durumu gözden geçirip söylemeye değer bir şey var mı bak: "bugün dikkat etmem gereken bir şey var mı?", "gözden kaçırdığım bir şey var mı?").
 - {"ad":"takip","metin":""} Jarvis'in takip ettiği, kullanıcının söylediği planlar. metin: "" (liste), "sil 2", "kapat", "ac". Yeni bir planı takibe almak için bu değil, takip_soru alanı kullanılır.
@@ -371,6 +372,8 @@ export function toSteps(actions, nowMs, message = "") {
       steps.push({ type: "run", read: true, command: "hava", args: dayArg(day ?? today) });
     } else if (a.ad === "kestirme") {
       steps.push({ type: "run", command: "kestirme", args: "" });
+    } else if (a.ad === "siri") {
+      steps.push({ type: "run", command: "siri", args: "" });
     } else if (a.ad === "inisiyatif") {
       const m = plain(a.metin ?? "");
       steps.push({ type: "run", command: "inisiyatif", args: ["kapat", "ac", "simdi"].includes(m) ? m : "" });

@@ -302,6 +302,7 @@ body[data-view=home] .chatlog { max-height: min(40vh, 380px); }
 .ico.primary:hover { color: #061017; }
 .mic { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .mic.rec { color: var(--red); border-color: var(--red); background: rgba(239, 107, 92, .12); animation: rec 1.1s ease-in-out infinite; }
+body.talking .mic:not(.rec) { color: var(--ice); border-color: var(--ice); background: var(--ice-dim); }
 @keyframes rec { 50% { border-color: rgba(239, 107, 92, .25); } }
 
 /* ---------- giriş ve "bulundu" ---------- */
@@ -424,6 +425,8 @@ body[data-view=home] .chatlog { max-height: min(40vh, 380px); }
           <div class="sysrow"><span class="dot" id="dotPc"></span>Bilgisayar</div>
           <hr>
           <button type="button" id="notify">Bildirimler</button>
+          <button type="button" id="voiceReply" class="keep">Sesli cevap: açık</button>
+          <button type="button" id="voicePick" class="keep" title="Türkçe sesler arasında geçer">Ses: otomatik</button>
           <button type="button" id="findPhone">Telefonumu bul</button>
           <button type="button" id="refresh">Yenile</button>
         </div>
@@ -434,7 +437,7 @@ body[data-view=home] .chatlog { max-height: min(40vh, 380px); }
   <div class="wrap">
     <section class="home" id="home">
       <div class="date" id="date"></div>
-      <div class="core" id="core" role="button" tabindex="0" aria-label="Jarvis'e yaz">
+      <div class="core" id="core" role="button" tabindex="0" aria-label="Jarvis'le sesli konuş">
         <div class="halo"></div>
         <div class="sweep"></div>
         <svg class="coresvg" viewBox="0 0 400 400" aria-hidden="true">
@@ -1399,7 +1402,7 @@ body[data-view=home] .chatlog { max-height: min(40vh, 380px); }
   // document'a click göndermez, tıklanabilir bir atası olan öğelerde gönderir.
   $("app").addEventListener("click", function (ev) {
     var sys = $("sys"), dock = $("dock"), t = ev.target;
-    if (sys.open && (!sys.contains(t) || t.closest(".syspanel button"))) sys.open = false;
+    if (sys.open && (!sys.contains(t) || t.closest(".syspanel button:not(.keep)"))) sys.open = false;
     // "+ Ekle" konuşmayı bilerek açar; ona dokununca kapanmasın
     if (dock.classList.contains("open") && !dock.contains(t) && !t.closest("#addReminder")) openConvo(false);
   });
@@ -1440,11 +1443,13 @@ body[data-view=home] .chatlog { max-height: min(40vh, 380px); }
   $("brandBtn").addEventListener("click", function () { if (view === "home") window.scrollTo({ top: 0, behavior: "smooth" }); else back(); });
 
   // ---------- Jarvis'in hâlleri: büyük çekirdek ve her yerdeki küçük simgeler birlikte tepki verir ----------
-  var J_LABEL = { idle: "HAZIR", listen: "DİNLİYOR", think: "DÜŞÜNÜYOR", speak: "YANITLADI" }, jTimer = null;
+  // talk: Jarvis sesli konuşuyor (çekirdek "speak" gibi parlar ama okuma bitene kadar sürer)
+  var J_LABEL = { idle: "HAZIR", listen: "DİNLİYOR", think: "DÜŞÜNÜYOR", speak: "YANITLADI", talk: "KONUŞUYOR" }, jTimer = null;
   function jarvis(s) {
     clearTimeout(jTimer);
-    document.body.classList.remove("j-listen", "j-think", "j-speak");
-    if (s !== "idle") document.body.classList.add("j-" + s);
+    document.body.classList.remove("j-listen", "j-think", "j-speak", "j-talk");
+    if (s === "talk") document.body.classList.add("j-speak", "j-talk");
+    else if (s !== "idle") document.body.classList.add("j-" + s);
     $("coreState").textContent = document.body.classList.contains("j-off") && s === "idle" ? "BAĞLANTI YOK" : J_LABEL[s];
     if (s === "speak") jTimer = setTimeout(function () { jarvis(pending ? "think" : "idle"); }, 2400);
   }
@@ -1452,10 +1457,6 @@ body[data-view=home] .chatlog { max-height: min(40vh, 380px); }
     document.body.classList.toggle("j-off", !on);
     if (!/\bj-(listen|think|speak)\b/.test(document.body.className)) jarvis("idle");
   }
-  // Büyük Jarvis'e dokununca yazmaya başlanır
-  function talk() { var i = $("chatInput"); i.focus(); i.scrollIntoView({ block: "center", behavior: "smooth" }); }
-  $("core").addEventListener("click", talk);
-  $("core").addEventListener("keydown", function (ev) { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); talk(); } });
 
   // Ortak geçmiş: telefondaki ve bilgisayardaki panel aynı konuşmayı görür. Cevap beklenirken dokunulmaz.
   var pending = 0;
@@ -1478,7 +1479,9 @@ body[data-view=home] .chatlog { max-height: min(40vh, 380px); }
   }
 
   // ---------- sesli komut: kayıt tarayıcıda WAV'a (16 kHz, tek kanal) çevrilir, Jarvis yazıya çevirip cevaplar ----------
-  var rec = null, recStart = 0, toggleMode = false, MAX_REC_MS = 60000;
+  var rec = null, recStart = 0, MAX_REC_MS = 60000, convo = null, voiceBusy = false;
+  var END_SILENCE_MS = 1300, NO_SPEECH_MS = 8000, VAD_MIN = 0.012;
+  var CONVO_HINT = "Konuşma modu: dinliyorum… Bitirmek için mikrofona dokun ya da \"teşekkürler\" de.";
   function micState(t) { $("micState").textContent = t || ""; }
   function wav(chunks, rate) {
     var n = 0, i, j;
@@ -1500,83 +1503,255 @@ body[data-view=home] .chatlog { max-height: min(40vh, 380px); }
     for (i = 0; i < pcm.length; i++) d.setInt16(44 + i * 2, pcm[i], true);
     return new Blob([buf], { type: "audio/wav" });
   }
-  function startRec() {
+  // Ses düzeyi (kök ortalama kare; her 4. örnek yeter)
+  function level(data) {
+    var s = 0, n = 0;
+    for (var i = 0; i < data.length; i += 4) { s += data[i] * data[i]; n++; }
+    return n ? Math.sqrt(s / n) : 0;
+  }
+  // Konuşma modunda sessizliği dinler. Eşik, kaydın en sessiz anına göre ayarlanır (oda gürültüsü).
+  // Konuşma başladıktan sonra END_SILENCE_MS susulunca "gönder", hiç konuşulmazsa NO_SPEECH_MS sonra "yok" der.
+  function vad(r, data, ms) {
+    var v = level(data);
+    r.t += ms;
+    r.floor = Math.min(r.floor, v);
+    if (v > Math.max(VAD_MIN, r.floor * 3)) { r.run += ms; if (r.run >= 150) r.heard = true; r.quiet = 0; }
+    else { r.run = 0; r.quiet += ms; }
+    if (r.heard && r.quiet >= END_SILENCE_MS) return "send";
+    if (!r.heard && r.t >= NO_SPEECH_MS) return "none";
+    return "";
+  }
+  function closeAc(ac) { try { var p = ac.close(); if (p && p.catch) p.catch(function () {}); } catch (e) {} }
+  // reuse: konuşma modunda bir önceki turun ses bağlamı (iPhone yeni bağlamı ancak bir dokunuşun içinde açar)
+  function startRec(reuse) {
     if (rec) return;
     var AC = window.AudioContext || window.webkitAudioContext;
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !AC) { micState("Bu tarayıcı mikrofonu desteklemiyor."); return; }
-    var ac = new AC();   // dokunuşun içinde açılmalı (iPhone)
-    rec = { ac: ac, chunks: [], stream: null, node: null, src: null, timer: null };
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !AC) { endConvo(); micState("Bu tarayıcı mikrofonu desteklemiyor."); return; }
+    var ac = reuse || new AC();   // dokunuşun içinde açılmalı (iPhone)
+    var me = rec = { ac: ac, chunks: [], stream: null, node: null, src: null, timer: null, auto: !!reuse, t: 0, floor: 1, run: 0, quiet: 0, heard: false };
     recStart = Date.now();
     $("mic").classList.add("rec");
     jarvis("listen");
-    micState("Dinliyorum… Bırakınca gönderirim.");
+    micState(reuse ? CONVO_HINT : "Dinliyorum… Bırakınca gönderirim.");
     navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }).then(function (stream) {
-      if (!rec) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
-      rec.stream = stream;
-      rec.src = ac.createMediaStreamSource(stream);
-      rec.node = ac.createScriptProcessor(4096, 1, 1);
-      rec.node.onaudioprocess = function (e) { if (rec) rec.chunks.push(new Float32Array(e.inputBuffer.getChannelData(0))); };
-      rec.src.connect(rec.node); rec.node.connect(ac.destination);
+      if (rec !== me) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
+      me.stream = stream;
+      me.src = ac.createMediaStreamSource(stream);
+      me.node = ac.createScriptProcessor(4096, 1, 1);
+      me.node.onaudioprocess = function (e) {
+        if (rec !== me) return;
+        var data = e.inputBuffer.getChannelData(0);
+        me.chunks.push(new Float32Array(data));
+        if (!me.auto) return;
+        var heard = vad(me, data, e.inputBuffer.duration * 1000);
+        if (heard === "send") stopRec(true);
+        else if (heard === "none") endConvo("Bir şey duymadım; konuşmayı kapattım.");
+      };
+      me.src.connect(me.node); me.node.connect(ac.destination);
       if (ac.resume) ac.resume();
-      rec.timer = setTimeout(function () { stopRec(true); }, MAX_REC_MS);
+      me.timer = setTimeout(function () { if (rec === me) stopRec(true); }, MAX_REC_MS);
+      // Konuşma modunda mikrofon sessizce açılamadıysa (ses gelmiyorsa) beklemeden kapanır
+      if (reuse) me.watch = setTimeout(function () { if (rec === me && !me.chunks.length) endConvo("Mikrofonu yeniden açamadım; konuşmak için mikrofona dokun."); }, 4000);
     }).catch(function () {
+      if (rec !== me) return;
+      endConvo();
       cleanup();
       micState("Mikrofon izni yok. iPhone'da Ayarlar > Safari > Mikrofon'dan izin ver, sonra yeniden dene.");
     });
   }
   function cleanup() {
     var r = rec;
-    rec = null; toggleMode = false;
+    rec = null;
     $("mic").classList.remove("rec");
     if (document.body.classList.contains("j-listen")) jarvis("idle");
     if (!r) return null;
-    clearTimeout(r.timer);
+    clearTimeout(r.timer); clearTimeout(r.watch);
     try { if (r.node) { r.node.disconnect(); r.node.onaudioprocess = null; } if (r.src) r.src.disconnect(); } catch (e) {}
+    // Mikrofon kapanmadan iPhone sesi ahizeden kısık çalar: cevap okunmadan önce mutlaka kapatılır
     if (r.stream) r.stream.getTracks().forEach(function (t) { t.stop(); });
     var rate = r.ac.sampleRate;
-    try { r.ac.close(); } catch (e) {}
+    if (!convo || convo.ac !== r.ac) closeAc(r.ac);
     return { chunks: r.chunks, rate: rate };
   }
   function stopRec(send) {
     var took = Date.now() - recStart, r = cleanup();
-    if (!r || !send) { micState(""); return; }
-    if (took < 600 || !r.chunks.length) { micState("Çok kısa oldu. Basılı tutup konuş."); return; }
-    micState("");
+    if (!r || !send) { if (!convo) micState(""); return; }
+    if (!r.chunks.length || (!convo && took < 600)) { if (convo) endConvo("Mikrofonu duyamadım; konuşmayı kapattım."); else micState("Çok kısa oldu. Basılı tutup konuş."); return; }
+    micState(convo ? "Düşünüyorum… Bitirmek için mikrofona dokun." : "");
+    sendVoice(wav(r.chunks, r.rate));
+  }
+  function sendVoice(body) {
+    var c = convo;
     openConvo(true);
     var mine = bubble("me", "🎙 …"), waiting = bubble("bot", "Dinledim, düşünüyorum…", "wait");
-    $("mic").disabled = true;
+    voiceBusy = true;
     pending++;
     jarvis("think");
-    fetch("/panel/voice", { method: "POST", headers: { Authorization: "Bearer " + key, "Content-Type": "audio/wav" }, body: wav(r.chunks, r.rate) })
+    fetch("/panel/voice", { method: "POST", headers: { Authorization: "Bearer " + key, "Content-Type": "audio/wav" }, body: body })
       .then(function (res) { if (res.status === 401) throw new Error("yetki"); return res.json(); })
       .then(function (res) {
         waiting.remove();
         if (res.text) { mine.textContent = "🎙 " + res.text; remember("me", "🎙 " + res.text); } else mine.remove();
         (res.replies && res.replies.length ? res.replies : [res.error || "Tamam."]).forEach(function (h) { bubble("bot", h); remember("bot", h); });
-        jarvis("speak");
+        var live = c && convo === c;   // konuşma sürüyor mu (bu arada mikrofona dokunulup kapatılmadıysa)
+        if (live && !res.text) { endConvo("Seni duyamadım; konuşmayı kapattım."); return; }
+        if (live) {
+          micState(res.end ? "" : "Konuşuyorum… Araya girmek için mikrofona dokun.");
+          // Cevap okununca yeniden dinler; "teşekkürler" dendiyse vedalaşıp kapanır
+          say(res.say, function () {
+            if (convo !== c) return;
+            if (res.end) endConvo("");
+            else setTimeout(function () { if (convo === c && !rec) startRec(c.ac); }, 250);
+          });
+        } else if (!c && voiceOn && res.say) say(res.say);
+        else jarvis("speak");
       })
       .catch(function (err) {
         waiting.remove(); mine.remove();
+        if (c && convo === c) endConvo("");
         jarvis("idle");
         if (err.message === "yetki") return gate("Giriş süren dolmuş. Telegram'da /panel yazıp gelen kodu gir.");
         bubble("bot", "Jarvis'e ulaşılamadı, biraz sonra yeniden dener misin?");
       })
-      .then(function () { $("mic").disabled = false; pending--; });
+      .then(function () { voiceBusy = false; pending--; });
   }
-  // Basılı tut: bırakınca gönderir. Kısa dokunuş: kayıt açık kalır, yeniden dokununca gönderir.
+
+  // ---------- konuşma modu: bir dokunuşla başlar; Jarvis sustuğunu anlar, cevabı sesli söyler ve yeniden dinler ----------
+  function beginConvo() {
+    if (!rec) return;
+    convo = { ac: rec.ac };
+    rec.auto = true;
+    document.body.classList.add("talking");
+    micState(CONVO_HINT);
+  }
+  function endConvo(msg) {
+    var c = convo;
+    convo = null;
+    document.body.classList.remove("talking");
+    if (rec) stopRec(false);
+    else if (c) closeAc(c.ac);
+    if (talking) hush(true);
+    if (msg !== undefined) micState(msg);
+  }
+  // Büyük Jarvis'e dokununca konuşma başlar; konuşurken dokununca biter
+  function coreTap() {
+    if (convo) { endConvo("Konuşmayı kapattım."); return; }
+    if (voiceBusy) return;
+    wakeSpeech();
+    startRec();
+    beginConvo();
+  }
+  // Basılı tut: bırakınca gönderir (cevap "Sesli cevap" açıksa okunur). Kısa dokunuş: konuşma modu.
+  // Konuşma modunda: Jarvis konuşurken dokunmak sözünü keser ve dinlemeye geçer; dinlerken ya da düşünürken dokunmak bitirir.
   $("mic").addEventListener("pointerdown", function (ev) {
     ev.preventDefault();
-    if (rec && toggleMode) { stopRec(true); return; }
+    if (convo) {
+      if (talking) hush();   // okuma biter, konuşma modu yeniden dinler
+      else endConvo("Konuşmayı kapattım.");
+      return;
+    }
+    if (voiceBusy) return;
+    wakeSpeech();
     startRec();
   });
   $("mic").addEventListener("pointerup", function (ev) {
     ev.preventDefault();
-    if (!rec || toggleMode) return;
-    if (Date.now() - recStart < 350) { toggleMode = true; micState("Dinliyorum… Bitince mikrofona yeniden dokun."); return; }
+    if (!rec || rec.auto) return;
+    if (Date.now() - recStart < 350) { beginConvo(); return; }
     stopRec(true);
   });
-  $("mic").addEventListener("pointercancel", function () { if (rec && !toggleMode) stopRec(false); });
+  $("mic").addEventListener("pointercancel", function () { if (rec && !rec.auto) stopRec(false); });
   $("mic").addEventListener("contextmenu", function (ev) { ev.preventDefault(); });
+  $("core").addEventListener("click", coreTap);
+  $("core").addEventListener("keydown", function (ev) { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); coreTap(); } });
+  // Uygulamadan çıkınca konuşma kapanır (mikrofon arka planda açık kalmasın)
+  document.addEventListener("visibilitychange", function () { if (document.hidden && (convo || rec)) { endConvo(""); if (rec) stopRec(false); } });
+
+  // ---------- sesli cevap: iPhone'un kendi Türkçe sesi (internet ve kota gerekmez) ----------
+  var VOICE = "jarvis-ses", VOICE_NAME = "jarvis-ses-adi", voiceOn = true, voiceName = "";
+  try { voiceOn = localStorage.getItem(VOICE) !== "0"; voiceName = localStorage.getItem(VOICE_NAME) || ""; } catch (e) {}
+  var synth = window.speechSynthesis || null, Utter = window.SpeechSynthesisUtterance || null, sayTimer = null, sayEnd = null, talking = false, speechReady = false;
+  function trVoices() {
+    return synth ? synth.getVoices().filter(function (v) { return /^tr/i.test(v.lang); }) : [];
+  }
+  // Seçilen ses; yoksa en kaliteli Türkçe ses (Gelişmiş/Premium), o da yoksa ilk Türkçe ses
+  function pickVoice() {
+    var list = trVoices(), i;
+    for (i = 0; i < list.length; i++) if (list[i].name === voiceName) return list[i];
+    for (i = 0; i < list.length; i++) if (/premium|enhanced|geli[sş]mi[sş]|y[uü]ksek/i.test(list[i].name + " " + (list[i].voiceURI || ""))) return list[i];
+    return list[0] || null;
+  }
+  // iPhone sesli okumayı ancak bir dokunuşun içinde ilk kez başlatır: boş bir sözle kilidi açılır
+  function wakeSpeech() {
+    if (!synth || !Utter) return;
+    if (talking) hush();
+    if (speechReady) return;
+    var u = new Utter(" ");
+    u.volume = 0;
+    synth.speak(u);
+    speechReady = true;
+  }
+  // Okumayı keser. Okumanın devamı (done) çağrılır; skip verilirse çağrılmaz.
+  function hush(skip) {
+    var f = sayEnd;
+    sayEnd = null;
+    clearTimeout(sayTimer);
+    if (synth) synth.cancel();
+    if (f) f(skip);
+  }
+  // Cümle cümle okur (uzun tek parça iPhone'da yarıda kesilebiliyor); bitince done çağrılır
+  function say(text, done) {
+    var finished = false;
+    function end(skip) {
+      if (finished) return;
+      finished = true; talking = false;
+      if (sayEnd === end) sayEnd = null;
+      clearTimeout(sayTimer);
+      if (document.body.classList.contains("j-talk")) jarvis("idle");
+      if (done && skip !== true) done();
+    }
+    if (!synth || !Utter || !text) { jarvis("speak"); end(); return; }
+    hush(true);
+    var parts = (String(text).match(/[^.!?…\n]+[.!?…]*/g) || []).map(function (p) { return p.trim(); }).filter(Boolean);
+    if (!parts.length) { end(); return; }
+    var voice = pickVoice();
+    talking = true;
+    sayEnd = end;
+    jarvis("talk");
+    parts.forEach(function (p, i) {
+      var u = new Utter(p);
+      u.lang = voice ? voice.lang : "tr-TR";
+      if (voice) u.voice = voice;
+      if (i === parts.length - 1) { u.onend = end; u.onerror = end; }
+      synth.speak(u);
+    });
+    // iPhone bazen bitiş haberini vermez: tahmini süre dolunca yine devam edilir
+    sayTimer = setTimeout(end, 3000 + String(text).length * 90);
+  }
+  function voiceLabels() {
+    $("voiceReply").textContent = "Sesli cevap: " + (voiceOn ? "açık" : "kapalı");
+    var v = pickVoice();
+    $("voicePick").textContent = "Ses: " + (v ? v.name : synth ? "Türkçe ses yok" : "desteklenmiyor");
+  }
+  $("voiceReply").addEventListener("click", function () {
+    voiceOn = !voiceOn;
+    try { localStorage.setItem(VOICE, voiceOn ? "1" : "0"); } catch (e) {}
+    if (!voiceOn && talking) hush();
+    voiceLabels();
+  });
+  // Türkçe sesler arasında sırayla geçer ve yeni sesle kısa bir örnek okur
+  $("voicePick").addEventListener("click", function () {
+    var list = trVoices();
+    if (!list.length) { voiceLabels(); return; }
+    var cur = list.indexOf(pickVoice());
+    voiceName = list[(cur + 1) % list.length].name;
+    try { localStorage.setItem(VOICE_NAME, voiceName); } catch (e) {}
+    voiceLabels();
+    wakeSpeech();
+    say("Merhaba, ben Jarvis. Bu sesle konuşacağım.");
+  });
+  if (synth && synth.addEventListener) synth.addEventListener("voiceschanged", voiceLabels);
+  voiceLabels();
 
   function ask(payload, waitText) {
     openConvo(true);

@@ -1,18 +1,21 @@
 // iPhone tetikleyicileri: Kestirmeler uygulamasındaki bir otomasyon (alarm durdurulunca, okula ya da eve varınca)
 // Jarvis'in gizli bağlantısını açar; Jarvis o ana uygun kısa bir mesajı Telegram'dan yazar. Aynı mesaj düz yazı olarak
 // da döner: kestirmeye "Metni Seslendir" eklenirse iPhone onu sesli okur. Yapay zekâ kullanılmaz, kota harcamaz.
+// "Hey Siri, Jarvis": /kestirme/sor bağlantısı Siri'nin yazıya çevirdiği soruyu alır, Jarvis'in cevabını düz yazı döndürür.
 import { loadItems } from "./aklimda.js";
 import { personaOn } from "./brain.js";
 import { loadState, wantedSlots } from "./fitness.js";
 import { DAY_FROM, currentText, daySummary, fetchForecast, markMorningSent, weatherAlerts } from "./hava.js";
 import { WEEKDAYS, dateKey, esc, plain, trParts, trToMs } from "./logic.js";
-import { lessonDays, lessonsFor, menuItems, newKey, plainText } from "./panel.js";
+import { lessonDays, lessonsFor, menuItems, newKey } from "./panel.js";
+import { goodbyeReply, isGoodbye, speakable, spoken } from "./ses.js";
 
 export const KESTIRME_KEY = "kestirme:key";
 const LAST_PREFIX = "kestirme:son:";
 export const COOLDOWN_S = 2 * 60 * 60;   // aynı tetikleyici bu sürede bir kez yazar (birden çok alarm, konumdaki oynamalar)
 export const EVENTS = ["uyandim", "okul", "ev"];
 const GATHER_MS = 9000;                  // kestirme cevabı bekler; yavaş kalan kaynak atlanır
+const MAX_QUESTION = 1000;
 const LUNCH_UNTIL = 14;                  // okula bu saatten önce varınca öğle menüsü de yazılır
 const EVENING_FROM = 15;                 // eve bu saatten sonra varınca yarının havası yazılır
 const HOUR = 60 * 60 * 1000;
@@ -135,14 +138,6 @@ export function homeText(d) {
 const BUILD = { uyandim: wakeText, okul: schoolText, ev: homeText };
 const NEEDS = { uyandim: ["homework"], okul: ["menu"], ev: ["homework"] };
 
-// iPhone'un sesli okuması için: etiketler, emojiler ve komut adları atılır
-export function speakable(html) {
-  return plainText(html)
-    .replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu, "")
-    .replace(/:\s*\/[a-z]+\b/g, "")
-    .split("\n").map((l) => l.trim()).filter(Boolean).join("\n");
-}
-
 function within(promise, ms) {
   let timer;
   return Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("zaman aşımı")), ms); })])
@@ -177,13 +172,17 @@ const reply = (text, status = 200) => new Response(text, {
   status, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex" },
 });
 
+async function keyOk(kv, url) {
+  const real = await kv.get(KESTIRME_KEY);
+  return Boolean(real) && url.searchParams.get("k") === real;
+}
+
 // /kestirme/<olay>?k=<anahtar> isteğini karşılar. Anahtar yanlışsa hiçbir şey yapılmaz.
 export async function handleKestirme(request, ctx, src) {
   const url = new URL(request.url);
   const event = /^\/kestirme\/([a-z]+)\/?$/.exec(url.pathname)?.[1];
   if (!EVENTS.includes(event)) return reply("yok", 404);
-  const real = await ctx.kv.get(KESTIRME_KEY);
-  if (!real || url.searchParams.get("k") !== real) return reply("yok", 403);
+  if (!(await keyOk(ctx.kv, url))) return reply("yok", 403);
   const last = `${LAST_PREFIX}${event}`;
   if (await ctx.kv.get(last)) return reply("");   // az önce yazdı: ikinci alarm ya da konumdaki oynama
   await ctx.kv.put(last, String(ctx.now), { expirationTtl: COOLDOWN_S });
@@ -192,6 +191,46 @@ export async function handleKestirme(request, ctx, src) {
   if (event === "uyandim" && d.weather) await markMorningSent(ctx.kv, ctx.now).catch(() => {});
   await ctx.send(html);
   return reply(speakable(html));
+}
+
+// Siri kestirmesinin gönderdiği soru: JSON ({"metin": ...}), form, düz yazı ya da ?metin= olabilir.
+async function questionOf(request, url) {
+  let q = url.searchParams.get("metin") ?? "";
+  if (!q && request.method === "POST") {
+    const type = request.headers.get("Content-Type") ?? "";
+    if (/json/i.test(type)) {
+      const body = await request.json().catch(() => null);
+      q = body?.metin ?? body?.text ?? body?.soru ?? "";
+    } else if (/form/i.test(type)) {
+      q = (await request.formData().catch(() => null))?.get("metin") ?? "";
+    } else {
+      q = await request.text().catch(() => "");
+    }
+  }
+  return String(q ?? "").replace(/\s+/g, " ").trim().slice(0, MAX_QUESTION);
+}
+
+// "Hey Siri, Jarvis": /kestirme/sor?k=<anahtar>. Soru, Telegram'a yazılmış gibi cevaplanır (sohbet geçmişi, onay
+// isteyen işler ve panelin ortak sohbeti aynıdır). Cevap Siri'nin okuyacağı düz yazı olarak döner; uzunsa başı okunur,
+// tamamı Telegram'a yazılır. ask: soruyu cevaplayıp HTML cevapları döndüren işlev (index.js).
+export async function handleAsk(request, ctx, ask) {
+  const url = new URL(request.url);
+  if (!(await keyOk(ctx.kv, url))) return reply("yok", 403);
+  const q = await questionOf(request, url);
+  const persona = await personaOn(ctx.kv).catch(() => true);
+  if (!q) return reply(persona ? "Seni duyamadım efendim." : "Seni duyamadım.");
+  if (isGoodbye(q)) return reply(goodbyeReply(q, persona));
+  let replies;
+  try {
+    replies = await ask(q);
+  } catch (err) {
+    console.error("siri sorusu cevaplanamadı", err?.message);
+    return reply("Şu an cevap veremedim, biraz sonra yeniden dener misin?");
+  }
+  const { text, cut } = spoken(replies);
+  if (!cut) return reply(text || "Tamam.");
+  await ctx.send(replies.filter((r) => typeof r === "string").join("\n\n"));
+  return reply(`${text}\nTamamını Telegram'a yazdım.`);
 }
 
 export async function kestirmeKey(kv, { renew = false } = {}) {
@@ -210,7 +249,7 @@ export async function cmdKestirme(args, ctx) {
   const key = await kestirmeKey(ctx.kv, { renew });
   const link = (event) => `<code>${esc(`${ctx.origin}/kestirme/${event}?k=${key}`)}</code>`;
   return [
-    renew ? "🛡 Bağlantıları yeniledim; eskiler artık çalışmaz. Kestirmelerdeki bağlantıları yenileriyle değiştir." : "📱 <b>iPhone tetikleyicileri</b>",
+    renew ? "🛡 Bağlantıları yeniledim; eskiler artık çalışmaz. Kestirmelerdeki (Siri'ninki dahil) bağlantıları yenileriyle değiştir." : "📱 <b>iPhone tetikleyicileri</b>",
     "iPhone bir şey olunca Jarvis'e haber verir, Jarvis de o ana uygun yazar:",
     "☀️ Alarmı kapatınca: günaydın, hava, bugünkü dersler, teslimler, hatırlatmalar",
     "🏫 Okula varınca: sıradaki ders ve dersliği, öğle menüsü",
@@ -228,5 +267,28 @@ export async function cmdKestirme(args, ctx) {
     `🏠 Ev: ${link("ev")}`,
     "",
     "Aynı tetikleyici 2 saatte bir kez yazar. Bu bağlantılar sana özel, kimseyle paylaşma. Paylaştıysan: <code>/kestirme yenile</code>",
+    "🗣 \"Hey Siri, Jarvis\" ile sesli konuşmak için: /siri",
+  ].join("\n");
+}
+
+// "/siri" komutu: "Hey Siri, Jarvis" kestirmesinin kurulumu ve kişiye özel bağlantısı
+export async function cmdSiri(args, ctx) {
+  if (!ctx.origin) return "Bağlantıyı şu an hazırlayamadım, biraz sonra yeniden dener misin?";
+  const key = await kestirmeKey(ctx.kv);
+  return [
+    "🗣 <b>Hey Siri, Jarvis</b>",
+    "Telefona dokunmadan sor: \"Hey Siri, Jarvis\" de, Siri \"Efendim?\" diye sorsun, sen konuş; Jarvis'in cevabını Siri sesli okur. AirPods'la, arabada, çoğu zaman kilidi açmadan da çalışır.",
+    "",
+    "<b>Kurulum</b> (bir kez):",
+    "1. <b>Kestirmeler</b> uygulamasında sağ üstteki <b>+</b>'ya dokun, kestirmenin adını <b>Jarvis</b> yap. Siri onu bu adla çalıştırır.",
+    "2. <b>Girdi İste</b> (Ask for Input) eylemini ekle, soru olarak <b>Efendim?</b> yaz.",
+    "3. <b>URL'nin İçeriğini Al</b> (Get Contents of URL) eylemini ekle, adresine aşağıdaki bağlantıyı yapıştır. Oka dokun: <b>Yöntem</b> POST, <b>İstek Gövdesi</b> JSON. <b>Yeni Alan Ekle › Metin</b>: anahtar <b>metin</b>, değer olarak <b>Sağlanan Girdi</b>'yi seç.",
+    "4. <b>Metni Seslendir</b> (Speak Text) eylemini ekle, girdisi <b>URL'nin İçeriği</b> olsun.",
+    "",
+    `🔗 <code>${esc(`${ctx.origin}/kestirme/sor?k=${key}`)}</code>`,
+    "",
+    "Konuşman iPhone'da yazıya çevrilir; yazarak sormakla aynı kotayı harcar. Uzun cevapların başını okur, tamamını Telegram'a yazarım. Silme gibi işlerde yine onay isterim: yeniden \"Hey Siri, Jarvis\" deyip \"evet\" demen yeter.",
+    "İpucu: Kestirmeyi <b>Eylem Düğmesi</b>'ne ya da Ayarlar › Erişilebilirlik › Dokunma › <b>Arkaya Dokun</b>'a da atayabilirsin. Siri \"Jarvis\" adını tanımazsa kestirmeye \"Jarvis'e sor\" gibi bir ad ver.",
+    "Bağlantı sana özel, /kestirme bağlantılarıyla aynı anahtarı kullanır. Paylaştıysan: <code>/kestirme yenile</code>",
   ].join("\n");
 }
