@@ -105,9 +105,12 @@ Jarvis'in bildiği her şeyi gösteren, film Jarvis'inden esinlenmiş bir göste
 
 - **Açmak:** Telegram'da `/panel` yaz, gelen bağlantıya dokun.
 - **iPhone uygulaması:** Bağlantıyı Safari'de aç, paylaş düğmesinden **Ana Ekrana Ekle**'yi seç. Ana ekrandaki Jarvis simgesi tam ekran açılır. İlk açılışta kod sorarsa `/panel` mesajındaki kodu gir (15 dakika geçerli). Kod bir kez girilir; `/panel yenile` yazmadıkça ve Jarvis güncellense de yeniden sorulmaz. Jarvis'e o an ulaşılamazsa kod sorulmaz, ekranda **Bağlanıyor** yazar ve sayfa kendiliğinden yeniden dener. Safari'nin Gizli sekmesi girişi saklamaz, orada her seferinde sorar. Uygulamada:
-  - **Eş zamanlı:** Telegram'a yazdığında, hatırlatma geldiğinde ya da bilgisayar açılıp kapandığında ekran hemen yenilenir (sağ üstteki "Canlı" ışığı; dokununca Canvas ve bilgisayarın durumu, bildirimler, telefonumu bul ve yenile düğmeleri açılır).
+  - **Eş zamanlı:** Telegram'a yazdığında, hatırlatma geldiğinde ya da bilgisayar açılıp kapandığında ekran hemen yenilenir (sağ üstteki "Canlı" ışığı; dokununca Canvas ve bilgisayarın durumu, bildirimler, sesli cevap, ses seçimi, telefonumu bul ve yenile düğmeleri açılır).
   - **Sohbet:** Ana menüde Jarvis'in hemen altında durur; **Otobüs** ve **Tramvay** düğmeleri en yakın durağı sorar. Bölüm sayfalarında ise **Jarvis'e yaz** çubuğu ekranın altında hep hazırdır; üstündeki **Sohbet** düğmesi konuşma geçmişini açıp kapatır (yazmaya başlayınca da açılır, çubuğun dışında bir yere dokununca küçülür). Başka cihazdan yeni cevap gelince Sohbet düğmesinde mavi bir nokta yanar. Konuşma telefondaki ve bilgisayardaki panelde ortaktır (son 60 mesaj); birinde yazdığını öbüründe de görürsün. Telegram'daki konuşma bu geçmişe girmez.
-  - **Sesli komut:** çubuktaki mikrofon düğmesine basılı tut, konuş, bırak (ya da bir kez dokun, konuş, yeniden dokun). En fazla 1 dakika. Kayıt Jarvis'te yazıya çevrilir ve yazmışsın gibi cevaplanır; ses saklanmaz. İlk seferde tarayıcı mikrofon izni ister. iPhone'da izin verilmediyse: **Ayarlar > Safari > Mikrofon**.
+  - **Sesli komut:** çubuktaki mikrofon düğmesine basılı tut, konuş, bırak. En fazla 1 dakika. Kayıt Jarvis'te yazıya çevrilir ve yazmışsın gibi cevaplanır; ses saklanmaz. Cevabı iPhone'un Türkçe sesi okur (menüdeki **Sesli cevap** ile kapatılır). İlk seferde tarayıcı mikrofon izni ister. iPhone'da izin verilmediyse: **Ayarlar > Safari > Mikrofon**.
+  - **Konuşma modu:** mikrofona bir kez dokun (ya da ana menüdeki büyük Jarvis'e). Jarvis konuşmanın bittiğini kendisi anlar (1,3 saniye susunca), cevabı sesli söyler ve yeniden dinler. Jarvis konuşurken mikrofona dokunursan sözünü keser ve seni dinler. "Teşekkürler", "bu kadar", "iyi geceler" deyince, 8 saniye konuşmayınca ya da dinlerken mikrofona dokununca kapanır. Vedalaşma sözü yazıya çevrilir ama cevabı için yapay zekâ ayrıca düşünmez. Uygulamadan çıkınca mikrofon kapanır.
+  - **Ses:** sağ üstteki menüde **Ses** düğmesi iPhone'daki Türkçe sesler arasında geçer ve örnek okur. Daha doğal bir ses için iPhone'da **Ayarlar > Erişilebilirlik > Seslendirilen İçerik > Sesler > Türkçe**'den "Gelişmiş" bir ses indir; Jarvis onu kendiliğinden seçer. Seslendirme telefonda yapılır, internet ve kota harcamaz.
+  - **Daha iyi anlama:** Ses Jarvis'te yazıya çevrilirken (Whisper) ders kodların (EE452 gibi) ve Jarvis'in sözcükleri (Aklımda, Canvas, fitness, yemekhane) modele ipucu olarak verilir; sessiz kısımlar atılır, modelin sessizlikte uydurduğu "Altyazı M.K." gibi kalıplar yok sayılır. Telegram'daki sesli mesajlar için de aynısı geçerli.
   - **Bildirimler:** sağ üstteki menüden **Bildirimleri aç**'a bas ve izin ver (iOS 16.4 ve üstü, yalnızca ana ekrandaki uygulamada). Jarvis'in kendiliğinden gönderdiği mesajlar (hatırlatmalar, mailde bulunan tarihler, fitness, deprem, kargo) uygulamadan bildirim olarak gelir; aynı mesaj Telegram'a da düşer ama sessiz gelir, iki uygulama birden çalmaz. Uygulamaya ulaşılamazsa (bildirimler kapalıysa) Telegram normal bildirir. Canvas, mail ve sabah özeti bildirimleri şimdilik yalnızca Telegram'a gelir.
 - Sayfa 3 dakikada bir kendini yeniler. Canvas ödevleri 10 dakikada bir okunur.
 - Jarvis'in yeni sürümü kurulunca açık kalmış sayfa bunu fark eder ve kendini yeniden yükler; ana ekrandaki uygulamayı kapatıp açman gerekmez.
@@ -132,6 +135,9 @@ Jarvis'in bildiği her şeyi gösteren, film Jarvis'inden esinlenmiş bir göste
   - **Eve varınca:** 2 gün içinde teslim edilecekler, akşamın hatırlatmaları, sıradaki ders, (15:00'ten sonra) yarının havası, Aklımda.
 
   Kurulum: `/kestirme` yaz; adımları ve sana özel üç bağlantıyı verir. Her tetikleyici için Kestirmeler > Otomasyon > **+** > **Alarm** (durdurulduğunda) ya da **Varış** (okul, ev) > **Hemen Çalıştır** > **URL'nin İçeriğini Al** eylemine bağlantıyı yapıştır. Altına **Metni Seslendir** eklersen iPhone, Jarvis'in yazdığını sesli de okur. Aynı tetikleyici 2 saatte bir kez yazar (birkaç alarmı art arda kapatınca tek mesaj gelir). Alarm 07:00'den önce kapanırsa sabahki ayrı hava uyarısı gelmez, günaydın mesajında zaten vardır. Yapay zekâ kullanmaz. Bağlantıyı paylaştıysan `/kestirme yenile`: eski bağlantılar çalışmaz olur, kestirmelere yenilerini yapıştır.
+- **Hey Siri, Jarvis:** telefona dokunmadan sor. "Hey Siri, Jarvis" dersin, Siri "Efendim?" diye sorar, sen konuşursun, Jarvis'in cevabını Siri sesli okur; AirPods'la ya da arabada da çalışır. Konuşman iPhone'da yazıya çevrilir, soru Telegram'a yazmışsın gibi cevaplanır (yazarak sormakla aynı kotayı harcar; konuşma panelin ortak sohbetinde 🗣 ile görünür). Uzun cevapların başını okur, tamamını Telegram'a yazar. Silme gibi işlerde yine onay ister: yeniden "Hey Siri, Jarvis" deyip "evet" demen yeter.
+
+  Kurulum: `/siri` yaz; adımları ve sana özel bağlantıyı verir. Kestirmeler'de **Jarvis** adlı yeni bir kestirme: **Girdi İste** ("Efendim?") > **URL'nin İçeriğini Al** (bağlantı, Yöntem POST, İstek Gövdesi JSON, `metin` alanına **Sağlanan Girdi**) > **Metni Seslendir**. İstersen **Eylem Düğmesi**'ne ya da **Arkaya Dokun**'a da ata. Bağlantı `/kestirme` bağlantılarıyla aynı anahtarı kullanır; `/kestirme yenile` hepsini değiştirir.
 
 ## İnisiyatif ve takip
 
@@ -169,6 +175,7 @@ Telegram'da Jarvis botuna yazılır:
 | `/inisiyatif` | Jarvis'in kendiliğinden yazması: durum ve son düşünceleri; `/inisiyatif simdi` hemen bakar, `/inisiyatif kapat` / `ac` |
 | `/takip` | Takip ettiği planlar; `/takip sil 1`, `/takip kapat` / `ac` |
 | `/kestirme` | iPhone tetikleyicilerinin kurulumu ve sana özel bağlantılar (alarm, okul, ev); `/kestirme yenile` bağlantıları değiştirir |
+| `/siri` | "Hey Siri, Jarvis" kurulumu: Siri'ye konuşarak sor, cevabı sesli dinle |
 | `/deprem` | Son depremler ve uyarı ayarları; `/deprem ekle İzmir`, `/deprem esik 4`, `/deprem kapat` |
 | `/kargo 123456789012 kulaklık` | Kargoyu kaydeder, takip bağlantısını verir, her sabah hatırlatır; `/kargo` hepsi, `/kargo geldi 1` |
 | `/eczane` | Kayseri'de bu gece nöbetçi eczaneler; `/eczane talas`, `/eczane hepsi` |
@@ -319,7 +326,8 @@ worker/src/bus.js             Otobüs geliş süreleri ve en yakın durak (kayse
 worker/src/cargo.js           Kargo takibi (bağlantı + hatırlatma; anahtar varsa 17TRACK)
 worker/src/durum.js           /durum: işlerin son çalışması (GitHub API), yapay zekâ, bilgisayar, eksik kurulumlar
 worker/src/hava.js            Hava durumu (Open-Meteo): /hava, önemli durumlarda sabah ve akşam uyarısı
-worker/src/kestirme.js        iPhone tetikleyicileri (Kestirmeler): alarm, okula varış, eve varış
+worker/src/kestirme.js        iPhone tetikleyicileri (Kestirmeler): alarm, okula varış, eve varış; "Hey Siri, Jarvis"
+worker/src/ses.js             Ses: Whisper ipuçları ve süzgeci, vedalaşma sözleri, cevabın sesli okunacak hâli
 worker/src/inisiyatif.js      İnisiyatif: günde 4 kez durumu gözden geçirir, gerekirse kendiliğinden yazar
 worker/src/takip.js           Takip: söylenen planları ve bekleyen Aklımda işlerini akşam sorar
 worker/src/panel.js           Jarvis paneli ve iPhone uygulaması: veriler, giriş, sohbet; sayfası panel_page.js

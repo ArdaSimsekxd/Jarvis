@@ -4,7 +4,7 @@ import {
   formatSchedule, fmtDate, isQuiet, parseCommand, parseDay, parseReminder, parseSchedule,
 } from "./logic.js";
 import { cmdFitness, runFitness } from "./fitness.js";
-import { MODEL, SPEECH_MODEL, VISION_FALLBACK, VISION_MODEL, cmdKisilik, cmdYeni, converse, parseSeen, rememberOwn } from "./brain.js";
+import { MODEL, SPEECH_MODEL, VISION_FALLBACK, VISION_MODEL, cmdKisilik, cmdYeni, converse, parseSeen, personaOn, rememberOwn } from "./brain.js";
 import { aiText } from "./ai.js";
 import { callNeurons, isQuotaError, quotaDay, quotaWarning } from "./kota.js";
 import { MAX_NOTES, addNote, cmdHafiza, cmdNot, makeNote, noteData } from "./memory.js";
@@ -21,7 +21,8 @@ import { cmdAklimda } from "./aklimda.js";
 import { MAX_ANI_BYTES, aniCaption, cmdAni, loadAni, saveAni, savedText } from "./ani.js";
 import { cmdDurum, lastRun } from "./durum.js";
 import { checkWeather, cmdHava } from "./hava.js";
-import { cmdKestirme, handleKestirme } from "./kestirme.js";
+import { cmdKestirme, cmdSiri, handleAsk, handleKestirme } from "./kestirme.js";
+import { cleanTranscript, goodbyeReply, isGoodbye, speechHint, spoken } from "./ses.js";
 import { cmdInisiyatif, think } from "./inisiyatif.js";
 import { cmdTakip, sendFollowups } from "./takip.js";
 
@@ -199,22 +200,33 @@ async function telegramFile(env, fileId, maxBytes) {
   return bytes;
 }
 
-// Telegram'daki ses kaydını indirip yazıya çevirir.
-async function transcribe(env, fileId) {
-  return transcribeAudio(env, await telegramFile(env, fileId, MAX_VOICE_BYTES));
+// Telegram'daki ses kaydını indirip yazıya çevirir. hint: Whisper'a verilen bağlam (ses.js speechHint).
+async function transcribe(env, fileId, hint = "") {
+  return transcribeAudio(env, await telegramFile(env, fileId, MAX_VOICE_BYTES), hint);
 }
 
-// Ses kaydını (Telegram sesli mesajı ya da panelin WAV kaydı) yazıya çevirir.
-async function transcribeAudio(env, bytes) {
-  const out = await withTimeout(aiRun(env, SPEECH_MODEL, { audio: toBase64(bytes), language: "tr" }), AI_TIMEOUT_MS);
-  return String(out?.text ?? "").trim();
+// Ses kaydını (Telegram sesli mesajı ya da panelin WAV kaydı) yazıya çevirir. Sessiz kısımlar atılır (vad_filter),
+// ders kodları ve Jarvis'in sözcükleri bağlam olarak verilir; Whisper'ın sessizlikte uydurduğu kalıplar boş sayılır.
+export async function transcribeAudio(env, bytes, hint = "") {
+  const input = { audio: toBase64(bytes), language: "tr", vad_filter: true, ...(hint ? { initial_prompt: hint } : {}) };
+  const out = await withTimeout(aiRun(env, SPEECH_MODEL, input), AI_TIMEOUT_MS);
+  return cleanTranscript(out?.text, hint);
 }
 
-// Paneldeki sesli komut: yazıya çevrilir, sohbet gibi cevaplanır.
+// Paneldeki sesli komut: yazıya çevrilir, sohbet gibi cevaplanır. say: cevabın sesli okunacak hâli.
+// "Teşekkürler", "iyi geceler" gibi bitiş sözleri yapay zekâya gitmez; end: true konuşma modunu kapatır.
 async function appVoice(env, c, bytes, ctx) {
-  const text = await transcribeAudio(env, bytes);
+  const text = await transcribeAudio(env, bytes, speechHint(c.schedule));
   if (!text) return { text: "", replies: [] };
-  return { text, replies: await appChat(env, c, text, ctx, null, `🎙 ${text}`) };
+  if (isGoodbye(text)) {
+    const bye = goodbyeReply(text, await personaOn(c.kv).catch(() => true));
+    await appLog(env, [{ w: "me", t: `🎙 ${text}` }, { w: "bot", t: esc(bye) }]);
+    return { text, replies: [esc(bye)], say: bye, end: true };
+  }
+  const replies = await appChat(env, c, text, ctx, null, `🎙 ${text}`);
+  const { text: say, cut } = spoken(replies);
+  return { text, replies, say: cut ? `${say}
+Ayrıntısı ekranda.` : say };
 }
 
 // Fotoğrafı yapay zekâya okutur: { desc, text }. Asıl model hata verirse yedek modelle bir kez daha dener.
@@ -420,6 +432,7 @@ async function runCommand(cmd, ctx) {
   if (["durum", "sistem", "saglik"].includes(cmd.command)) return cmdDurum(cmd.args, ctx);
   if (["hava", "havadurumu"].includes(cmd.command)) return cmdHava(cmd.args, ctx);
   if (["kestirme", "kestirmeler", "tetik", "iphone"].includes(cmd.command)) return cmdKestirme(cmd.args, ctx);
+  if (["siri", "heysiri"].includes(cmd.command)) return cmdSiri(cmd.args, ctx);
   if (["inisiyatif", "dusunce", "düşünce"].includes(cmd.command)) return cmdInisiyatif(cmd.args, ctx);
   if (["takip", "takiplerim"].includes(cmd.command)) return cmdTakip(cmd.args, ctx);
   if (["start", "yardim", "help"].includes(cmd.command)) return HELP;
@@ -599,12 +612,15 @@ async function appChat(env, c, text, ctx, location = null, label = null, only = 
   await handleMessage(location ? { chat: { id: c.chatId }, location, only } : { chat: { id: c.chatId }, text }, chatCtx);
   // Ortak sohbet geçmişi: diğer cihazdaki panel de aynı konuşmayı görür (yenile haberinden önce yazılır)
   const mine = label ?? (location ? (only === "tram" ? "🚋 Yakınımdaki tramvay" : "🚌 Yakınımdaki otobüsler") : text);
-  if (env.PC) {
-    await pcCall(env, "chatadd", { items: [{ w: "me", t: mine }, ...(out.length ? out : ["Tamam."]).map((t) => ({ w: "bot", t }))] })
-      .catch((err) => console.error("sohbet geçmişi yazılamadı", err?.message));
-  }
+  await appLog(env, [{ w: "me", t: mine }, ...(out.length ? out : ["Tamam."]).map((t) => ({ w: "bot", t }))]);
   ctx?.waitUntil?.(notifyApp(env));
   return out;
+}
+
+// Panelin ortak sohbet geçmişine yazar (telefondaki ve bilgisayardaki panel aynı konuşmayı görür).
+async function appLog(env, items) {
+  if (!env.PC) return;
+  await pcCall(env, "chatadd", { items }).catch((err) => console.error("sohbet geçmişi yazılamadı", err?.message));
 }
 
 // Bilgisayar bağlantısını tutan Durable Object'e bir iş gönderir.
@@ -645,7 +661,7 @@ function context(env, now = Date.now(), origin = null) {
     ai: env.AI ? {
       chat: (messages, options) => aiChat(env, messages, options),
       talk: (messages, options) => aiTalk(env, messages, options),
-      transcribe: (fileId) => transcribe(env, fileId),
+      transcribe: (fileId) => transcribe(env, fileId, speechHint(ctx.schedule)),
       see: (fileId) => see(env, fileId),
     } : null,
     quota: env.AI && env.PC ? async () => (await pcCall(env, "aiget")).state ?? null : null,
@@ -738,6 +754,8 @@ export default {
     // iPhone'daki Kestirmeler otomasyonu: alarm kapanınca, okula ya da eve varınca (anahtar kontrolünü kestirme.js yapar)
     if (url.pathname.startsWith("/kestirme/")) {
       const c = context(env, Date.now(), url.origin);
+      // "Hey Siri, Jarvis": Siri'nin yazıya çevirdiği soru panel sohbeti gibi cevaplanır, cevabı Siri okur
+      if (/^\/kestirme\/sor\/?$/.test(url.pathname)) return handleAsk(request, c, (text) => appChat(env, c, text, ctx, null, `🗣 ${text}`));
       return handleKestirme(request, c, {
         reminders: () => listReminders(env.KV),
         homework: () => pendingHomework(c),

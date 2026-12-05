@@ -128,7 +128,7 @@ const anything = new Proxy(function () {}, {
   construct: () => anything,
 });
 
-function runPage({ stored = null, fetch }) {
+function runPage({ stored = null, fetch, extra = {} }) {
   const initial = new Map();
   for (const m of PANEL_HTML.matchAll(/<[a-z]+\b[^>]*>/g)) {
     const id = /\sid="([^"]+)"/.exec(m[0])?.[1];
@@ -156,7 +156,7 @@ function runPage({ stored = null, fetch }) {
   const timers = [];
   const sandbox = {
     document: new Proxy({
-      getElementById: el, body: fakeEl("body"), hidden: false,
+      getElementById: el, body: el("body"), hidden: false,
       querySelectorAll: () => [], addEventListener() {},
     }, { get: (t, k) => (k in t ? t[k] : anything) }),
     localStorage: storage(store), sessionStorage: storage(new Map()),
@@ -167,6 +167,7 @@ function runPage({ stored = null, fetch }) {
     setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; },
     clearTimeout() {}, setInterval: () => 0, clearInterval() {}, addEventListener() {},
     Intl, Date, Math, JSON, Promise, console, Array, Object, String, Number, RegExp, Error, encodeURIComponent,
+    ...extra,
   };
   sandbox.window = sandbox;
   vm.runInNewContext(/<script>([\s\S]*?)<\/script>/.exec(PANEL_HTML)[1], sandbox);
@@ -364,4 +365,143 @@ test("panelde mikrofon düğmesi var, kayıt WAV olarak gider", async () => {
   assert.match(PANEL_HTML, /id="mic"/);
   assert.match(PANEL_HTML, /"\/panel\/voice"/);
   assert.match(PANEL_HTML, /str\(8, "WAVE"\)/);
+});
+
+// ---------- sesli cevap ve konuşma modu (sahte mikrofon ve sahte iPhone sesiyle) ----------
+
+function voicePage(answers) {
+  const { ctx } = panelCtx();
+  const spoken = [], utters = [], contexts = [], streams = [], sent = [];
+  let cancels = 0;
+  class Utter { constructor(text) { this.text = text; utters.push(this); } }
+  const speechSynthesis = {
+    speak: (u) => { if (u.text.trim()) spoken.push({ text: u.text, voice: u.voice?.name, lang: u.lang }); },
+    cancel: () => { cancels += 1; },
+    getVoices: () => [{ name: "Samantha", lang: "en-US" }, { name: "Yelda", lang: "tr-TR" }, { name: "Yelda (Gelişmiş)", lang: "tr-TR" }],
+    addEventListener() {},
+  };
+  class AudioContext {
+    constructor() { this.sampleRate = 48000; this.closed = false; this.nodes = []; this.destination = {}; contexts.push(this); }
+    createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
+    createScriptProcessor() { const n = { connect() {}, disconnect() {}, onaudioprocess: null }; this.nodes.push(n); return n; }
+    resume() {}
+    close() { this.closed = true; }
+  }
+  const navigator = { mediaDevices: { getUserMedia: async () => { const s = { stopped: false, getTracks: () => [{ stop: () => { s.stopped = true; } }] }; streams.push(s); return s; } } };
+  const page = runPage({
+    stored: "dogru-anahtar",
+    extra: { speechSynthesis, SpeechSynthesisUtterance: Utter, AudioContext, navigator, Blob, Float32Array, Int16Array, DataView, ArrayBuffer },
+    fetch: async (url, opts) => {
+      if (url === "/panel/voice") { sent.push(opts.body); return new Response(JSON.stringify(answers.shift())); }
+      return handlePanel(new Request(`https://jarvis.x.workers.dev${url}`, opts), ctx, SRC);
+    },
+  });
+  const fire = (id, type) => page.el(id).listeners[type].forEach((fn) => fn({ preventDefault() {}, key: "Enter" }));
+  // Mikrofona ses verir: her parça 4096 örnek (48 kHz'te ~85 ms), a: ses yüksekliği
+  const feed = (a, n = 1) => {
+    for (let i = 0; i < n; i += 1) {
+      const node = contexts.at(-1).nodes.at(-1);
+      node.onaudioprocess?.({ inputBuffer: { duration: 4096 / 48000, getChannelData: () => new Float32Array(4096).fill(a) } });
+    }
+  };
+  // Konuşma: önce oda sessizliği, sonra konuşma, sonra 1,3 saniyeyi aşan sessizlik
+  const sentence = () => { feed(0.001, 3); feed(0.2, 3); feed(0.001, 16); };
+  const runTimer = (ms) => { const t = page.timers.filter((x) => x.ms === ms).at(-1); assert.ok(t, `${ms} ms sayacı`); t.fn(); };
+  return { page, spoken, utters, contexts, streams, sent, fire, feed, sentence, runTimer, cancels: () => cancels };
+}
+
+test("panel: basılı tutup sorunca cevap en iyi Türkçe sesle okunur; Sesli cevap kapanınca okunmaz", async () => {
+  const v = voicePage([
+    { text: "yarın derslerim ne", replies: ["📚 <b>Yarın</b> 2 ders"], say: "Yarın 2 ders. İlki 08:00'de." },
+    { text: "saat kaç", replies: ["14:02"], say: "14:02" },
+  ]);
+  await settle();
+  assert.equal(v.page.el("voicePick").textContent, "Ses: Yelda (Gelişmiş)");
+  assert.equal(v.page.el("voiceReply").textContent, "Sesli cevap: açık");
+  v.fire("mic", "pointerdown");
+  await settle();
+  v.feed(0.2, 8);
+  await new Promise((r) => setTimeout(r, 650));   // basılı tutma
+  v.fire("mic", "pointerup");
+  await settle();
+  assert.equal(v.sent.length, 1);
+  assert.deepEqual(v.spoken, [
+    { text: "Yarın 2 ders.", voice: "Yelda (Gelişmiş)", lang: "tr-TR" },
+    { text: "İlki 08:00'de.", voice: "Yelda (Gelişmiş)", lang: "tr-TR" },
+  ]);
+  assert.ok(v.streams[0].stopped, "okumadan önce mikrofon kapanır");
+  assert.ok(v.contexts[0].closed);
+  assert.ok(!v.page.el("body").classList.contains("talking"), "basılı tutmak konuşma modunu açmaz");
+  v.utters.at(-1).onend();
+
+  v.fire("voiceReply", "click");
+  assert.equal(v.page.el("voiceReply").textContent, "Sesli cevap: kapalı");
+  assert.equal(v.page.store.get("jarvis-ses"), "0");
+  v.fire("mic", "pointerdown");
+  await settle();
+  v.feed(0.2, 8);
+  await new Promise((r) => setTimeout(r, 650));
+  v.fire("mic", "pointerup");
+  await settle();
+  assert.equal(v.sent.length, 2);
+  assert.equal(v.spoken.length, 2, "ikinci cevap okunmadı");
+});
+
+test("panel: konuşma modu sustuğunu anlar, cevabı okur, yeniden dinler; sessizlikte ve 'teşekkürler'de kapanır", async () => {
+  const v = voicePage([
+    { text: "yarın derslerim ne", replies: ["📚 Yarın 2 ders"], say: "Yarın 2 ders." },
+    { text: "tamam teşekkürler", replies: ["Rica ederim efendim."], say: "Rica ederim efendim.", end: true },
+    { text: "hava nasıl", replies: ["🌤 3°C"], say: "Şu an 3 derece." },
+  ]);
+  await settle();
+  // Kısa dokunuş: konuşma modu
+  v.fire("mic", "pointerdown");
+  v.fire("mic", "pointerup");
+  await settle();
+  const body = v.page.el("body");
+  assert.ok(body.classList.contains("talking"));
+  assert.match(v.page.el("micState").textContent, /Konuşma modu: dinliyorum/);
+  v.sentence();
+  await settle();
+  assert.equal(v.sent.length, 1, "1,3 saniye susunca kendiliğinden gönderdi");
+  assert.ok(v.streams[0].stopped);
+  assert.equal(v.contexts[0].closed, false, "konuşma sürerken ses bağlamı açık kalır");
+  assert.deepEqual(v.spoken.map((x) => x.text), ["Yarın 2 ders."]);
+  assert.ok(body.classList.contains("j-talk"));
+  // Okuma bitince yeniden dinler (aynı ses bağlamıyla: iPhone dokunuşsuz yenisini açmaz)
+  v.utters.at(-1).onend();
+  v.runTimer(250);
+  await settle();
+  assert.equal(v.streams.length, 2);
+  assert.equal(v.contexts.length, 1);
+  assert.ok(body.classList.contains("j-listen"));
+  // "Tamam teşekkürler": vedalaşır ve kapanır
+  v.sentence();
+  await settle();
+  assert.deepEqual(v.spoken.map((x) => x.text), ["Yarın 2 ders.", "Rica ederim efendim."]);
+  v.utters.at(-1).onend();
+  assert.ok(!body.classList.contains("talking"));
+  assert.ok(v.contexts[0].closed);
+  assert.equal(v.page.timers.filter((t) => t.ms === 250).length, 1, "yeniden dinlemez");
+
+  // Büyük Jarvis'e dokunmak da konuşmayı başlatır; Jarvis konuşurken mikrofona dokunmak sözünü keser ve dinler
+  v.fire("core", "click");
+  await settle();
+  assert.ok(body.classList.contains("talking"));
+  v.sentence();
+  await settle();
+  assert.deepEqual(v.spoken.at(-1).text, "Şu an 3 derece.");
+  const before = v.cancels();
+  v.fire("mic", "pointerdown");
+  assert.ok(v.cancels() > before, "okuma kesildi");
+  v.runTimer(250);
+  await settle();
+  assert.equal(v.streams.length, 4);
+  assert.ok(body.classList.contains("talking"));
+  // 8 saniye hiç konuşulmazsa kapanır
+  v.feed(0.001, 95);
+  assert.ok(!body.classList.contains("talking"));
+  assert.match(v.page.el("micState").textContent, /Bir şey duymadım/);
+  assert.ok(v.contexts[1].closed);
+  assert.equal(v.sent.length, 3);
 });

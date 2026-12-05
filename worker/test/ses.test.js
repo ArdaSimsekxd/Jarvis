@@ -1,0 +1,117 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { MAX_SPOKEN, cleanTranscript, goodbyeReply, isGoodbye, speakable, speechHint, spoken } from "../src/ses.js";
+import { PANEL_KEY } from "../src/panel.js";
+import { PERSONA_KEY } from "../src/brain.js";
+import { parseSchedule } from "../src/logic.js";
+import worker, { transcribeAudio } from "../src/index.js";
+
+const SCHEDULE = parseSchedule([
+  "Cumartesi 10:00-11:45 EE452 F0C04",
+  "Pazartesi 10:00-11:45 EE452 F0C04",
+  "Pazar 08:00-09:45 PHYS101 B101",
+].join("\n"));
+
+function fakeKv(init = {}) {
+  const values = new Map(Object.entries(init));
+  return { values, async get(k) { return values.get(k) ?? null; }, async put(k, v) { values.set(k, v); }, async delete(k) { values.delete(k); } };
+}
+
+test("ses: Whisper'a ders kodları ve Jarvis'in sözcükleri bağlam olarak verilir", () => {
+  const hint = speechHint(SCHEDULE);
+  assert.match(hint, /^Jarvis, PHYS101, EE452 derslerim\. Aklımda listesine ekle, Canvas ödevleri/);
+  assert.equal(hint.match(/EE452/g).length, 1, "aynı ders bir kez");
+  assert.match(speechHint({}), /^Jarvis, Aklımda listesine ekle/);
+  assert.match(speechHint(undefined), /^Jarvis, Aklımda/);
+});
+
+test("ses: Whisper'ın sessizlikte uydurduğu kalıplar ve bağlamın kendisi boş sayılır", () => {
+  assert.equal(cleanTranscript("  yarın   derslerim ne  "), "yarın derslerim ne");
+  for (const phantom of ["Altyazı M.K.", "İzlediğiniz için teşekkür ederim.", "Abone olmayı unutmayın!", "www.example.com"]) {
+    assert.equal(cleanTranscript(phantom), "", phantom);
+  }
+  const hint = speechHint(SCHEDULE);
+  assert.equal(cleanTranscript("Aklımda listesine ekle, Canvas ödevleri, fitness randevusu.", hint), "", "bağlamı aynen geri yazdı");
+  assert.equal(cleanTranscript("Aklımda", hint), "Aklımda", "kısa söz bağlamda geçse de kalır");
+  assert.equal(cleanTranscript("Aklımda listesine ekle süt al", hint), "Aklımda listesine ekle süt al");
+  assert.equal(cleanTranscript(null), "");
+});
+
+test("ses: konuşmayı bitiren sözler tanınır; yalnız 'tamam' bitirmez", () => {
+  for (const bye of ["Teşekkürler.", "tamam teşekkürler Jarvis", "Tamam, teşekkür ederim!", "sağ ol", "Sağolun", "şimdilik bu kadar",
+    "İyi geceler Jarvis.", "görüşürüz", "konuşmayı bitir", "çok teşekkürler"]) {
+    assert.equal(isGoodbye(bye), true, bye);
+  }
+  for (const not of ["tamam", "Tamam.", "teşekkürler yarın 9'da hatırlat", "kapat", "bilgisayarı kapat", "bu kadar ödev mi var", "evet"]) {
+    assert.equal(isGoodbye(not), false, not);
+  }
+  assert.equal(goodbyeReply("teşekkürler"), "Rica ederim efendim.");
+  assert.equal(goodbyeReply("iyi geceler jarvis", false), "İyi geceler.");
+  assert.equal(goodbyeReply("görüşürüz"), "Görüşürüz efendim.");
+});
+
+test("ses: sesli okunacak yazıda etiket, emoji, bağlantı ve komut olmaz; işaretler sözcüğe çevrilir", () => {
+  assert.equal(speakable("☀️ <b>Günaydın efendim</b> · Cumartesi\n⚠️ Geciken 1 ödev var: /odevler\n🍽 Öğle: Et &amp; pilav"),
+    "Günaydın efendim, Cumartesi\nGeciken 1 ödev var\nÖğle: Et & pilav");
+  assert.equal(speakable("❄️ <b>Kar</b>: 06:00–09:00 arası, toplam ~1,5 cm\n📚 15:00-16:45 EE4005\n🌡 Şu an 1°C / hissedilen -3°C, yağış %40"),
+    "Kar: 06:00 ile 09:00 arası, toplam yaklaşık 1,5 cm\n15:00 ile 16:45 arası EE4005\nŞu an 1 derece, hissedilen -3 derece, yağış yüzde 40");
+  assert.equal(speakable("💨 Rüzgâr: hamlelerde 70 km/sa"), "Rüzgâr: hamlelerde saatte 70 kilometre");
+  assert.equal(speakable("👁 <b>Takip ettiklerim</b>\n1. <b>Pazar 06.12</b> Hocaya mail atabildin mi?\n• Süt al\n\nSilmek için: <code>/takip sil 1</code> · Kapatmak için: <code>/takip kapat</code>"),
+    "Takip ettiklerim\nPazar 06.12 Hocaya mail atabildin mi?\nSüt al");
+  assert.equal(speakable('Ayrıntı: <a href="https://kotu.example/x">https://kotu.example/x</a> burada.'), "Ayrıntı: burada.");
+});
+
+test("ses: uzun cevabın satır sınırına kadar olan başı okunur", () => {
+  assert.deepEqual(spoken(["📚 <b>Yarın</b> 2 ders", { photo: "x" }, "Tamam."]), { text: "Yarın 2 ders\nTamam.", cut: false });
+  const lines = Array.from({ length: 40 }, (_, i) => `${i + 1}. satırda yeterince uzun bir cümle var`);
+  const long = spoken([lines.join("\n")]);
+  assert.equal(long.cut, true);
+  assert.ok(long.text.length <= MAX_SPOKEN);
+  assert.ok(long.text.endsWith("satırda yeterince uzun bir cümle var"));
+  const one = spoken(["kelime ".repeat(200)]);
+  assert.equal(one.cut, true);
+  assert.match(one.text, /kelime…$/);
+});
+
+function fakeAi(text) {
+  const calls = [];
+  return { calls, run: async (model, input) => { calls.push({ model, input }); return { text }; } };
+}
+
+test("ses: Whisper'a Türkçe, sessizlik süzgeci ve bağlam gider", async () => {
+  const ai = fakeAi("Altyazı M.K.");
+  assert.equal(await transcribeAudio({ AI: ai }, new Uint8Array([1, 2, 3]), "Jarvis, EE452 derslerim."), "");
+  const { model, input } = ai.calls[0];
+  assert.equal(model, "@cf/openai/whisper-large-v3-turbo");
+  assert.deepEqual({ ...input, audio: undefined }, { audio: undefined, language: "tr", vad_filter: true, initial_prompt: "Jarvis, EE452 derslerim." });
+  const plainAi = fakeAi(" EE452 vizesi ne zaman ");
+  assert.equal(await transcribeAudio({ AI: plainAi }, new Uint8Array([1])), "EE452 vizesi ne zaman");
+  assert.equal("initial_prompt" in plainAi.calls[0].input, false);
+});
+
+function wavBytes(samples = 1600) {
+  const b = new Uint8Array(44 + samples * 2);
+  b.set([..."RIFF"].map((c) => c.charCodeAt(0)), 0);
+  b.set([..."WAVE"].map((c) => c.charCodeAt(0)), 8);
+  return b;
+}
+const voice = (env) => worker.fetch(new Request("https://j.example/panel/voice", {
+  method: "POST", headers: { Authorization: "Bearer panel-anahtar", "Content-Type": "audio/wav" }, body: wavBytes(),
+}), env, { waitUntil() {} });
+
+test("ses: panelde 'teşekkürler' yapay zekâya gitmeden konuşmayı kapatır; cevabın sesli hâli de döner", async () => {
+  const ai = fakeAi("Tamam, teşekkürler Jarvis.");
+  const res = await (await voice({ KV: fakeKv({ [PANEL_KEY]: "panel-anahtar" }), AI: ai, SCHEDULE: "Pazar 08:00-09:45 PHYS101 B101" })).json();
+  assert.deepEqual(res, { text: "Tamam, teşekkürler Jarvis.", replies: ["Rica ederim efendim."], say: "Rica ederim efendim.", end: true });
+  assert.equal(ai.calls.length, 1, "yalnızca yazıya çevirme");
+  assert.match(ai.calls[0].input.initial_prompt, /PHYS101/);
+  const flat = await (await voice({ KV: fakeKv({ [PANEL_KEY]: "panel-anahtar", [PERSONA_KEY]: "kapali" }), AI: fakeAi("iyi geceler") })).json();
+  assert.equal(flat.say, "İyi geceler.");
+
+  // Komut: cevap sohbet gibi döner, sesli hâli say'de
+  const cmd = await (await voice({ KV: fakeKv({ [PANEL_KEY]: "panel-anahtar" }), AI: fakeAi("/yeni") })).json();
+  assert.equal(cmd.text, "/yeni");
+  assert.match(cmd.replies[0], /^🧹 Yeni sohbet/);
+  assert.match(cmd.say, /^Yeni sohbet: önceki konuşmayı unuttum\./);
+  assert.equal("end" in cmd, false);
+});
