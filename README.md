@@ -30,7 +30,7 @@ Nasıl çalışır: yapay zekâ yalnızca ne istediğini anlar ve bunu aşağıd
 
 **Sohbet:** Bir iş istemeyen mesajlara (ders konusu, açıklama, hesap, tavsiye, muhabbet) ayrı bir sohbet modeli gerçek bir cevap yazar: gerekirse adım adım ve örnekle, kalın yazı, madde ve kod bloğuyla. Jarvis son 8 mesajı hatırlar, böylece "onu biraz aç" ya da "peki ikincisi?" diye devam edebilirsin. 2 saat yazmazsan konuşma kendiliğinden sıfırlanır; hemen sıfırlamak için `/yeni` ya da "yeni sohbet". Cevap verirken bugünkü ve sıradaki derslerini, bekleyen ödevlerini (panel açıldıysa), Aklımda listeni ve soruyla ilgili hafıza notlarını bilir; ilgisizse anmaz. Güncel haber, fiyat ya da sefer saati bilemez, onlar için `/ara`. Sohbet modeli cevap veremezse kısa bir cevap gelir.
 
-Yapay zekâ Cloudflare Workers AI üzerinde, botla aynı yerde çalışır ve günlük ücretsiz kotayı kullanır (gece 03:00'te yenilenir). Kota dolarsa komutlar çalışmaya devam eder. Yazdıkların ve cevap için gereken bilgiler (ör. ders programın) işlenmek üzere Cloudflare'in modeline gider; başka bir şirkete gitmez. Modeller `worker/wrangler.toml` içinden değiştirilir: ne istediğini anlayan model `AI_MODEL`, sohbet cevaplarını yazan model `CHAT_MODEL` satırında (sohbet modeli hata verirse `AI_MODEL` cevap yazar).
+Yapay zekâ Cloudflare Workers AI üzerinde, botla aynı yerde çalışır ve günlük ücretsiz kotayı kullanır: günde 10.000 "neuron", gece 03:00'te yenilenir. Kabaca bir komut mesajı ~120, bir sohbet mesajı ~150 neuron harcar, yani günde 65–80 mesaj. Jarvis harcadığını kendisi sayar: `/durum` bugün ne kadar kullanıldığını ve kaç mesaj kaldığını gösterir ("kotam ne kadar kaldı?" da olur), %80'e gelince Telegram'dan bir kez uyarır. Cloudflare anlık harcama bildirmediği için sayı modelin bildirdiği token sayısından hesaplanan bir tahmindir; Cloudflare "kota bitti" derse sayaç dolu görünür. Kota dolarsa komutlar çalışmaya devam eder. Yazdıkların ve cevap için gereken bilgiler (ör. ders programın) işlenmek üzere Cloudflare'in modeline gider; başka bir şirkete gitmez. Modeller `worker/wrangler.toml` içinden değiştirilir: ne istediğini anlayan model `AI_MODEL`, sohbet cevaplarını yazan model `CHAT_MODEL` satırında (sohbet modeli hata verirse `AI_MODEL` cevap yazar).
 
 ## Hafıza (ikinci beyin)
 
@@ -140,7 +140,7 @@ Telegram'da Jarvis botuna yazılır:
 | `/ara yarın Kayseri Ankara otobüs` | İnternette arar, kaynaklı kısa cevap yazar (`TAVILY_API_KEY` gerekir) |
 | `/ozetle https://...` | Bağlantıdaki sayfayı okuyup özetler; arkasına soru da yazılabilir |
 | `/panel` | Jarvis panelinin özel bağlantısı; `/panel yenile` bağlantıyı değiştirir |
-| `/durum` | Jarvis'in durumu: Canvas/mail kontrolü, sabah özeti ve akşam önizlemesi en son ne zaman çalıştı ve sonucu, yapay zekâ çalışıyor mu (kota), bilgisayar bağlı mı, hangi isteğe bağlı anahtarlar girilmemiş. Bir şey ters gidince ilk bakılacak yer. İşleri görmek için `DISPATCH_TOKEN` gerekir |
+| `/durum` | Jarvis'in durumu: Canvas/mail kontrolü, sabah özeti ve akşam önizlemesi en son ne zaman çalıştı ve sonucu, yapay zekâ çalışıyor mu, bugünkü kotadan ne kadar harcandı ve kaç mesaj kaldı, bilgisayar bağlı mı, hangi isteğe bağlı anahtarlar girilmemiş. Bir şey ters gidince ilk bakılacak yer. İşleri görmek için `DISPATCH_TOKEN` gerekir |
 | `/deprem` | Son depremler ve uyarı ayarları; `/deprem ekle İzmir`, `/deprem esik 4`, `/deprem kapat` |
 | `/kargo 123456789012 kulaklık` | Kargoyu kaydeder, takip bağlantısını verir, her sabah hatırlatır; `/kargo` hepsi, `/kargo geldi 1` |
 | `/eczane` | Kayseri'de bu gece nöbetçi eczaneler; `/eczane talas`, `/eczane hepsi` |
@@ -280,6 +280,7 @@ worker/src/fitness.js         Fitness randevuları (rezervasyon sitesinin API'si
 jarvis/recent_mail.py         Son mailleri botun deposuna (Cloudflare KV) aktarır
 worker/src/brain.js           Yapay zekâ: normal cümleleri ve sesli mesajları komutlara çevirir
 worker/src/sohbet.js          Sohbet: iş istemeyen mesajlara sohbet modeliyle uzun cevap (geçmiş, kısa kişisel bağlam)
+worker/src/kota.js            Yapay zekâ kotası: her çağrının neuron tahmini, günlük sayaç, %80 uyarısı
 worker/src/web.js             İnternette arama ve sayfa özeti (Tavily)
 worker/src/pc.js              Bilgisayar bağlantısı (Durable Object, WebSocket)
 worker/src/quake.js           Deprem uyarısı (AFAD, yedekte EMSC ve USGS)

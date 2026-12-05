@@ -3,6 +3,7 @@
 // sınırını aşardı. Onun yerine botun başlattığı GitHub işlerinin son çalışması okunur; Canvas kontrolü düzenli
 // çalışıyorsa zamanlayıcı da çalışıyordur.
 import { dateKey, fmtDateTime, isQuiet, trParts } from "./logic.js";
+import { quotaLine } from "./kota.js";
 
 export const STATUS_JOBS = [
   { file: "canvas.yml", name: "Canvas ve mail kontrolü", often: true },
@@ -102,16 +103,22 @@ async function within(promise, ms) {
 }
 
 // Yapay zekâya çok kısa bir soru sorulur: birkaç "neuron" harcar, kotanın dolup dolmadığını gösterir.
+// Ardından bugünkü harcamanın tahmini (kota.js) okunur; deneme sorusu da ona dahil olsun diye sonra.
 async function aiPart(ctx) {
   if (!ctx.ai) return "🧠 Yapay zekâ: kurulu değil, yalnızca komutlar çalışıyor";
   const start = Date.now();
+  let line;
   try {
     const out = await within(ctx.ai.chat([{ role: "user", content: "Yalnızca \"tamam\" yaz." }], { maxTokens: 5 }), AI_PROBE_MS);
     if (!String(out ?? "").trim()) throw new Error("boş cevap");
-    return `🧠 Yapay zekâ: çalışıyor (${((Date.now() - start) / 1000).toFixed(1).replace(".", ",")} sn)`;
+    line = `🧠 Yapay zekâ: çalışıyor (${((Date.now() - start) / 1000).toFixed(1).replace(".", ",")} sn)`;
   } catch {
-    return "🧠 Yapay zekâ: cevap vermedi. Günlük ücretsiz kota dolmuş olabilir (gece 03:00'te yenilenir); komutlar yine çalışıyor.";
+    line = "🧠 Yapay zekâ: cevap vermedi. Günlük ücretsiz kota dolmuş olabilir (gece 03:00'te yenilenir); komutlar yine çalışıyor.";
   }
+  if (!ctx.quota) return line;
+  const use = await within(ctx.quota(), AI_PROBE_MS).catch(() => undefined);
+  return use === undefined ? line : `${line}
+${quotaLine(use, ctx.now)}`;
 }
 
 async function pcPart(ctx) {

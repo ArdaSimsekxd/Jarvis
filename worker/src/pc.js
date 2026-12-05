@@ -3,6 +3,7 @@
 // Program bağlantıyı kendisi açtığı için modemde ayar gerekmez. Yalnızca programın tanıdığı işler yapılır.
 import { esc, isQuiet, plain, trParts } from "./logic.js";
 import { PANEL_KEY } from "./panel.js";
+import { addUse } from "./kota.js";
 import { makeVapidKeys, sendPush, trustedEndpoint } from "./webpush.js";
 
 export const PC_FILE = "pc/jarvis_pc.py";
@@ -335,6 +336,13 @@ export class PcHub {
       await storage.put(`cache:${body.name}`, { value: body.value, exp: Date.now() + Number(body.ttl) * 1000 });
       return { ok: true };
     }
+    // Yapay zekâ kotasının günlük sayacı (kota.js). Durable Object tek tek işlediği için eş zamanlı çağrılarda sayı kaybolmaz.
+    if (op === "aiuse") {
+      const { state, warn } = addUse(await storage.get("aiuse"), body);
+      await storage.put("aiuse", state);
+      return { state, warn };
+    }
+    if (op === "aiget") return { state: (await storage.get("aiuse")) ?? null };
     // Bir şey değişti (yeni mesaj, hatırlatma): panelin önbelleği silinir, açık uygulamalar yenilenir.
     if (op === "notify") {
       await storage.delete("cache:data");
