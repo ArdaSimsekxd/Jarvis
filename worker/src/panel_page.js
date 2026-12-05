@@ -311,6 +311,11 @@ body[data-view=home] .chatlog { max-height: min(40vh, 380px); }
 .gate p { margin: 6px 0 0; color: var(--text-2); }
 .gate form { display: flex; gap: 8px; width: 100%; margin-top: 18px; }
 .gate input { flex: 1 1 auto; text-align: center; font: 500 18px var(--mono); letter-spacing: .2em; text-transform: uppercase; }
+/* Bağlanırken: giriş kayıtlı, kod kutusu gizli */
+.gate .wait-only { display: none; }
+.gate.wait .wait-only { display: block; }
+.gate.wait .login-only { display: none; }
+.gate #gateRetry { margin-top: 18px; }
 .found { position: fixed; inset: 0; z-index: 90; display: grid; place-content: center; gap: 12px; padding: 24px; text-align: center; background: rgba(7, 9, 11, .95); }
 .found b { font: 400 20px var(--wide); letter-spacing: .32em; color: var(--ice); }
 .found span { color: var(--text-2); }
@@ -393,13 +398,16 @@ body[data-view=home] .chatlog { max-height: min(40vh, 380px); }
 <body data-view="home">
 <div id="gate" class="wrap gate hidden">
   <div class="brand"><svg class="jx" viewBox="0 0 32 32" aria-hidden="true"><circle class="jx-r" cx="16" cy="16" r="14"/><g class="jx-s"><path class="jx-a" d="M16 4a12 12 0 0 1 12 12"/></g><circle class="jx-c" cx="16" cy="16" r="4.2"/></svg>JARVIS</div>
-  <h1>GİRİŞ</h1>
-  <p id="gateText">Telegram'da Jarvis'e <b>/panel</b> yaz ve gelen kodu buraya gir.</p>
-  <form id="loginForm" autocomplete="off">
+  <h1 class="login-only">GİRİŞ</h1>
+  <h1 class="wait-only">BAĞLANIYOR</h1>
+  <p id="gateText" class="login-only">Telegram'da Jarvis'e <b>/panel</b> yaz ve gelen kodu buraya gir.</p>
+  <p class="wait-only">Jarvis'e şu an ulaşılamadı, kendiliğinden yeniden deniyorum. Girişin kayıtlı, kod gerekmez.</p>
+  <button type="button" id="gateRetry" class="wait-only">Şimdi dene</button>
+  <form id="loginForm" class="login-only" autocomplete="off">
     <input type="text" id="code" placeholder="ABCD-EFGH" maxlength="12" autocapitalize="characters" spellcheck="false" aria-label="Giriş kodu">
     <button type="submit" class="primary">Giriş</button>
   </form>
-  <p id="loginMsg" class="toast"></p>
+  <p id="loginMsg" class="toast login-only"></p>
 </div>
 
 <div id="app" class="hidden">
@@ -1261,11 +1269,27 @@ body[data-view=home] .chatlog { max-height: min(40vh, 380px); }
     $("foot").textContent = "Son güncelleme " + fTime.format(new Date()) + " · 3 dakikada bir yenilenir";
   }
 
+  // Kod kutusu yalnızca anahtar yoksa ya da sunucu anahtarı reddettiyse (/panel yenile) çıkar.
   function gate(text) {
     $("app").classList.add("hidden");
-    $("gate").classList.remove("hidden");
+    $("gate").classList.remove("hidden", "wait");
     if (text) $("gateText").textContent = text;
   }
+  // Anahtar kayıtlıyken bağlantı hatası giriş sayılmaz: kod sorulmaz, sayfa kendiliğinden yeniden dener.
+  // iPhone uygulaması arka plandan dönerken ilk istek sık sık düşer; eskiden bu an kod ekranı açılıyordu.
+  function waiting() {
+    $("app").classList.add("hidden");
+    $("gate").classList.remove("hidden");
+    $("gate").classList.add("wait");
+  }
+  var retryTimer = null;
+  var retryWait = 2000;
+  function retryLater() {
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(load, retryWait);
+    retryWait = Math.min(retryWait * 2, 60000);
+  }
+  $("gateRetry").addEventListener("click", function () { retryWait = 2000; load(); });
 
   $("loginForm").addEventListener("submit", function (ev) {
     ev.preventDefault();
@@ -1719,6 +1743,8 @@ body[data-view=home] .chatlog { max-height: min(40vh, 380px); }
       })
       .then(function (data) {
         if (stale(data.v)) return;
+        clearTimeout(retryTimer);
+        retryWait = 2000;
         $("gate").classList.add("hidden");
         $("app").classList.remove("hidden");
         render(data);
@@ -1728,8 +1754,9 @@ body[data-view=home] .chatlog { max-height: min(40vh, 380px); }
       .catch(function (err) {
         if (err.message === "yetki") return gate("Bu bağlantı artık geçerli değil. Telegram'da Jarvis'e /panel yazıp yeni bağlantıyı aç.");
         online(false);
-        $("foot").textContent = "Jarvis'e ulaşılamadı, biraz sonra yeniden denenecek.";
-        if ($("app").classList.contains("hidden")) gate("Jarvis'e şu an ulaşılamadı. Biraz sonra sayfayı yenile.");
+        $("foot").textContent = "Jarvis'e ulaşılamadı, yeniden deneniyor…";
+        if ($("app").classList.contains("hidden")) waiting();
+        if (!document.hidden) retryLater();   // gizliyken beklenir; sayfaya dönülünce visibilitychange yükler
       })
       .then(function () { loading = false; });
   }
@@ -1751,6 +1778,7 @@ body[data-view=home] .chatlog { max-height: min(40vh, 380px); }
 
   $("refresh").addEventListener("click", load);
   document.addEventListener("visibilitychange", function () { if (!document.hidden) { load(); live(); } });
+  window.addEventListener("online", function () { retryWait = 2000; load(); live(); });
   try { window.history.replaceState({ v: "home" }, ""); } catch (e) {}
   tick();
   setInterval(tick, 1000);
