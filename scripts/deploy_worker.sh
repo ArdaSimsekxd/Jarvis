@@ -77,6 +77,8 @@ curl -sS "$TG/setMyCommands" -H "Content-Type: application/json" -d '{"commands"
   {"command":"durum","description":"Jarvis durumu: işler, yapay zekâ, bilgisayar"},
   {"command":"hava","description":"Kayseri hava durumu: /hava yarın"},
   {"command":"kestirme","description":"iPhone tetikleyicileri: alarm, okul, ev"},
+  {"command":"inisiyatif","description":"Jarvis kendiliğinden yazar: durum, simdi, kapat"},
+  {"command":"takip","description":"Söylediğin planların takibi"},
   {"command":"pc","description":"Bilgisayarın: /pc kilitle, /pc ekran, /pc kayıp, /pc bağla"},
   {"command":"deprem","description":"Son depremler ve deprem uyarısı"},
   {"command":"kargo","description":"Kargo takibi: /kargo takip-numarası"},

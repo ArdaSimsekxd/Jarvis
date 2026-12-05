@@ -4,7 +4,7 @@ import {
   formatSchedule, fmtDate, isQuiet, parseCommand, parseDay, parseReminder, parseSchedule,
 } from "./logic.js";
 import { cmdFitness, runFitness } from "./fitness.js";
-import { MODEL, SPEECH_MODEL, VISION_FALLBACK, VISION_MODEL, cmdKisilik, cmdYeni, converse, parseSeen } from "./brain.js";
+import { MODEL, SPEECH_MODEL, VISION_FALLBACK, VISION_MODEL, cmdKisilik, cmdYeni, converse, parseSeen, rememberOwn } from "./brain.js";
 import { aiText } from "./ai.js";
 import { callNeurons, isQuotaError, quotaDay, quotaWarning } from "./kota.js";
 import { MAX_NOTES, addNote, cmdHafiza, cmdNot, makeNote, noteData } from "./memory.js";
@@ -22,6 +22,8 @@ import { MAX_ANI_BYTES, aniCaption, cmdAni, loadAni, saveAni, savedText } from "
 import { cmdDurum, lastRun } from "./durum.js";
 import { checkWeather, cmdHava } from "./hava.js";
 import { cmdKestirme, handleKestirme } from "./kestirme.js";
+import { cmdInisiyatif, think } from "./inisiyatif.js";
+import { cmdTakip, sendFollowups } from "./takip.js";
 
 export { PcHub } from "./pc.js";   // Durable Object: bilgisayar bağlantısı
 
@@ -418,6 +420,8 @@ async function runCommand(cmd, ctx) {
   if (["durum", "sistem", "saglik"].includes(cmd.command)) return cmdDurum(cmd.args, ctx);
   if (["hava", "havadurumu"].includes(cmd.command)) return cmdHava(cmd.args, ctx);
   if (["kestirme", "kestirmeler", "tetik", "iphone"].includes(cmd.command)) return cmdKestirme(cmd.args, ctx);
+  if (["inisiyatif", "dusunce", "düşünce"].includes(cmd.command)) return cmdInisiyatif(cmd.args, ctx);
+  if (["takip", "takiplerim"].includes(cmd.command)) return cmdTakip(cmd.args, ctx);
   if (["start", "yardim", "help"].includes(cmd.command)) return HELP;
   return "Bu komutu bilmiyorum. Komutlar için /yardim yaz.";
 }
@@ -625,7 +629,7 @@ async function sendDocument(env, name, text, caption) {
 }
 
 function context(env, now = Date.now(), origin = null) {
-  return {
+  const ctx = {
     now,
     origin,
     repo: env.GITHUB_REPO,
@@ -689,6 +693,8 @@ function context(env, now = Date.now(), origin = null) {
       put: (name, value, ttl) => pcCall(env, "cput", { name, value, ttl }),
     } : null,
   };
+  ctx.homework = () => pendingHomework(ctx);   // bekleyen ödevler (inisiyatif): panelin önbelleğinden ya da Canvas'tan
+  return ctx;
 }
 
 export default {
@@ -774,6 +780,8 @@ export default {
       crawlBus(c).catch((err) => console.error("durak taraması çalışmadı", err?.message)),
       crawlTram(c).catch((err) => console.error("tramvay taraması çalışmadı", err?.message)),
       checkWeather(c).catch((err) => console.error("hava uyarısı çalışmadı", err?.message)),
+      think(c, (text) => rememberOwn(c, text)).catch((err) => console.error("inisiyatif çalışmadı", err?.message)),
+      sendFollowups(c, (text) => rememberOwn(c, text)).catch((err) => console.error("takip çalışmadı", err?.message)),
     ]).then(() => (said ? notifyApp(env) : undefined)));
   },
 };
