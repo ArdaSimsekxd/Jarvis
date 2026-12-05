@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import vm from "node:vm";
 import {
   MAX_PANEL_AUDIO, PANEL_KEY, announcementCards, buildPanel, cmdPanel, isWav, greeting, handlePanel, homeworkItems, lessonDays, mailList, menuItems, upcomingItems,
 } from "../src/panel.js";
@@ -117,6 +118,98 @@ test("panel sayfası boş gelir, veriler anahtarsız okunamaz", async () => {
   assert.equal((await handlePanel(req("/panel/api"), ctx, SRC)).status, 401);
   assert.equal((await handlePanel(req("/panel/api", { key: "yanlis" }), ctx, SRC)).status, 401);
   assert.equal(await handlePanel(req("/baska"), ctx, SRC), null);
+});
+
+// Sayfanın betiğini sahte bir DOM'da çalıştırır. Yalnızca giriş/bağlantı davranışına bakılır;
+// testin ilgilenmediği tarayıcı çağrıları her şeye "evet" diyen `anything` ile geçiştirilir.
+const anything = new Proxy(function () {}, {
+  get: (t, k) => (k === Symbol.toPrimitive ? () => 0 : k === Symbol.iterator ? function* () {} : k === "length" ? 0 : anything),
+  apply: () => anything,
+  construct: () => anything,
+});
+
+function runPage({ stored = null, fetch }) {
+  const initial = new Map();
+  for (const m of PANEL_HTML.matchAll(/<[a-z]+\b[^>]*>/g)) {
+    const id = /\sid="([^"]+)"/.exec(m[0])?.[1];
+    if (id) initial.set(id, (/\sclass="([^"]*)"/.exec(m[0])?.[1] ?? "").split(/\s+/).filter(Boolean));
+  }
+  const fakeEl = (id) => {
+    const classes = new Set(initial.get(id) ?? []);
+    const el = {
+      textContent: "",
+      classList: {
+        add: (...c) => c.forEach((x) => classes.add(x)),
+        remove: (...c) => c.forEach((x) => classes.delete(x)),
+        toggle: (c, on) => { const v = on === undefined ? !classes.has(c) : Boolean(on); if (v) classes.add(c); else classes.delete(c); return v; },
+        contains: (c) => classes.has(c),
+      },
+      listeners: {},
+      addEventListener(type, fn) { (this.listeners[type] ??= []).push(fn); },
+    };
+    return new Proxy(el, { get: (t, k) => (k in t ? t[k] : anything), set: (t, k, v) => { t[k] = v; return true; } });
+  };
+  const els = new Map();
+  const el = (id) => { if (!els.has(id)) els.set(id, fakeEl(id)); return els.get(id); };
+  const store = new Map(stored ? [["jarvis-panel-key", stored]] : []);
+  const storage = (m) => ({ getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) });
+  const timers = [];
+  const sandbox = {
+    document: new Proxy({
+      getElementById: el, body: fakeEl("body"), hidden: false,
+      querySelectorAll: () => [], addEventListener() {},
+    }, { get: (t, k) => (k in t ? t[k] : anything) }),
+    localStorage: storage(store), sessionStorage: storage(new Map()),
+    location: { hash: "", search: "", protocol: "https:", host: "jarvis.x.workers.dev", reload() {} },
+    history: { replaceState() {}, pushState() {} },
+    navigator: anything, DOMParser: anything, requestAnimationFrame: () => 0,
+    fetch,
+    setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; },
+    clearTimeout() {}, setInterval: () => 0, clearInterval() {}, addEventListener() {},
+    Intl, Date, Math, JSON, Promise, console, Array, Object, String, Number, RegExp, Error, encodeURIComponent,
+  };
+  sandbox.window = sandbox;
+  vm.runInNewContext(/<script>([\s\S]*?)<\/script>/.exec(PANEL_HTML)[1], sandbox);
+  return { el, store, timers };
+}
+const settle = () => new Promise((r) => setTimeout(r, 20));
+
+test("panel: bağlantı düşünce kod sorulmaz, kayıtlı girişle kendiliğinden yeniden denenir", async () => {
+  const { ctx } = panelCtx();
+  let fail = true;
+  const page = runPage({
+    stored: "dogru-anahtar",
+    // iPhone uygulaması arka plandan dönerken ilk istek düşer, sonraki gerçek panel verisini alır
+    fetch: async (url, opts) => {
+      if (fail) throw new TypeError("Load failed");
+      return handlePanel(new Request(`https://jarvis.x.workers.dev${url}`, opts), ctx, SRC);
+    },
+  });
+  await settle();
+  const gate = page.el("gate");
+  assert.ok(!gate.classList.contains("hidden") && gate.classList.contains("wait"), "kod kutusu değil, 'bağlanıyor' ekranı");
+  assert.equal(page.store.get("jarvis-panel-key"), "dogru-anahtar", "giriş silinmez");
+  const retry = page.timers.find((t) => t.ms === 2000);
+  assert.ok(retry, "2 saniye sonra yeniden denenir");
+
+  fail = false;
+  retry.fn();
+  await settle();
+  assert.ok(gate.classList.contains("hidden"), "bağlanınca giriş ekranı kapanır");
+  assert.ok(!page.el("app").classList.contains("hidden"), "panel açılır");
+});
+
+test("panel: kod kutusu yalnızca anahtar yoksa ya da /panel yenile ile geçersizse çıkar", async () => {
+  const none = runPage({ fetch: async () => assert.fail("anahtarsız istek atılmaz") });
+  await settle();
+  assert.ok(!none.el("gate").classList.contains("hidden") && !none.el("gate").classList.contains("wait"));
+
+  const { ctx } = panelCtx();
+  const old = runPage({ stored: "eski-anahtar", fetch: async (url, opts) => handlePanel(new Request(`https://jarvis.x.workers.dev${url}`, opts), ctx, SRC) });
+  await settle();
+  assert.ok(!old.el("gate").classList.contains("hidden") && !old.el("gate").classList.contains("wait"), "yenilenmiş anahtar: kod kutusu");
+  assert.equal(old.store.get("jarvis-panel-key"), undefined, "geçersiz anahtar silinir");
+  assert.match(old.el("gateText").textContent, /artık geçerli değil/);
 });
 
 test("panel sayfası kendi sürümünü taşır; harcama ve dosyalar bölümü yok", () => {
