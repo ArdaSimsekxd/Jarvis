@@ -17,6 +17,7 @@ import { busLocation, cmdOtobus, crawlBus } from "./bus.js";
 import { cmdTramvay, crawlTram } from "./tram.js";
 import { cmdAklimda } from "./aklimda.js";
 import { MAX_ANI_BYTES, aniCaption, cmdAni, loadAni, saveAni, savedText } from "./ani.js";
+import { cmdDurum, lastRun } from "./durum.js";
 
 export { PcHub } from "./pc.js";   // Durable Object: bilgisayar bağlantısı
 
@@ -356,6 +357,7 @@ async function runCommand(cmd, ctx) {
   if (["aklimda", "aklımda", "yapilacak", "yapilacaklar", "todo"].includes(cmd.command)) return cmdAklimda(cmd.args, ctx);
   if (["ani", "anı", "anilar", "anılar", "anidefteri"].includes(cmd.command)) return cmdAni(cmd.args, ctx);
   if (["kisilik", "kişilik", "jarvis"].includes(cmd.command)) return cmdKisilik(cmd.args, ctx);
+  if (["durum", "sistem", "saglik"].includes(cmd.command)) return cmdDurum(cmd.args, ctx);
   if (["start", "yardim", "help"].includes(cmd.command)) return HELP;
   return "Bu komutu bilmiyorum. Komutlar için /yardim yaz.";
 }
@@ -584,6 +586,9 @@ function context(env, now = Date.now(), origin = null) {
     tgFile: (fileId, maxBytes) => telegramFile(env, fileId, maxBytes),
     fetchMenu: () => fetchMenu(env),
     dispatch: env.GH_TOKEN && env.GITHUB_REPO ? (job) => dispatchWorkflow(env, job) : null,
+    // /durum: GitHub'daki işlerin son çalışması ve çalışan sürümün kurulduğu an
+    runs: env.GH_TOKEN && env.GITHUB_REPO ? (file) => lastRun((url, init) => fetch(url, init), env.GITHUB_REPO, env.GH_TOKEN, file) : null,
+    version: Date.parse(env.CF_VERSION_METADATA?.timestamp ?? "") || null,
     canvas: env.CANVAS_TOKEN && env.CANVAS_BASE_URL ? (path) => canvasGet(env, path) : null,
     schedule: parseSchedule(env.SCHEDULE),
     // Okulun rezervasyon sitesi (resmi API). Kullanıcı adı ve şifre yalnızca Cloudflare'deki gizli alanda durur.

@@ -137,6 +137,7 @@ Telegram'da Jarvis botuna yazılır:
 | `/ara yarın Kayseri Ankara otobüs` | İnternette arar, kaynaklı kısa cevap yazar (`TAVILY_API_KEY` gerekir) |
 | `/ozetle https://...` | Bağlantıdaki sayfayı okuyup özetler; arkasına soru da yazılabilir |
 | `/panel` | Jarvis panelinin özel bağlantısı; `/panel yenile` bağlantıyı değiştirir |
+| `/durum` | Jarvis'in durumu: Canvas/mail kontrolü, sabah özeti ve akşam önizlemesi en son ne zaman çalıştı ve sonucu, yapay zekâ çalışıyor mu (kota), bilgisayar bağlı mı, hangi isteğe bağlı anahtarlar girilmemiş. Bir şey ters gidince ilk bakılacak yer. İşleri görmek için `DISPATCH_TOKEN` gerekir |
 | `/deprem` | Son depremler ve uyarı ayarları; `/deprem ekle İzmir`, `/deprem esik 4`, `/deprem kapat` |
 | `/kargo 123456789012 kulaklık` | Kargoyu kaydeder, takip bağlantısını verir, her sabah hatırlatır; `/kargo` hepsi, `/kargo geldi 1` |
 | `/eczane` | Kayseri'de bu gece nöbetçi eczaneler; `/eczane talas`, `/eczane hepsi` |
@@ -282,6 +283,7 @@ worker/src/aklimda.js         Aklımda: saati olmayan yapılacaklar listesi
 worker/src/ani.js             Anı defteri: günde bir fotoğraf (KV), seri, /ani
 worker/src/bus.js             Otobüs geliş süreleri ve en yakın durak (kayseriulasim.com)
 worker/src/cargo.js           Kargo takibi (bağlantı + hatırlatma; anahtar varsa 17TRACK)
+worker/src/durum.js           /durum: işlerin son çalışması (GitHub API), yapay zekâ, bilgisayar, eksik kurulumlar
 worker/src/panel.js           Jarvis paneli ve iPhone uygulaması: veriler, giriş, sohbet; sayfası panel_page.js
 worker/src/webpush.js         Uygulama bildirimleri (Web Push, VAPID)
 pc/jarvis_pc.py               Windows'ta çalışan Jarvis programı (kurulum + komutlar)

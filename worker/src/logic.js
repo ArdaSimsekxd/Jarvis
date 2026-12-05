@@ -423,6 +423,7 @@ export const HELP = [
   "/ara soru — internette ara (ör. <code>/ara RTX 5070 fiyatı</code>)",
   "/ozetle bağlantı — sayfayı okuyup özetle",
   "/panel — Jarvis paneli: her şey tek ekranda",
+  "/durum — Jarvis'in durumu: zamanlanmış işler en son ne zaman çalıştı, yapay zekâ, bilgisayar, eksik kurulumlar",
   "/deprem — son depremler; yakınında deprem olunca haber veririm (şehir ekle: <code>/deprem ekle İzmir</code>)",
   "/kargo 123456789012 kulaklık — kargoyu kaydet; takip bağlantısı verir, her sabah hatırlatırım (<code>/kargo</code> hepsi)",
   "/eczane — Kayseri'de bu gece nöbetçi eczaneler (ya da: <code>/eczane talas</code>, <code>/eczane hepsi</code>)",

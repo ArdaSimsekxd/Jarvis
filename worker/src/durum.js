@@ -1,0 +1,144 @@
+// /durum: Jarvis'in kendi sağlık durumu. "Panel açılmıyor", "bildirim gelmiyor" dendiğinde ilk bakılacak yer.
+// Zamanlayıcı kendi çalışma zamanını kaydetmez: 2 dakikada bir KV'ye yazmak ücretsiz plandaki günlük 1.000 yazma
+// sınırını aşardı. Onun yerine botun başlattığı GitHub işlerinin son çalışması okunur; Canvas kontrolü düzenli
+// çalışıyorsa zamanlayıcı da çalışıyordur.
+import { dateKey, fmtDateTime, isQuiet, trParts } from "./logic.js";
+
+export const STATUS_JOBS = [
+  { file: "canvas.yml", name: "Canvas ve mail kontrolü", often: true },
+  { file: "morning.yml", name: "Sabah özeti" },
+  { file: "evening.yml", name: "Akşam önizlemesi" },
+];
+const LATE_MS = 25 * 60e3;        // Canvas kontrolü 10 dakikada bir çalışır; iki tur kaçarsa gecikmiş sayılır
+const AI_PROBE_MS = 10000;
+const GH_TIMEOUT_MS = 8000;
+const RESULT = { success: "✅", failure: "❌", timed_out: "❌", startup_failure: "❌", cancelled: "⏹", skipped: "⏭" };
+
+// Bir iş akışının main dalında en son biten çalışması: { run: { at, conclusion } | null } ya da { error: HTTP kodu, 0: ulaşılamadı }
+export async function lastRun(fetchFn, repo, token, file) {
+  try {
+    const res = await fetchFn(`https://api.github.com/repos/${repo}/actions/workflows/${file}/runs?branch=main&status=completed&per_page=1`, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "jarvis-worker",
+      },
+      signal: AbortSignal.timeout(GH_TIMEOUT_MS),
+    });
+    if (!res.ok) return { error: res.status };
+    const r = (await res.json())?.workflow_runs?.[0];
+    if (!r) return { run: null };
+    return { run: { at: Date.parse(r.run_started_at ?? r.created_at), conclusion: r.conclusion } };
+  } catch {
+    return { error: 0 };
+  }
+}
+
+const two = (n) => String(n).padStart(2, "0");
+
+// "bugün 14:40", "dün 21:00" ya da "Çarşamba 02.12 08:00"
+function when(ms, now) {
+  const p = trParts(ms);
+  const hm = `${two(p.hh)}:${two(p.mm)}`;
+  if (dateKey(ms) === dateKey(now)) return `bugün ${hm}`;
+  if (dateKey(ms) === dateKey(now - 864e5)) return `dün ${hm}`;
+  return fmtDateTime(ms);
+}
+
+function ago(ms, now) {
+  const min = Math.max(0, Math.round((now - ms) / 60e3));
+  if (min < 1) return "az önce";
+  if (min < 120) return `${min} dk önce`;
+  if (min < 48 * 60) return `${Math.round(min / 60)} saat önce`;
+  return `${Math.round(min / 1440)} gün önce`;
+}
+
+// Sessiz saatlerde (00:00–07:00) Canvas kontrolü başlatılmaz; bu yüzden o aralıkta ve hemen sonrasında gecikme sayılmaz.
+const late = (at, now) => now - at > LATE_MS && !isQuiet(now) && !isQuiet(now - LATE_MS);
+
+function jobLine(job, run, now) {
+  if (!run) return `▫️ ${job.name}: henüz hiç çalışmamış`;
+  let line = `${RESULT[run.conclusion] ?? "▫️"} ${job.name}: ${when(run.at, now)}`;
+  if (job.often) line += ` (${ago(run.at, now)})`;
+  if (RESULT[run.conclusion] === "❌") line += " · hata verdi";
+  if (run.conclusion === "cancelled") line += " · iptal edildi";
+  if (job.often && late(run.at, now)) line = `⚠️ ${line.slice(line.indexOf(" ") + 1)} · gecikti`;
+  else if (job.often && isQuiet(now)) line += " · gece duruyor, sabah sürer";
+  return line;
+}
+
+function githubError(status) {
+  if (status === 401 || status === 403) {
+    return "⚠️ GitHub'a giremedim: <code>DISPATCH_TOKEN</code> anahtarının süresi dolmuş olabilir. O zaman bot Canvas/mail kontrolünü de başlatamaz; yenisini üretip aynı adla kaydet, sonra <b>Botu kur</b> iş akışını çalıştır.";
+  }
+  if (status === 404) return "⚠️ GitHub'daki işleri bulamadım. <code>DISPATCH_TOKEN</code> bu repoya erişebiliyor mu?";
+  return "⚠️ GitHub'a şu an ulaşamadım, biraz sonra yeniden dene.";
+}
+
+async function jobsPart(ctx) {
+  if (!ctx.runs) {
+    return ["▫️ İşleri göremiyorum: <code>DISPATCH_TOKEN</code> girilmemiş. Onları GitHub'ın kendi zamanlayıcısı başlatıyor, saatlerce gecikebilir."];
+  }
+  const results = await Promise.all(STATUS_JOBS.map((j) => ctx.runs(j.file)));
+  const failed = results.find((r) => r.error !== undefined);
+  if (failed) return [githubError(failed.error)];
+  const lines = STATUS_JOBS.map((j, i) => jobLine(j, results[i].run, ctx.now));
+  const bad = results.some((r) => RESULT[r.run?.conclusion] === "❌");
+  const slow = lines.some((l) => l.startsWith("⚠️"));
+  if (slow) lines.push("<i>Bot işi başlatamamış ya da GitHub geciktiriyor olabilir.</i>");
+  if (bad && ctx.repo) lines.push(`<i>Hatanın kaydı: <a href="https://github.com/${ctx.repo}/actions">GitHub › Actions</a></i>`);
+  return lines;
+}
+
+// Promise'i süre sınırıyla bekler; süre dolarsa hata verir (zamanlayıcı her durumda temizlenir).
+async function within(promise, ms) {
+  let timer;
+  try {
+    return await Promise.race([promise, new Promise((_, no) => { timer = setTimeout(() => no(new Error("zaman aşımı")), ms); })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Yapay zekâya çok kısa bir soru sorulur: birkaç "neuron" harcar, kotanın dolup dolmadığını gösterir.
+async function aiPart(ctx) {
+  if (!ctx.ai) return "🧠 Yapay zekâ: kurulu değil, yalnızca komutlar çalışıyor";
+  const start = Date.now();
+  try {
+    const out = await within(ctx.ai.chat([{ role: "user", content: "Yalnızca \"tamam\" yaz." }], { maxTokens: 5 }), AI_PROBE_MS);
+    if (!String(out ?? "").trim()) throw new Error("boş cevap");
+    return `🧠 Yapay zekâ: çalışıyor (${((Date.now() - start) / 1000).toFixed(1).replace(".", ",")} sn)`;
+  } catch {
+    return "🧠 Yapay zekâ: cevap vermedi. Günlük ücretsiz kota dolmuş olabilir (gece 03:00'te yenilenir); komutlar yine çalışıyor.";
+  }
+}
+
+async function pcPart(ctx) {
+  if (!ctx.pc) return null;
+  const s = await ctx.pc.call("status").catch(() => null);
+  if (!s) return "💻 Bilgisayar: durumu okunamadı";
+  if (!s.paired) return "💻 Bilgisayar: bağlı değil (kurmak için /pc bağla)";
+  return s.online ? "💻 Bilgisayar: açık ve bağlı" : "💻 Bilgisayar: çevrimdışı (kapalı ya da internete bağlı değil)";
+}
+
+// Girilmemiş isteğe bağlı anahtarlar. DISPATCH_TOKEN işler bölümünde, yapay zekâ kendi satırında anlatılır.
+export function missingSetup(ctx) {
+  const out = [];
+  if (!ctx.canvas) out.push("Canvas (<code>CANVAS_TOKEN</code>)");
+  if (!Object.keys(ctx.schedule ?? {}).length) out.push("ders programı (<code>DERS_PROGRAMI</code>)");
+  if (!ctx.booked) out.push("fitness (<code>BOOKED_USERNAME</code>, <code>BOOKED_PASSWORD</code>)");
+  if (!ctx.webKey) out.push("internette arama (<code>TAVILY_API_KEY</code>)");
+  if (!ctx.cargoKey) out.push("kargo takibi (<code>TRACK17_KEY</code>)");
+  return out;
+}
+
+// "/durum" komutu. ctx.version: çalışan sürümün kurulduğu an (ms) ya da null; ctx.runs: lastRun'ı çağıran işlev ya da null.
+export async function cmdDurum(args, ctx) {
+  const [ai, pc, jobs] = await Promise.all([aiPart(ctx), pcPart(ctx), jobsPart(ctx)]);
+  const bot = ctx.version ? `🤖 Bot çalışıyor · son kurulum ${when(ctx.version, ctx.now)}` : "🤖 Bot çalışıyor";
+  const lines = ["🩺 <b>Jarvis durumu</b>", bot, ai, ...(pc ? [pc] : []), "", "<b>Zamanlanmış işler</b>", ...jobs];
+  const missing = missingSetup(ctx);
+  if (missing.length) lines.push("", `⚙️ Kurulu değil: ${missing.join(", ")}`);
+  return lines.join("\n");
+}
