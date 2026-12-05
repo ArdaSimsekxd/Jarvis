@@ -240,6 +240,7 @@ Canvas adresi `https://canvas.agu.edu.tr` olarak ayarlı. Değiştirmek istersen
 - Repoda 60 gün hiç değişiklik olmazsa GitHub zamanlanmış görevi durdurur ve sana e-posta atar; Actions sekmesinden tek tıkla yeniden açılır.
 - Bot Cloudflare Workers'ta (ücretsiz plan) çalışır. `worker/` klasörü değişince **Botu kur** iş akışı onu kendiliğinden yeniden kurar ve Telegram'a bağlar.
 - Repo herkese açık olduğu için iş akışı kayıtlarını herkes görebilir. Kod bu yüzden kayıtlara mail konusu, adres ya da hesap bilgisi yazmaz.
+- Botun hata kayıtları Cloudflare panelinde durur: **Workers & Pages > jarvis > Logs**. Kayıtlar 3 gün saklanır ve yalnızca sen görürsün. Adresin `?` kısmı kayda yazılmaz. Bot ya da panel garip davranırsa ilk bakılacak yer burası.
 - Bir çalışma hata verirse (ör. Canvas anahtarının süresi dolarsa) GitHub sana e-posta gönderir.
 - Canvas anahtarı senin hesabınla her şeyi yapabilir. Sızdığından şüphelenirsen Canvas > Ayarlar'dan sil ve yenisini oluştur.
 

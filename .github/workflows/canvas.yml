@@ -23,14 +23,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10   # yeni ders dosyaları indirilip Telegram'a yüklendiği için pay bırakıldı
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
       # Hafıza dosyası çalışmalar arasında cache ile taşınır (repoya yazılmaz).
       - name: Hafızayı geri yükle
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: state
           key: canvas-state-${{ github.run_id }}
@@ -94,7 +94,7 @@ jobs:
 
       - name: Hafızayı kaydet
         if: always()
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: state
           key: canvas-state-${{ github.run_id }}

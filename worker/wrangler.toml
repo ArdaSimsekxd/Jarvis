@@ -25,6 +25,13 @@ new_sqlite_classes = ["PcHub"]
 [triggers]
 crons = ["*/2 * * * *"]   # 2 dakikada bir: hatırlatmalar + GitHub'daki işlerin zamanlaması
 
+# Hata kayıtları (Workers Logs): console.error çıktıları ve istek sonuçları Cloudflare panelinde 3 gün saklanır,
+# ücretsiz planda günde 200.000 kayda kadar. Kayıtlar yalnızca hesap sahibine açıktır.
+# Adresin ? kısmı yazılmaz: panelin canlı bağlantısı gizli anahtarı orada taşır (/panel/live?k=...).
+[observability]
+enabled = true
+redact_query_string = true
+
 [vars]
 GITHUB_REPO = "ArdaSimsekxd/Jarvis"   # bot, Canvas/mail kontrolünü ve sabah özetini bu repoda başlatır
 MENU_URL = "https://raw.githubusercontent.com/ArdaSimsekxd/Jarvis/main/data/menu.json"
