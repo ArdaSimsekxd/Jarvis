@@ -8,6 +8,7 @@ Küçük ajanlardan oluşan kişisel asistan. Bütün ajanlar Telegram'dan telef
 | **Okul maili** | 10 dakikada bir | Okul mailine (Zimbra) gelen yeni mailleri gönderen, konu ve kısa önizlemeyle haber verir. Mailleri okunmuş işaretlemez. Son 15 mailin metnini (paragraflarıyla, en fazla 6.000 karakter) bota aktarır; böylece `/mailler` komutu, "en son ne mail geldi?" sorusu ve paneldeki **Son mailler** kartı çalışır. Canvas'ın duyuru, tartışma ve ödevler için attığı kopya mailleri atlar, çünkü onları Canvas bildirimi zaten gönderir |
 | **Sabah özeti** | Her sabah 08:00 | Günün derslerini, gecikmiş ödevleri, bugün ve önümüzdeki 7 günde teslim edilecekleri (teslim ettiklerin hariç), son 24 saatin duyurularını ve günün yemek menüsünü tek mesajda toplar |
 | **Akşam önizlemesi** | Her akşam 21:00 | Bu gece ve yarın teslim edilecekleri, yarının derslerini ve yemek menüsünü tek mesajda toplar. Yarın için söylenecek bir şey yoksa mesaj atmaz |
+| **Hava uyarısı** | Sabah 07:00 ve akşam 21:00 | Kayseri'de kar, buzlanma, dondurucu yağmur, kuvvetli yağmur, fırtına, kuvvetli rüzgâr ya da -10°C altı bekleniyorsa sabah bugün, akşam yarın için yazar; yol kaygansa ilk dersini hatırlatıp erken çıkmanı söyler. Önemli bir şey yoksa yazmaz |
 | **Fitness randevusu** | Randevu açılınca | Söylediğin gün ve saatler için okulun rezervasyon sitesinden fitness randevusu alır, sonucu haber verir |
 | **Bot** | Anında | Telegram'dan yazdığın komutlara, normal cümlelere ve sesli mesajlara cevap verir, kişisel hatırlatmaları zamanında gönderir |
 
@@ -25,10 +26,11 @@ Komut ezberlemek gerekmez; Jarvis'e normal cümleyle ya da sesli mesajla yazabil
 - "Dişçi hatırlatmasını sil"
 - "Ahmet'in doğum günü 3 Mart, kaydet" ve sonra "Ahmet'in doğum günü ne zamandı?"
 - "Türev nedir, bir örnekle anlatır mısın?" ve sonra "ikinci adımı biraz aç"
+- "Yarın kar yağacak mı?" ya da "Hava nasıl?"
 
 Nasıl çalışır: yapay zekâ yalnızca ne istediğini anlar ve bunu aşağıdaki komutlara çevirir; işi yine o komutlar yapar. Silme ve iptal gibi işlerden önce "evet" diye onayını ister. Sesli mesajda önce ne duyduğunu yazar. Ödev ve ders sorularına da genel sorulara da cevap verir, ama her yapay zekâ gibi yanılabilir; önemli bir tarih ya da not için `/odevler` ve `/notlar` komutlarının çıktısı esastır.
 
-**Sohbet:** Bir iş istemeyen mesajlara (ders konusu, açıklama, hesap, tavsiye, muhabbet) ayrı bir sohbet modeli gerçek bir cevap yazar: gerekirse adım adım ve örnekle, kalın yazı, madde ve kod bloğuyla. Jarvis son 8 mesajı hatırlar, böylece "onu biraz aç" ya da "peki ikincisi?" diye devam edebilirsin. 2 saat yazmazsan konuşma kendiliğinden sıfırlanır; hemen sıfırlamak için `/yeni` ya da "yeni sohbet". Cevap verirken bugünkü ve sıradaki derslerini, bekleyen ödevlerini (panel açıldıysa), Aklımda listeni ve soruyla ilgili hafıza notlarını bilir; ilgisizse anmaz. Güncel haber, fiyat ya da sefer saati bilemez, onlar için `/ara`. Sohbet modeli cevap veremezse kısa bir cevap gelir.
+**Sohbet:** Bir iş istemeyen mesajlara (ders konusu, açıklama, hesap, tavsiye, muhabbet) ayrı bir sohbet modeli gerçek bir cevap yazar: gerekirse adım adım ve örnekle, kalın yazı, madde ve kod bloğuyla. Jarvis son 8 mesajı hatırlar, böylece "onu biraz aç" ya da "peki ikincisi?" diye devam edebilirsin. 2 saat yazmazsan konuşma kendiliğinden sıfırlanır; hemen sıfırlamak için `/yeni` ya da "yeni sohbet". Cevap verirken bugünkü ve sıradaki derslerini, bekleyen ödevlerini (panel açıldıysa), Aklımda listeni ve soruyla ilgili hafıza notlarını bilir; ilgisizse anmaz. Güncel haber, fiyat ya da sefer saati bilemez, onlar için `/ara` (hava için `/hava`). Sohbet modeli cevap veremezse kısa bir cevap gelir.
 
 Yapay zekâ Cloudflare Workers AI üzerinde, botla aynı yerde çalışır ve günlük ücretsiz kotayı kullanır: günde 10.000 "neuron", gece 03:00'te yenilenir. Kabaca bir komut mesajı ~120, bir sohbet mesajı ~150 neuron harcar, yani günde 65–80 mesaj. Jarvis harcadığını kendisi sayar: `/durum` bugün ne kadar kullanıldığını ve kaç mesaj kaldığını gösterir ("kotam ne kadar kaldı?" da olur), %80'e gelince Telegram'dan bir kez uyarır. Cloudflare anlık harcama bildirmediği için sayı modelin bildirdiği token sayısından hesaplanan bir tahmindir; Cloudflare "kota bitti" derse sayaç dolu görünür. Kota dolarsa komutlar çalışmaya devam eder. Yazdıkların ve cevap için gereken bilgiler (ör. ders programın) işlenmek üzere Cloudflare'in modeline gider; başka bir şirkete gitmez. Modeller `worker/wrangler.toml` içinden değiştirilir: ne istediğini anlayan model `AI_MODEL`, sohbet cevaplarını yazan model `CHAT_MODEL` satırında (sohbet modeli hata verirse `AI_MODEL` cevap yazar).
 
@@ -117,6 +119,16 @@ Jarvis'in bildiği her şeyi gösteren, film Jarvis'inden esinlenmiş bir göste
 - **Tramvay (Kayseri):** `/tramvay ildem` o durağa tramvayların kaç dakikada geleceğini gösterir (`~` işaretliler canlı değil, tarifeye göre). `/tramvay duraklar` bütün durakları listeler. Telegram'da konum gönderince yakında bir tramvay durağı varsa o da gösterilir; daha yakınsa önce o. Panelde **Otobüs** yalnız otobüsleri, **Tramvay** yalnız tramvayı gösterir (yakında tramvay durağı yoksa en yakınının ne kadar uzakta olduğunu söyler). Tramvay durakları T1, T2, T3 hatlarının haritasından alınır (6 istek), iki haftada bir yenilenir (`worker/src/tram.js`). Varış süreleri sitenin tramvay sayfasının kullandığı adresten gelir.
 - **Telefonumu bul:** `/bul` (ya da "telefonumu bulamıyorum") yazınca iPhone'daki Jarvis uygulamasına 3 dakika boyunca 20 saniyede bir bildirim gider. Bulunca bildirime dokun, durur (`/bul dur` da olur). Bilgisayardan da çalışır: Telegram Desktop'tan yaz ya da paneli bilgisayarda açıp sağ üstteki menüden **Telefonumu bul**'a bas. Uygulamada bildirimlerin açık olması gerekir. Telefon sessizdeyse yalnızca titrer; sessizdeyken de ses çıkarması için [iCloud Bul](https://www.icloud.com/find) sayfasındaki "Ses Çal" kullanılmalı.
 
+## Hava ve iPhone tetikleyicileri
+
+- **Hava:** `/hava` (ya da "hava nasıl?") Kayseri'nin şu anki hava durumunu ve günün kalanını gösterir; `/hava yarın`, `/hava cuma` 7 gün ileriye kadar. Tahmin [Open-Meteo](https://open-meteo.com)'dan gelir (ücretsiz, anahtar gerekmez, yapay zekâ kotası harcamaz). Jarvis önemli bir durum olunca kendiliğinden de yazar: sabah 07:00'de bugün, akşam 21:00'de yarın için. Önemli sayılanlar: 0,5 cm'den çok kar, dondurucu yağmur, buzlanma (0°C ve altı, önceki 12 saatte yağış olmuşsa), günde 10 mm'den ya da saatte 4 mm'den çok yağmur, gök gürültülü fırtına, 60 km/sa üstü rüzgâr hamlesi ve -10°C altı. Eşikler `worker/src/hava.js` içinde.
+- **iPhone tetikleyicileri:** iPhone'daki **Kestirmeler** uygulaması bir şey olunca Jarvis'e haber verir, Jarvis de o ana uygun kısa bir mesaj yazar:
+  - **Alarmı kapatınca:** günaydın, hava (önemli bir durum varsa uyarısıyla), bugünkü dersler ve derslikleri, fitness, bugün teslim edilecekler, geciken ödev sayısı, bugünkü hatırlatmalar, Aklımda.
+  - **Okula varınca:** şu anki ya da sıradaki ders, dersliği ve kaç dakika sonra başladığı, öğle menüsü (14:00'ten önce), günün kalanındaki hava uyarıları.
+  - **Eve varınca:** 2 gün içinde teslim edilecekler, akşamın hatırlatmaları, sıradaki ders, (15:00'ten sonra) yarının havası, Aklımda.
+
+  Kurulum: `/kestirme` yaz; adımları ve sana özel üç bağlantıyı verir. Her tetikleyici için Kestirmeler > Otomasyon > **+** > **Alarm** (durdurulduğunda) ya da **Varış** (okul, ev) > **Hemen Çalıştır** > **URL'nin İçeriğini Al** eylemine bağlantıyı yapıştır. Altına **Metni Seslendir** eklersen iPhone, Jarvis'in yazdığını sesli de okur. Aynı tetikleyici 2 saatte bir kez yazar (birkaç alarmı art arda kapatınca tek mesaj gelir). Alarm 07:00'den önce kapanırsa sabahki ayrı hava uyarısı gelmez, günaydın mesajında zaten vardır. Yapay zekâ kullanmaz. Bağlantıyı paylaştıysan `/kestirme yenile`: eski bağlantılar çalışmaz olur, kestirmelere yenilerini yapıştır.
+
 ## Komutlar
 
 Telegram'da Jarvis botuna yazılır:
@@ -141,6 +153,8 @@ Telegram'da Jarvis botuna yazılır:
 | `/ozetle https://...` | Bağlantıdaki sayfayı okuyup özetler; arkasına soru da yazılabilir |
 | `/panel` | Jarvis panelinin özel bağlantısı; `/panel yenile` bağlantıyı değiştirir |
 | `/durum` | Jarvis'in durumu: Canvas/mail kontrolü, sabah özeti ve akşam önizlemesi en son ne zaman çalıştı ve sonucu, yapay zekâ çalışıyor mu, bugünkü kotadan ne kadar harcandı ve kaç mesaj kaldı, bilgisayar bağlı mı, hangi isteğe bağlı anahtarlar girilmemiş. Bir şey ters gidince ilk bakılacak yer. İşleri görmek için `DISPATCH_TOKEN` gerekir |
+| `/hava` | Kayseri'de hava: şu an ve günün kalanı, önemli bir durum varsa uyarısı; `/hava yarın`, `/hava cuma` |
+| `/kestirme` | iPhone tetikleyicilerinin kurulumu ve sana özel bağlantılar (alarm, okul, ev); `/kestirme yenile` bağlantıları değiştirir |
 | `/deprem` | Son depremler ve uyarı ayarları; `/deprem ekle İzmir`, `/deprem esik 4`, `/deprem kapat` |
 | `/kargo 123456789012 kulaklık` | Kargoyu kaydeder, takip bağlantısını verir, her sabah hatırlatır; `/kargo` hepsi, `/kargo geldi 1` |
 | `/eczane` | Kayseri'de bu gece nöbetçi eczaneler; `/eczane talas`, `/eczane hepsi` |
@@ -290,6 +304,8 @@ worker/src/ani.js             Anı defteri: günde bir fotoğraf (KV), seri, /an
 worker/src/bus.js             Otobüs geliş süreleri ve en yakın durak (kayseriulasim.com)
 worker/src/cargo.js           Kargo takibi (bağlantı + hatırlatma; anahtar varsa 17TRACK)
 worker/src/durum.js           /durum: işlerin son çalışması (GitHub API), yapay zekâ, bilgisayar, eksik kurulumlar
+worker/src/hava.js            Hava durumu (Open-Meteo): /hava, önemli durumlarda sabah ve akşam uyarısı
+worker/src/kestirme.js        iPhone tetikleyicileri (Kestirmeler): alarm, okula varış, eve varış
 worker/src/panel.js           Jarvis paneli ve iPhone uygulaması: veriler, giriş, sohbet; sayfası panel_page.js
 worker/src/webpush.js         Uygulama bildirimleri (Web Push, VAPID)
 pc/jarvis_pc.py               Windows'ta çalışan Jarvis programı (kurulum + komutlar)

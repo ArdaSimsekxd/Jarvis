@@ -11,7 +11,7 @@ import { MAX_NOTES, addNote, cmdHafiza, cmdNot, makeNote, noteData } from "./mem
 import { cmdTarihler, scanDates } from "./dates.js";
 import { cmdAra, cmdOzetle } from "./web.js";
 import { PC_FILE, WHERE_HEADER, cmdPc, placeOf } from "./pc.js";
-import { cmdBul, cmdPanel, handlePanel, plainText } from "./panel.js";
+import { cmdBul, cmdPanel, handlePanel, homeworkItems, plainText } from "./panel.js";
 import { checkQuakes, cmdDeprem } from "./quake.js";
 import { checkCargo, cmdKargo } from "./cargo.js";
 import { cmdEczane } from "./pharmacy.js";
@@ -20,6 +20,8 @@ import { cmdTramvay, crawlTram } from "./tram.js";
 import { cmdAklimda } from "./aklimda.js";
 import { MAX_ANI_BYTES, aniCaption, cmdAni, loadAni, saveAni, savedText } from "./ani.js";
 import { cmdDurum, lastRun } from "./durum.js";
+import { checkWeather, cmdHava } from "./hava.js";
+import { cmdKestirme, handleKestirme } from "./kestirme.js";
 
 export { PcHub } from "./pc.js";   // Durable Object: bilgisayar bağlantısı
 
@@ -303,6 +305,15 @@ async function cmdCanvas(ctx, format) {
   }
 }
 
+// Bekleyen ödevler: panelin önbelleği tazeyse oradan (Canvas'a gidilmez), değilse Canvas'tan okunur.
+async function pendingHomework(c) {
+  const hit = await c.cache?.get("canvas").catch(() => null);
+  if (hit?.ok && Array.isArray(hit.homework)) return hit.homework;
+  if (!c.canvas) return [];
+  const { courses, assignments } = await canvasData(c);
+  return homeworkItems(courses, assignments, c.now);
+}
+
 // Programdaki ders kodlarının Canvas'taki adlarını bulur. Canvas'a ulaşılamazsa boş döner (sadece kod gösterilir).
 async function courseNames(ctx) {
   try {
@@ -405,6 +416,8 @@ async function runCommand(cmd, ctx) {
   if (["kisilik", "kişilik", "jarvis"].includes(cmd.command)) return cmdKisilik(cmd.args, ctx);
   if (["yeni", "yenisohbet"].includes(cmd.command)) return cmdYeni(cmd.args, ctx);
   if (["durum", "sistem", "saglik"].includes(cmd.command)) return cmdDurum(cmd.args, ctx);
+  if (["hava", "havadurumu"].includes(cmd.command)) return cmdHava(cmd.args, ctx);
+  if (["kestirme", "kestirmeler", "tetik", "iphone"].includes(cmd.command)) return cmdKestirme(cmd.args, ctx);
   if (["start", "yardim", "help"].includes(cmd.command)) return HELP;
   return "Bu komutu bilmiyorum. Komutlar için /yardim yaz.";
 }
@@ -716,6 +729,15 @@ export default {
       };
       return (await handlePanel(request, c, src)) ?? new Response("yok", { status: 404 });
     }
+    // iPhone'daki Kestirmeler otomasyonu: alarm kapanınca, okula ya da eve varınca (anahtar kontrolünü kestirme.js yapar)
+    if (url.pathname.startsWith("/kestirme/")) {
+      const c = context(env, Date.now(), url.origin);
+      return handleKestirme(request, c, {
+        reminders: () => listReminders(env.KV),
+        homework: () => pendingHomework(c),
+        menu: () => c.fetchMenu(),
+      });
+    }
     if (request.method !== "POST" || url.pathname !== "/telegram") return new Response("Jarvis", { status: 200 });
     // Telegram her isteğe kurulumda verdiğimiz gizli değeri ekler; yoksa istek Telegram'dan değildir.
     if (!env.WEBHOOK_SECRET || request.headers.get("X-Telegram-Bot-Api-Secret-Token") !== env.WEBHOOK_SECRET) {
@@ -751,6 +773,7 @@ export default {
       checkCargo(c).catch((err) => console.error("kargo kontrolü çalışmadı", err?.message)),
       crawlBus(c).catch((err) => console.error("durak taraması çalışmadı", err?.message)),
       crawlTram(c).catch((err) => console.error("tramvay taraması çalışmadı", err?.message)),
+      checkWeather(c).catch((err) => console.error("hava uyarısı çalışmadı", err?.message)),
     ]).then(() => (said ? notifyApp(env) : undefined)));
   },
 };

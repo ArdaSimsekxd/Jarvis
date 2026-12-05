@@ -19,7 +19,7 @@ const MAIL_CARD = 15;             // panelde listelenen mail sayısı (mail ajan
 const MAIL_PREVIEW = 140;
 const MAIL_TEXT_MAX = 10000;
 
-function newKey() {
+export function newKey() {
   const bytes = crypto.getRandomValues(new Uint8Array(24));
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
