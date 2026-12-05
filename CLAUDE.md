@@ -79,7 +79,7 @@ Background work goes into the `scheduled` `Promise.all`. A new secret also has t
   - the daily Workers AI quota
 
   Keep new features inside these limits.
-- **The repo is public:** Actions logs are world-readable. Never log mail subjects, addresses, account IDs or personal data. `deploy_worker.sh` runs `::add-mask::` on IDs. Personal data such as the class schedule (`DERS_PROGRAMI`) lives only in secrets.
+- **The repo is public:** Actions logs are world-readable. Never log mail subjects, addresses, account IDs or personal data. The worker's `console.*` output goes to Workers Logs (`[observability]` in `wrangler.toml`, private to the account, query strings redacted); the same rule applies there. `deploy_worker.sh` runs `::add-mask::` on IDs. Personal data such as the class schedule (`DERS_PROGRAMI`) lives only in secrets.
 - **Telegram output** is `parse_mode: HTML`. Escape interpolated text with `esc()` (JS `logic.js`, Python `canvas_notifier.esc`). The Python sender falls back to plain text on a 400 error.
 - **Language:** user-facing strings, code comments, test names, commit messages and branch names are all in Turkish. Commits use a short subject, often `Area: what changed` (e.g. `Tramvay: her peronu gittiği yönle göster`), plus an explanatory body. Branch names are short Turkish slugs (e.g. `tram-yon`).
 - Bus/tram (`bus.js`, `tram.js`) and pharmacy (`pharmacy.js`) scrape unofficial site endpoints. When they break, the fix is usually in the request shape (headers, cookies, body), and the tests capture the expected request.
