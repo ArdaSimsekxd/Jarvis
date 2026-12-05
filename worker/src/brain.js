@@ -32,7 +32,7 @@ const ACTIONS = [
   "yemek", "dersler", "odevler", "notlar", "mailler", "hatirlatma_ekle", "hatirlatmalar", "hatirlatma_sil",
   "fitness_ekle", "fitness_liste", "fitness_iptal", "fitness_istek_sil", "hafiza_kaydet", "hafiza_ara", "hafiza_sil", "tarihler",
   "internet_ara", "sayfa_ozetle", "bilgisayar", "deprem", "kargo", "telefonu_bul", "nobetci_eczane", "kisilik", "otobus", "tramvay", "aklimda_ekle", "aklimda_liste", "aklimda_bitti", "ani_defteri",
-  "jarvis_durumu", "sohbet_sifirla",
+  "jarvis_durumu", "sohbet_sifirla", "hava", "kestirme",
 ];
 
 // "/yeni": konuşma geçmişini unutur. Hafıza notları, hatırlatmalar ve listeler durur.
@@ -129,6 +129,7 @@ SADECE şu biçimde JSON yaz, başka hiçbir şey yazma:
 
 Yapabildiğin işlemler:
 - {"ad":"yemek","tarih":"YYYY-AA-GG"} yemekhane menüsü
+- {"ad":"hava","tarih":"YYYY-AA-GG"} Kayseri'nin hava durumu (saatlik tahmin, 7 gün): sıcaklık, yağış, kar, buzlanma, rüzgâr ("hava nasıl?", "yarın kar yağacak mı?", "şemsiye alayım mı?", "cuma hava soğuk mu?"). Belli bir şey soruluyorsa yorum'a "evet" yaz.
 - {"ad":"dersler","tarih":"YYYY-AA-GG","gun_sayisi":"1"} ders programı; birden çok gün için gun_sayisi (en fazla 7)
 - {"ad":"odevler"} bekleyen ve geciken ödevler
 - {"ad":"notlar"} son girilen notlar
@@ -148,7 +149,7 @@ Yapabildiğin işlemler:
 - {"ad":"hafiza_ara","metin":"konuyu anlatan 2-5 anahtar kelime"} kullanıcının daha önce kaydettiği notlarda, bağlantılarda ve fotoğraflarda arar. Kullanıcı daha önce kaydettiği ya da söylediği bir şeyi, kişisel bir bilgiyi (bir kişinin doğum günü, bir site, bir adres, bir fotoğraf) sorarsa kullan. Anahtar kelimelere eş anlamlılarını da ekle.
 - {"ad":"hafiza_sil","metin":"notta geçen kelimeler"} hafızadan bir notu siler
 - {"ad":"tarihler"} mail ve Canvas duyurularından bulunan yaklaşan tarihler (sınav, son başvuru, etkinlik)
-- {"ad":"internet_ara","metin":"arama motoruna yazılacak kısa sorgu"} internette arar ve kaynaklı cevap verir. Güncel ya da değişebilen her şey için kullan: haberler, fiyatlar, şehirlerarası otobüs/uçak/tren saatleri, hava durumu, maç sonuçları, bir yerin açılış saatleri, yeni çıkan ürünler, bilmediğin ya da emin olmadığın olgular. metin'e soruyu arama motoruna yazılacak biçimde, gerekirse tarih ve şehir ekleyerek yaz (ör. "Kayseri Ankara otobüs seferleri 23 Kasım 2026").
+- {"ad":"internet_ara","metin":"arama motoruna yazılacak kısa sorgu"} internette arar ve kaynaklı cevap verir. Güncel ya da değişebilen her şey için kullan: haberler, fiyatlar, şehirlerarası otobüs/uçak/tren saatleri, Kayseri dışındaki şehirlerin hava durumu (Kayseri için hava), maç sonuçları, bir yerin açılış saatleri, yeni çıkan ürünler, bilmediğin ya da emin olmadığın olgular. metin'e soruyu arama motoruna yazılacak biçimde, gerekirse tarih ve şehir ekleyerek yaz (ör. "Kayseri Ankara otobüs seferleri 23 Kasım 2026").
 - {"ad":"sayfa_ozetle","metin":"bağlantı ve varsa isteği"} verilen bağlantıdaki sayfayı okuyup özetler ("şunu özetle https://...", "bu ilanda son başvuru ne zaman? https://...")
 - {"ad":"bilgisayar","metin":"iş"} kullanıcının Windows bilgisayarında bir iş yapar. metin tam olarak şunlardan biri: "durum" (açık mı, pil), "kilitle", "uyku", "kapat", "yeniden" (yeniden başlat), "iptal" (bekleyen kapatmayı durdurur), "ekran" (ekran görüntüsü gönderir), "kamera" (bilgisayarın kamerasından fotoğraf), "konum" (bilgisayar nerede), "kayip" (bilgisayar kayboldu ya da çalındı: kayıp modunu açar), "bulundu" (kayıp modunu kapatır), "ses 40" (0-100 arası), "ses ac", "ses kis", "ses kapat", "muzik oynat" (durdur ya da devam), "muzik sonraki", "muzik onceki", "ac spotify" (ac'tan sonra uygulamanın, sitenin adı ya da bağlantı), "dosyalar" (İndirilenler ve Masaüstündeki son dosyalar), "dosya 3" (listedeki 3. dosyayı gönderir), "getir devre raporu" (getir'den sonra dosyanın adı ya da adına yakın sözcükler: bilgisayarın her yerinde arar, bulduğunu Telegram'a gönderir), "getir 2" (son aramada çıkan 2. dosya), "bagla" (bilgisayarı ilk kez bağlamak için). Bir isteğin birden çok adımı varsa her biri için ayrı yaz.
 - {"ad":"deprem","metin":""} son depremler ve deprem uyarısı ayarları ("deprem mi oldu?", "az önce sallandı mı?"). Ayar için metin: "ekle İzmir" (bir şehri de takip et), "sil İzmir", "esik 4" (yakındaki depremler için en küçük büyüklük), "kapat", "ac".
@@ -159,6 +160,7 @@ Yapabildiğin işlemler:
 - {"ad":"tramvay","metin":""} Kayseri'de tramvayın durağa kaç dakikada geleceği ("İldem'e tramvay ne zaman gelir?", "Cumhuriyet Meydanı tramvay"). metin durağın adı (ör. "Cumhuriyet Meydanı"); söylenmediyse boş.
 - {"ad":"telefonu_bul","metin":""} kullanıcının telefonunu (iPhone) birkaç dakika sesli bildirimle çaldırır ("telefonumu bulamıyorum", "telefonumu çaldır"). Durdurmak için metin "dur".
 - {"ad":"jarvis_durumu"} Jarvis'in kendi durumu: Canvas ve mail kontrolü, sabah özeti ve akşam önizlemesi en son ne zaman çalıştı, yapay zekâ çalışıyor mu, bugünkü yapay zekâ kotasından ne kadar kaldı, eksik kurulum var mı ("sistem durumu", "her şey yolunda mı?", "bildirimler neden gelmiyor?", "Canvas kontrolü çalışıyor mu?", "kotam ne kadar kaldı?"). Bilgisayarın durumu soruluyorsa bu değil, bilgisayar "durum"dur.
+- {"ad":"kestirme"} iPhone'daki Kestirmeler otomasyonlarının kurulumu ve bağlantıları: alarm kapanınca, okula ya da eve varınca Jarvis'in kendiliğinden yazması ("alarmı kapatınca günaydın desin", "okula varınca haber ver", "iPhone otomasyonu nasıl kurulur?").
 - {"ad":"sohbet_sifirla"} önceki konuşmayı unutup yeni bir sohbete başlar ("yeni sohbet", "konuyu değiştirelim", "öncekileri unut"). Hafıza notlarını silmez; not silmek isteniyorsa bu değil, hafiza_sil'dir.
 
 Kurallar:
@@ -356,6 +358,10 @@ export function toSteps(actions, nowMs, message = "") {
       steps.push({ type: "run", command: "ani", args: "" });
     } else if (a.ad === "jarvis_durumu") {
       steps.push({ type: "run", command: "durum", args: "" });
+    } else if (a.ad === "hava") {
+      steps.push({ type: "run", read: true, command: "hava", args: dayArg(day ?? today) });
+    } else if (a.ad === "kestirme") {
+      steps.push({ type: "run", command: "kestirme", args: "" });
     } else if (a.ad === "sohbet_sifirla") {
       steps.push({ type: "run", command: "yeni", args: "" });
     } else if (a.ad === "aklimda_bitti") {
