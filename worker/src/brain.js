@@ -30,6 +30,7 @@ const ACTIONS = [
   "yemek", "dersler", "odevler", "notlar", "mailler", "hatirlatma_ekle", "hatirlatmalar", "hatirlatma_sil",
   "fitness_ekle", "fitness_liste", "fitness_iptal", "fitness_istek_sil", "hafiza_kaydet", "hafiza_ara", "hafiza_sil", "tarihler",
   "internet_ara", "sayfa_ozetle", "bilgisayar", "deprem", "kargo", "telefonu_bul", "nobetci_eczane", "kisilik", "otobus", "tramvay", "aklimda_ekle", "aklimda_liste", "aklimda_bitti", "ani_defteri",
+  "jarvis_durumu",
 ];
 
 // Jarvis kişiliği: yapay zekânın yazdığı cevaplar Iron Man'deki asistan gibi kibar ve hafif esprili olur.
@@ -146,6 +147,7 @@ Yapabildiğin işlemler:
 - {"ad":"otobus","metin":""} Kayseri'de şehir içi otobüsün durağa kaç dakikada geleceği ("okul durağına otobüs ne zaman gelir?", "7548'e hangi otobüsler geliyor?", "otobüs kaç dakikada gelir?"). metin kayıtlı durağın adı (ör. "okul") ya da durak numarası; söylenmediyse boş. Yakındaki durak sorulduysa "yakin".
 - {"ad":"tramvay","metin":""} Kayseri'de tramvayın durağa kaç dakikada geleceği ("İldem'e tramvay ne zaman gelir?", "Cumhuriyet Meydanı tramvay"). metin durağın adı (ör. "Cumhuriyet Meydanı"); söylenmediyse boş.
 - {"ad":"telefonu_bul","metin":""} kullanıcının telefonunu (iPhone) birkaç dakika sesli bildirimle çaldırır ("telefonumu bulamıyorum", "telefonumu çaldır"). Durdurmak için metin "dur".
+- {"ad":"jarvis_durumu"} Jarvis'in kendi durumu: Canvas ve mail kontrolü, sabah özeti ve akşam önizlemesi en son ne zaman çalıştı, yapay zekâ çalışıyor mu, eksik kurulum var mı ("sistem durumu", "her şey yolunda mı?", "bildirimler neden gelmiyor?", "Canvas kontrolü çalışıyor mu?"). Bilgisayarın durumu soruluyorsa bu değil, bilgisayar "durum"dur.
 
 Kurallar:
 - Mesaj bu işlemlerle karşılanabiliyorsa islemler'e yaz ve cevap'ı boş bırak. Birden çok işlem yazabilirsin.
@@ -340,6 +342,8 @@ export function toSteps(actions, nowMs, message = "") {
       steps.push({ type: "run", command: "aklimda", args: "" });
     } else if (a.ad === "ani_defteri") {
       steps.push({ type: "run", command: "ani", args: "" });
+    } else if (a.ad === "jarvis_durumu") {
+      steps.push({ type: "run", command: "durum", args: "" });
     } else if (a.ad === "aklimda_bitti") {
       const word = (a.metin ?? "").replace(/\s+/g, " ").trim();
       if (word) steps.push({ type: "run", command: "aklimda", args: `bitti ${word}` });
