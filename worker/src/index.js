@@ -1,11 +1,12 @@
 // Jarvis botu: Telegram'dan gelen komutlara ve normal cümlelere cevap verir, hatırlatmaları zamanında gönderir.
 import {
   HELP, MAIL_KEY, dateKey, dueJobs, esc, firstWord, fmtDateTime, formatGrades, formatMails, formatMenu, formatPending,
-  formatSchedule, fmtDate, parseCommand, parseDay, parseReminder, parseSchedule,
+  formatSchedule, fmtDate, isQuiet, parseCommand, parseDay, parseReminder, parseSchedule,
 } from "./logic.js";
 import { cmdFitness, runFitness } from "./fitness.js";
 import { MODEL, SPEECH_MODEL, VISION_FALLBACK, VISION_MODEL, cmdKisilik, cmdYeni, converse, parseSeen } from "./brain.js";
 import { aiText } from "./ai.js";
+import { callNeurons, isQuotaError, quotaDay, quotaWarning } from "./kota.js";
 import { MAX_NOTES, addNote, cmdHafiza, cmdNot, makeNote, noteData } from "./memory.js";
 import { cmdTarihler, scanDates } from "./dates.js";
 import { cmdAra, cmdOzetle } from "./web.js";
@@ -120,9 +121,33 @@ function withTimeout(promise, ms) {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
+// Bütün yapay zekâ çağrıları buradan geçer: harcanan kota tahmin edilip sayılır (kota.js), %80'de bir kez uyarılır.
+async function aiRun(env, model, input) {
+  let out;
+  try {
+    out = await env.AI.run(model, input);
+  } catch (err) {
+    if (isQuotaError(err)) await countUse(env, { full: true });
+    throw err;
+  }
+  await countUse(env, { n: callNeurons(model, input, out) });
+  return out;
+}
+
+async function countUse(env, use) {
+  if (!env.PC) return;
+  try {
+    const now = Date.now();
+    const r = await pcCall(env, "aiuse", { day: quotaDay(now), ...use });
+    if (r?.warn) await sender(env)(quotaWarning(r.state), { silent: isQuiet(now) });
+  } catch (err) {
+    console.error("yapay zekâ kotası sayılamadı", err?.message);
+  }
+}
+
 // Yapay zekâ (Cloudflare Workers AI). schema verilirse cevap o JSON kalıbına zorlanır.
 async function aiChat(env, messages, { schema, maxTokens = 500 } = {}) {
-  const out = await withTimeout(env.AI.run(env.AI_MODEL || MODEL, {
+  const out = await withTimeout(aiRun(env, env.AI_MODEL || MODEL, {
     messages,
     max_tokens: maxTokens,
     temperature: 0.2,
@@ -138,7 +163,7 @@ export async function aiTalk(env, messages, { maxTokens = 1500, timeoutMs = AI_T
   const until = Date.now() + Math.min(timeoutMs, AI_TIMEOUT_MS);
   // Gemma ve Qwen3 düşünerek cevap verebilir; düşünme Telegram'ın süresini yer, kapatılır (diğer modellere gönderilmez)
   const think = (model) => (/gemma-4|qwen3/.test(model) ? { chat_template_kwargs: { enable_thinking: false } } : {});
-  const run = async (model) => aiText(await withTimeout(env.AI.run(model, { messages, max_tokens: maxTokens, temperature: 0.6, ...think(model) }), until - Date.now()));
+  const run = async (model) => aiText(await withTimeout(aiRun(env, model, { messages, max_tokens: maxTokens, temperature: 0.6, ...think(model) }), until - Date.now()));
   const first = env.CHAT_MODEL || env.AI_MODEL || MODEL, backup = env.AI_MODEL || MODEL;
   try {
     const text = await run(first);
@@ -177,7 +202,7 @@ async function transcribe(env, fileId) {
 
 // Ses kaydını (Telegram sesli mesajı ya da panelin WAV kaydı) yazıya çevirir.
 async function transcribeAudio(env, bytes) {
-  const out = await withTimeout(env.AI.run(SPEECH_MODEL, { audio: toBase64(bytes), language: "tr" }), AI_TIMEOUT_MS);
+  const out = await withTimeout(aiRun(env, SPEECH_MODEL, { audio: toBase64(bytes), language: "tr" }), AI_TIMEOUT_MS);
   return String(out?.text ?? "").trim();
 }
 
@@ -196,7 +221,7 @@ async function see(env, fileId) {
     { type: "image_url", image_url: { url: `data:image/jpeg;base64,${toBase64(bytes)}` } },
   ] }];
   const started = Date.now();
-  const ask = (model) => withTimeout(env.AI.run(model, { messages, max_tokens: 900, temperature: 0.1 }), VISION_TIMEOUT_MS)
+  const ask = (model) => withTimeout(aiRun(env, model, { messages, max_tokens: 900, temperature: 0.1 }), VISION_TIMEOUT_MS)
     .then((out) => parseSeen(out?.response));
   try {
     return await ask(env.VISION_MODEL || VISION_MODEL);
@@ -207,7 +232,7 @@ async function see(env, fileId) {
       return await ask(VISION_FALLBACK);
     } catch (err2) {
       if (!/agree|license/i.test(String(err2?.message))) throw err2;
-      await env.AI.run(VISION_FALLBACK, { prompt: "agree" });   // bu model ilk kullanımda lisansın kabul edilmesini istiyor
+      await aiRun(env, VISION_FALLBACK, { prompt: "agree" });   // bu model ilk kullanımda lisansın kabul edilmesini istiyor
       return ask(VISION_FALLBACK);
     }
   }
@@ -606,6 +631,7 @@ function context(env, now = Date.now(), origin = null) {
       transcribe: (fileId) => transcribe(env, fileId),
       see: (fileId) => see(env, fileId),
     } : null,
+    quota: env.AI && env.PC ? async () => (await pcCall(env, "aiget")).state ?? null : null,
     tgFile: (fileId, maxBytes) => telegramFile(env, fileId, maxBytes),
     fetchMenu: () => fetchMenu(env),
     dispatch: env.GH_TOKEN && env.GITHUB_REPO ? (job) => dispatchWorkflow(env, job) : null,
