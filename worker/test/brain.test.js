@@ -57,13 +57,14 @@ test("soru metni: bugünün tarihi, takvim ve önceki konuşma var", () => {
 
 test("modelin cevabı: nesne, metin içinde JSON ve düz yazı", () => {
   assert.deepEqual(parsePlan({ islemler: [{ ad: "yemek", tarih: "2026-11-15" }, { ad: "uydurma" }, null], cevap: "" }),
-    { actions: [{ ad: "yemek", tarih: "2026-11-15" }], comment: false, reply: "" });
+    { actions: [{ ad: "yemek", tarih: "2026-11-15" }], comment: false, reply: "", chat: false });
   assert.deepEqual(parsePlan('Tabii:\n```json\n{"islemler":[{"ad":"odevler"}],"yorum":"Evet","cevap":""}\n```'),
-    { actions: [{ ad: "odevler" }], comment: true, reply: "" });
-  assert.deepEqual(parsePlan("Merhaba, nasılsın?"), { actions: [], comment: false, reply: "Merhaba, nasılsın?" });
-  assert.deepEqual(parsePlan('{"islemler": "yok", "cevap": 5}'), { actions: [], comment: false, reply: "5" });
-  assert.deepEqual(parsePlan("{bozuk"), { actions: [], comment: false, reply: "" });
-  assert.deepEqual(parsePlan(null), { actions: [], comment: false, reply: "" });
+    { actions: [{ ad: "odevler" }], comment: true, reply: "", chat: false });
+  assert.deepEqual(parsePlan("Merhaba, nasılsın?"), { actions: [], comment: false, reply: "Merhaba, nasılsın?", chat: false });
+  assert.deepEqual(parsePlan('{"islemler": "yok", "cevap": 5}'), { actions: [], comment: false, reply: "5", chat: false });
+  assert.deepEqual(parsePlan("{bozuk"), { actions: [], comment: false, reply: "", chat: false });
+  assert.deepEqual(parsePlan(null), { actions: [], comment: false, reply: "", chat: false });
+  assert.equal(parsePlan({ islemler: [], cevap: "Kısaca: bir eğimdir.", sohbet: "Evet" }).chat, true);
   assert.equal(parsePlan({ islemler: Array(20).fill({ ad: "notlar" }), cevap: "" }).actions.length, 6);
 });
 

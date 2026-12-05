@@ -4,7 +4,8 @@ import {
   formatSchedule, fmtDate, parseCommand, parseDay, parseReminder, parseSchedule,
 } from "./logic.js";
 import { cmdFitness, runFitness } from "./fitness.js";
-import { MODEL, SPEECH_MODEL, VISION_FALLBACK, VISION_MODEL, cmdKisilik, converse, parseSeen } from "./brain.js";
+import { MODEL, SPEECH_MODEL, VISION_FALLBACK, VISION_MODEL, cmdKisilik, cmdYeni, converse, parseSeen } from "./brain.js";
+import { aiText } from "./ai.js";
 import { MAX_NOTES, addNote, cmdHafiza, cmdNot, makeNote, noteData } from "./memory.js";
 import { cmdTarihler, scanDates } from "./dates.js";
 import { cmdAra, cmdOzetle } from "./web.js";
@@ -128,6 +129,26 @@ async function aiChat(env, messages, { schema, maxTokens = 500 } = {}) {
     ...(schema ? { response_format: { type: "json_schema", json_schema: schema } } : {}),
   }), AI_TIMEOUT_MS);
   return out?.response;
+}
+
+// Sohbet cevabı (sohbet.js): kalıpsız ve daha uzun. Model wrangler.toml'daki CHAT_MODEL; yoksa planlayıcının modeli.
+// Modeller cevabı farklı biçimde döndürdüğü için yazı aiText ile alınır.
+// Sohbet modeli hata verir ya da boş dönerse kalan sürede planlayıcının modeli denenir (süre dolduysa denenmez).
+export async function aiTalk(env, messages, { maxTokens = 1500, timeoutMs = AI_TIMEOUT_MS } = {}) {
+  const until = Date.now() + Math.min(timeoutMs, AI_TIMEOUT_MS);
+  // Gemma ve Qwen3 düşünerek cevap verebilir; düşünme Telegram'ın süresini yer, kapatılır (diğer modellere gönderilmez)
+  const think = (model) => (/gemma-4|qwen3/.test(model) ? { chat_template_kwargs: { enable_thinking: false } } : {});
+  const run = async (model) => aiText(await withTimeout(env.AI.run(model, { messages, max_tokens: maxTokens, temperature: 0.6, ...think(model) }), until - Date.now()));
+  const first = env.CHAT_MODEL || env.AI_MODEL || MODEL, backup = env.AI_MODEL || MODEL;
+  try {
+    const text = await run(first);
+    if (text || first === backup) return text;
+    console.error("sohbet modeli boş cevap verdi");
+  } catch (err) {
+    if (first === backup || err?.message === "zaman aşımı") throw err;
+    console.error("sohbet modeli cevap vermedi", err?.message);
+  }
+  return until - Date.now() < 4000 ? "" : run(backup);
 }
 
 function toBase64(bytes) {
@@ -357,6 +378,7 @@ async function runCommand(cmd, ctx) {
   if (["aklimda", "aklımda", "yapilacak", "yapilacaklar", "todo"].includes(cmd.command)) return cmdAklimda(cmd.args, ctx);
   if (["ani", "anı", "anilar", "anılar", "anidefteri"].includes(cmd.command)) return cmdAni(cmd.args, ctx);
   if (["kisilik", "kişilik", "jarvis"].includes(cmd.command)) return cmdKisilik(cmd.args, ctx);
+  if (["yeni", "yenisohbet"].includes(cmd.command)) return cmdYeni(cmd.args, ctx);
   if (["durum", "sistem", "saglik"].includes(cmd.command)) return cmdDurum(cmd.args, ctx);
   if (["start", "yardim", "help"].includes(cmd.command)) return HELP;
   return "Bu komutu bilmiyorum. Komutlar için /yardim yaz.";
@@ -580,6 +602,7 @@ function context(env, now = Date.now(), origin = null) {
     // Yapay zekâ bağlı değilse bot eskisi gibi yalnızca komutlarla çalışır.
     ai: env.AI ? {
       chat: (messages, options) => aiChat(env, messages, options),
+      talk: (messages, options) => aiTalk(env, messages, options),
       transcribe: (fileId) => transcribe(env, fileId),
       see: (fileId) => see(env, fileId),
     } : null,

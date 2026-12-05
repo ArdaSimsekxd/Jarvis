@@ -50,6 +50,8 @@ The LLM (Workers AI, model in `wrangler.toml` `AI_MODEL`) never acts directly:
 
 When the AI is down, commands still work (`AI_DOWN` message).
 
+Open conversation goes a second way (`src/sohbet.js`). When there are no actions and the planner sets `sohbet: "evet"`, `chatAnswer` makes a second, schema-free call through `ctx.ai.talk` (`aiTalk` in `index.js`, model `CHAT_MODEL`, falling back to `AI_MODEL` on error or empty output). That call carries the last 8 turns (`ai:history`, 2 h TTL, `/yeni` clears it) and a short user context: lessons, cached Canvas homework, Aklımda, matching memory notes. The planner still sees only the last 4 turns, cut to 300 chars. Models return text in different shapes (`response`, `choices[0].message.content`, `output`); always read it with `aiText` in `ai.js`. The chat reply is markdown-lite, converted by `chatHtml` after `esc()`. If the chat call fails, the planner's short `cevap` is sent.
+
 ### Adding a feature end to end
 
 A new bot capability usually touches all of these:

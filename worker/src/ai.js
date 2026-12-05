@@ -11,6 +11,20 @@ export function looseJson(raw) {
   }
 }
 
+// Workers AI modellerinin cevabındaki yazı. Modeller farklı biçimde döner: Llama { response }, yeni modeller
+// OpenAI gibi { choices: [{ message: { content } }] }, gpt-oss { output_text } ya da { output: [düşünme, mesaj] }.
+// Düşünen modellerin düşünme bölümü (<think>…</think>, Gemma'nın <|channel>thought…<channel|>) atılır.
+const after = (s, tag) => (s.includes(tag) ? s.slice(s.lastIndexOf(tag) + tag.length) : s);
+export function aiText(out) {
+  if (typeof out === "string") return after(after(out.replace(/<think>[\s\S]*?(<\/think>|$)/g, ""), "</think>"), "<channel|>").trim();
+  const message = Array.isArray(out?.output) ? out.output.find((o) => o?.type === "message") : undefined;
+  const text = out?.response
+    ?? out?.choices?.[0]?.message?.content
+    ?? out?.output_text
+    ?? (Array.isArray(message?.content) ? message.content.find((c) => typeof c?.text === "string")?.text : undefined);
+  return typeof text === "string" ? aiText(text) : "";
+}
+
 export async function ask(ctx, messages, options) {
   const out = await ctx.ai.chat(messages, options);
   if (out === undefined || out === null || out === "") throw new Error("boş cevap");
