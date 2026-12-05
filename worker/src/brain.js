@@ -6,6 +6,7 @@ import { WEEKDAYS, WEEKDAY_KEYS, dateKey, esc, fmtDateTime, plain, trParts, trTo
 import { loadState } from "./fitness.js";
 import { loadMemory, matchNotes, noteCaption, noteData, noteLine, pickNotes } from "./memory.js";
 import { CHAT_TURNS, chatAnswer, chatParts } from "./sohbet.js";
+import { addFollowup } from "./takip.js";
 
 export const MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 export const SPEECH_MODEL = "@cf/openai/whisper-large-v3-turbo";
@@ -32,7 +33,7 @@ const ACTIONS = [
   "yemek", "dersler", "odevler", "notlar", "mailler", "hatirlatma_ekle", "hatirlatmalar", "hatirlatma_sil",
   "fitness_ekle", "fitness_liste", "fitness_iptal", "fitness_istek_sil", "hafiza_kaydet", "hafiza_ara", "hafiza_sil", "tarihler",
   "internet_ara", "sayfa_ozetle", "bilgisayar", "deprem", "kargo", "telefonu_bul", "nobetci_eczane", "kisilik", "otobus", "tramvay", "aklimda_ekle", "aklimda_liste", "aklimda_bitti", "ani_defteri",
-  "jarvis_durumu", "sohbet_sifirla", "hava", "kestirme",
+  "jarvis_durumu", "sohbet_sifirla", "hava", "kestirme", "inisiyatif", "takip",
 ];
 
 // "/yeni": konuşma geçmişini unutur. Hafıza notları, hatırlatmalar ve listeler durur.
@@ -93,6 +94,7 @@ export const PLAN_SCHEMA = {
     yorum: text,
     cevap: text,
     sohbet: text,   // "evet": işlem yok, asıl cevabı sohbet modeli yazsın (sohbet.js); cevap yalnızca yedek
+    takip_soru: text, takip_tarih: text,   // kullanıcı bir planından söz ettiyse o gün akşam sorulacak soru (takip.js)
   },
   required: ["islemler", "cevap"],
 };
@@ -125,7 +127,7 @@ export function plannerPrompt(nowMs, history = [], persona = false) {
 ${calendar(nowMs)}
 
 SADECE şu biçimde JSON yaz, başka hiçbir şey yazma:
-{"islemler": [...], "yorum": "", "cevap": "", "sohbet": ""}
+{"islemler": [...], "yorum": "", "cevap": "", "sohbet": "", "takip_soru": "", "takip_tarih": ""}
 
 Yapabildiğin işlemler:
 - {"ad":"yemek","tarih":"YYYY-AA-GG"} yemekhane menüsü
@@ -161,6 +163,8 @@ Yapabildiğin işlemler:
 - {"ad":"telefonu_bul","metin":""} kullanıcının telefonunu (iPhone) birkaç dakika sesli bildirimle çaldırır ("telefonumu bulamıyorum", "telefonumu çaldır"). Durdurmak için metin "dur".
 - {"ad":"jarvis_durumu"} Jarvis'in kendi durumu: Canvas ve mail kontrolü, sabah özeti ve akşam önizlemesi en son ne zaman çalıştı, yapay zekâ çalışıyor mu, bugünkü yapay zekâ kotasından ne kadar kaldı, eksik kurulum var mı ("sistem durumu", "her şey yolunda mı?", "bildirimler neden gelmiyor?", "Canvas kontrolü çalışıyor mu?", "kotam ne kadar kaldı?"). Bilgisayarın durumu soruluyorsa bu değil, bilgisayar "durum"dur.
 - {"ad":"kestirme"} iPhone'daki Kestirmeler otomasyonlarının kurulumu ve bağlantıları: alarm kapanınca, okula ya da eve varınca Jarvis'in kendiliğinden yazması ("alarmı kapatınca günaydın desin", "okula varınca haber ver", "iPhone otomasyonu nasıl kurulur?").
+- {"ad":"inisiyatif","metin":""} Jarvis'in sorulmadan, kendiliğinden yazması. metin tam olarak şunlardan biri: "" (açık mı, son düşünceleri; "neden bir şey yazmadın?"), "kapat" (kendiliğinden yazmasın), "ac", "simdi" (şimdi durumu gözden geçirip söylemeye değer bir şey var mı bak: "bugün dikkat etmem gereken bir şey var mı?", "gözden kaçırdığım bir şey var mı?").
+- {"ad":"takip","metin":""} Jarvis'in takip ettiği, kullanıcının söylediği planlar. metin: "" (liste), "sil 2", "kapat", "ac". Yeni bir planı takibe almak için bu değil, takip_soru alanı kullanılır.
 - {"ad":"sohbet_sifirla"} önceki konuşmayı unutup yeni bir sohbete başlar ("yeni sohbet", "konuyu değiştirelim", "öncekileri unut"). Hafıza notlarını silmez; not silmek isteniyorsa bu değil, hafiza_sil'dir.
 
 Kurallar:
@@ -169,6 +173,7 @@ Kurallar:
 - Kullanıcı veriden belirli bir şey soruyorsa (ör. "yarın ilk dersim kaçta?", "en yakın ödevim hangisi?") yorum'a "evet" yaz. Listeyi olduğu gibi göstermek yeterliyse yorum'u boş bırak.
 - Gerekli bilgi eksikse işlem yazma; cevap'ta tek cümleyle sor, sohbet'i boş bırak. Ama bir şeyin hatırlatılması istenip saat ya da gün söylenmediyse saat sorma: aklimda_ekle yaz.
 - İşlem gerektirmeyen sohbet, genel bilgi, açıklama, ders konusu, tavsiye ya da fikir isteyen mesajlarda (ör. "türev nedir?", "sınava nasıl çalışayım?", "canım sıkılıyor", "onu biraz daha açar mısın?") islemler boş kalır ve sohbet'e "evet" yaz. Asıl cevabı ayrıca başka bir adım yazacak; sen cevap'a yalnızca tek cümlelik kısa bir cevap yaz. Biçimlendirme işareti (*, #, _) kullanma.
+- Kullanıcı ileride kendisinin yapacağı somut bir işten ya da planından söz ediyor ama hatırlatma ya da listeye ekleme istemiyorsa (ör. "yarın hocaya mail atacağım", "hafta sonu projeye başlayacağım", "cuma kitabı iade ederim") takip_soru'ya o gün geldiğinde kullanıcıya sorulacak kısa bir soru yaz ("Hocaya mail atabildin mi?"), takip_tarih'e işin yapılacağı günü yaz (belli değilse boş). Mesaja normal cevabını yine ver (işlem, cevap ya da sohbet). Hatırlatma, Aklımda ya da fitness istendiyse, iş geçmişte kaldıysa, bir alışkanlıksa ya da başkasının işiyse takip yazma; emin değilsen boş bırak.
 - Yalnızca bir bağlantıdan (ya da bağlantı ve kısa bir açıklamadan) oluşan mesajlar hafiza_kaydet'tir. Bağlantıyla birlikte özet ya da sayfa hakkında bir soru isteniyorsa sayfa_ozetle'dir.
 - Kullanıcının kendi bilgileri (ders, ödev, mail, hafıza) için internete bakma; onlar için yukarıdaki işlemleri kullan. Kendi bilginle kesin cevaplayabileceğin, zamanla değişmeyen genel sorularda (ör. "fotosentez nedir?") internete gerek yok: islemler boş, sohbet "evet".
 - Kullanıcı bilgisayarında bir şey yapılmasını istiyorsa ("bilgisayarı kilitle", "sesi kıs", "Spotify'ı aç", "ekranın fotoğrafını at") bilgisayar'dır. "Bilgisayar" lafı geçmese de "ekranı kilitle", "müziği durdur" gibi istekler bilgisayar içindir. "Bilgisayardaki ödev raporunu gönder/getir" bilgisayar "getir ödev raporu"dur. "Laptopum çalındı", "bilgisayarımı kaybettim" bilgisayar "kayip"tır; kayıp olan telefonsa telefonu_bul'dur.
@@ -226,7 +231,11 @@ export function parsePlan(raw) {
     .filter((a) => a && typeof a === "object" && ACTIONS.includes(a.ad))
     .slice(0, MAX_ACTIONS)
     .map((a) => Object.fromEntries(Object.entries(a).map(([k, v]) => [k, String(v ?? "").trim()])));
-  return { actions, comment: plain(data.yorum) === "evet", reply: String(data.cevap ?? "").trim(), chat: plain(data.sohbet) === "evet" };
+  const followup = String(data.takip_soru ?? "").trim();
+  return {
+    actions, comment: plain(data.yorum) === "evet", reply: String(data.cevap ?? "").trim(), chat: plain(data.sohbet) === "evet",
+    ...(followup ? { followup: { question: followup, day: String(data.takip_tarih ?? "").trim() } } : {}),
+  };
 }
 
 // "2026-11-17" -> o günün başlangıcı (Türkiye saati); geçersizse null
@@ -362,6 +371,12 @@ export function toSteps(actions, nowMs, message = "") {
       steps.push({ type: "run", read: true, command: "hava", args: dayArg(day ?? today) });
     } else if (a.ad === "kestirme") {
       steps.push({ type: "run", command: "kestirme", args: "" });
+    } else if (a.ad === "inisiyatif") {
+      const m = plain(a.metin ?? "");
+      steps.push({ type: "run", command: "inisiyatif", args: ["kapat", "ac", "simdi"].includes(m) ? m : "" });
+    } else if (a.ad === "takip") {
+      const m = plain(a.metin ?? "").replace(/\s+/g, " ");
+      steps.push({ type: "run", command: "takip", args: /^sil \d+$/.test(m) || ["kapat", "ac"].includes(m) ? m : "" });
     } else if (a.ad === "sohbet_sifirla") {
       steps.push({ type: "run", command: "yeni", args: "" });
     } else if (a.ad === "aklimda_bitti") {
@@ -481,6 +496,25 @@ async function remember(ctx, history, user, answer) {
   } catch { /* hafıza yazılamasa da cevap gitsin */ }
 }
 
+// Jarvis'in kendiliğinden yazdıkları (inisiyatif, takip) da konuşmaya girer: kullanıcı "evet, kur" ya da "attım"
+// diye cevap verince neye cevap verdiği anlaşılsın.
+export async function rememberOwn(ctx, text) {
+  const stored = await readJson(ctx.kv, HISTORY_KEY);
+  await remember(ctx, Array.isArray(stored) ? stored : [], "(Jarvis kendiliğinden yazdı)", text);
+}
+
+// Kullanıcı bir planından söz ettiyse (planlayıcının takip_soru alanı) zamanı gelince sorulmak üzere kaydedilir.
+// Hatırlatma ya da liste istendiyse gerek yok. Kaydedildiyse cevabın altına eklenecek kısa satır döner.
+async function followupNote(ctx, plan, actions, context) {
+  if (context || !plan.followup || actions.some((a) => ["hatirlatma_ekle", "aklimda_ekle", "fitness_ekle"].includes(a.ad))) return null;
+  try {
+    return await addFollowup(ctx.kv, plan.followup, ctx.now);
+  } catch (err) {
+    console.error("takip kaydedilemedi", err?.message);
+    return null;
+  }
+}
+
 // Normal cümleyle yazılmış bir mesajı işler; gönderilecek mesajların listesini döndürür.
 // run({command, args}) botun komut çalıştırıcısıdır.
 // context: mesajla birlikte gelen fotoğrafın içeriği (yalnızca veri). quiet: yapılacak bir şey yoksa sessiz kal.
@@ -508,6 +542,8 @@ export async function converse(input, ctx, run, { context = "", quiet = false, s
 
   const dropped = new Set([...(context ? ["hafiza_kaydet", "bilgisayar"] : []), ...skip]);   // fotoğraf zaten kaydedildi
   const actions = plan.actions.filter((a) => !dropped.has(a.ad));
+  const note = await followupNote(ctx, plan, actions, context);
+  const withNote = (list) => (note ? [...list, note] : list);
   const steps = toSteps(actions, ctx.now, message);
   if (!steps.length) {
     if (quiet && !plan.reply && !plan.chat) return [];
@@ -516,12 +552,12 @@ export async function converse(input, ctx, run, { context = "", quiet = false, s
     if (answer) {
       // Fotoğraftaki yazıya dayanan cevap geçmişe girmez (aşağıdaki kuralla aynı nedenle)
       await remember(ctx, history, message, context ? "(fotoğraf hakkında cevap verildi)" : answer);
-      return chatParts(answer);
+      return withNote(chatParts(answer));
     }
     if (quiet && !plan.reply) return [];
     const reply = plan.reply || NOT_UNDERSTOOD;
     await remember(ctx, history, message, reply);
-    return [plan.reply ? esc(reply) : reply];
+    return withNote([plan.reply ? esc(reply) : reply]);
   }
 
   const out = [], reads = [], shown = new Set(), hidden = new Set(), queries = [];
@@ -578,7 +614,7 @@ export async function converse(input, ctx, run, { context = "", quiet = false, s
   if (said.length < out.length) said.push(`(${[...shown].join(", ")} bilgisi gösterildi)`);
   // "yeni sohbet" istendiyse eski konuşma geri yazılmaz
   await remember(ctx, steps.some((s) => s.command === "yeni") ? [] : history, message, said.join(" "));
-  return out;
+  return withNote(out);
 }
 
 export { askJson, looseJson };
