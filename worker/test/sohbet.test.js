@@ -1,0 +1,204 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { aiTalk, handleMessage } from "../src/index.js";
+import { HISTORY_KEY, plannerPrompt } from "../src/brain.js";
+import { aiText } from "../src/ai.js";
+import { AKLIMDA_KEY } from "../src/aklimda.js";
+import { MEMORY_KEY } from "../src/memory.js";
+import { aboutUser, chatHtml, chatParts, chatPrompt, pastTurns } from "../src/sohbet.js";
+import { trToMs } from "../src/logic.js";
+
+const NOW = trToMs(2026, 11, 16, 8, 30);   // Pazartesi 16.11.2026 08:30
+
+function fakeKv() {
+  const values = new Map();
+  return {
+    values,
+    async put(key, value) { values.set(key, value); },
+    async get(key) { return values.get(key) ?? null; },
+    async delete(key) { values.delete(key); },
+    async list() { return { keys: [], list_complete: true }; },
+  };
+}
+
+// plans: planlayıcının sırayla vereceği cevaplar. talk: sohbet modelinin cevabı (metin, Error ya da null = yok)
+function fakeCtx(plans = [], talk = "Uzun ve açıklayıcı cevap.") {
+  const sent = [], talked = [];
+  return {
+    now: NOW, chatId: "42", kv: fakeKv(), sent, talked,
+    send: async (t) => { sent.push(t); return true; },
+    schedule: { 1: [{ start: "09:00", end: "10:50", code: "EE452", room: "B201", note: "" }] },
+    id: () => "id1",
+    ai: {
+      chat: async () => {
+        const next = plans.shift();
+        if (next instanceof Error) throw next;
+        return next;
+      },
+      ...(talk === null ? {} : {
+        talk: async (messages, options) => {
+          talked.push({ messages, options });
+          if (talk instanceof Error) throw talk;
+          return talk;
+        },
+      }),
+    },
+  };
+}
+const msg = (text) => ({ chat: { id: 42 }, text });
+const chat = (cevap = "Kısa cevap.") => ({ islemler: [], yorum: "", cevap, sohbet: "evet" });
+
+test("sohbet: asıl cevabı sohbet modeli yazar, geçmiş ve bağlam ona gider", async () => {
+  const ctx = fakeCtx([chat("Türev bir eğimdir.")], "**Türev**, bir fonksiyonun anlık değişim hızıdır.\n\n- Örnek: `x²` için `2x`");
+  await ctx.kv.put(HISTORY_KEY, JSON.stringify([{ u: "selam", a: "Merhaba efendim." }]));
+  await handleMessage(msg("türev nedir?"), ctx);
+  assert.deepEqual(ctx.sent, ["<b>Türev</b>, bir fonksiyonun anlık değişim hızıdır.\n\n• Örnek: <code>x²</code> için <code>2x</code>"]);
+  const [{ messages, options }] = ctx.talked;
+  assert.equal(messages[0].role, "system");
+  assert.match(messages[0].content, /Şu an: Pazartesi 2026-11-16 08:30/);
+  assert.match(messages[0].content, /Bugünkü dersler: 09:00 EE452 \(B201\)/);
+  assert.deepEqual(messages.slice(1), [
+    { role: "user", content: "selam" }, { role: "assistant", content: "Merhaba efendim." }, { role: "user", content: "türev nedir?" },
+  ]);
+  assert.equal(options.maxTokens > 500, true);
+  const history = JSON.parse(ctx.kv.values.get(HISTORY_KEY));
+  assert.equal(history.length, 2);
+  assert.match(history[1].a, /^\*\*Türev\*\*, bir fonksiyonun anlık değişim hızıdır\.\n\n- Örnek/);   // modelin kendi yazısı, paragraflarıyla
+});
+
+test("sohbet: sohbet modeli cevap veremezse planlayıcının kısa cevabı gider", async () => {
+  const broken = fakeCtx([chat("Türev bir eğimdir.")], new Error("model yok"));
+  await handleMessage(msg("türev nedir?"), broken);
+  assert.deepEqual(broken.sent, ["Türev bir eğimdir."]);
+
+  const empty = fakeCtx([chat("Kısa.")], "");
+  await handleMessage(msg("türev nedir?"), empty);
+  assert.deepEqual(empty.sent, ["Kısa."]);
+
+  const none = fakeCtx([chat("Kısa.")], null);   // sohbet modeli kurulmamış
+  await handleMessage(msg("türev nedir?"), none);
+  assert.deepEqual(none.sent, ["Kısa."]);
+});
+
+test("sohbet: planlayıcı sohbet demezse sohbet modeli çağrılmaz", async () => {
+  const ctx = fakeCtx([{ islemler: [], yorum: "", cevap: "Hangi gün?" }]);
+  await handleMessage(msg("hatırlat"), ctx);
+  assert.deepEqual(ctx.sent, ["Hangi gün?"]);
+  assert.equal(ctx.talked.length, 0);
+});
+
+test("sohbet: planlayıcı son 4 mesajı kısaltılmış görür, sohbet modeli son 8'i", async () => {
+  const history = Array.from({ length: 10 }, (_, i) => ({ u: `soru ${i}`, a: `cevap ${i} ${"uzun ".repeat(100)}` }));
+  const prompt = plannerPrompt(NOW, history);
+  assert.doesNotMatch(prompt, /soru 5\n/);
+  assert.match(prompt, /Kullanıcı: soru 6\n/);
+  assert.match(prompt, /Kullanıcı: soru 9\n/);
+  assert.equal(prompt.includes("uzun ".repeat(70)), false);
+  const turns = pastTurns(history);
+  assert.equal(turns.length, 16);
+  assert.equal(turns[0].content, "soru 2");
+  assert.deepEqual(pastTurns("bozuk"), []);
+});
+
+test("sohbet: geçmişe en fazla 8 mesaj ve uzun cevabın 1200 harfi yazılır", async () => {
+  const ctx = fakeCtx([chat()], "a".repeat(5000));
+  await ctx.kv.put(HISTORY_KEY, JSON.stringify(Array.from({ length: 8 }, (_, i) => ({ u: `s${i}`, a: `c${i}` }))));
+  await handleMessage(msg("anlat"), ctx);
+  const history = JSON.parse(ctx.kv.values.get(HISTORY_KEY));
+  assert.equal(history.length, 8);
+  assert.equal(history[0].u, "s1");
+  assert.equal(history[7].a.length, 1200);
+  assert.equal(ctx.sent.length, 2);   // 5000 harf iki mesaja bölünür
+});
+
+test("sohbet: /yeni geçmişi siler, 'yeni sohbet' cümlesi de", async () => {
+  const ctx = fakeCtx([{ islemler: [{ ad: "sohbet_sifirla" }], yorum: "", cevap: "" }]);
+  await ctx.kv.put(HISTORY_KEY, JSON.stringify([{ u: "eski", a: "konu" }]));
+  await handleMessage(msg("/yeni"), ctx);
+  assert.equal(ctx.kv.values.has(HISTORY_KEY), false);
+  assert.match(ctx.sent[0], /Yeni sohbet/);
+
+  await ctx.kv.put(HISTORY_KEY, JSON.stringify([{ u: "eski", a: "konu" }]));
+  await handleMessage(msg("yeni bir sohbete başlayalım"), ctx);
+  const history = JSON.parse(ctx.kv.values.get(HISTORY_KEY));
+  assert.deepEqual(history.map((h) => h.u), ["yeni bir sohbete başlayalım"]);   // eski konuşma geri yazılmaz
+});
+
+test("sohbet: kullanıcı bağlamı dersler, ödevler, aklımda ve ilgili notlardan oluşur", async () => {
+  const ctx = fakeCtx();
+  await ctx.kv.put(AKLIMDA_KEY, JSON.stringify({ items: [{ id: "a", text: "süt al", at: NOW }] }));
+  await ctx.kv.put(MEMORY_KEY, JSON.stringify({ notes: [
+    { id: 1, kind: "not", at: NOW, text: "Wifi şifresi kütüphane: 1234" },
+    { id: 2, kind: "not", at: NOW, text: "Annemin doğum günü mart" },
+  ] }));
+  ctx.cache = { get: async (name) => (name === "canvas" ? { ok: true, homework: [{ due: trToMs(2026, 11, 18, 23, 59), overdue: false, course: "EE452", name: "Lab 3" }] } : null) };
+  const about = await aboutUser(ctx, "kütüphane wifi şifresi neydi");
+  assert.match(about, /Bugünkü dersler: 09:00 EE452 \(B201\)/);
+  assert.match(about, /Bekleyen ödevler: EE452 Lab 3 \(teslim Çarşamba 18\.11 23:59\)/);
+  assert.match(about, /Aklımda listesi: süt al/);
+  assert.match(about, /Wifi şifresi kütüphane: 1234/);
+  assert.doesNotMatch(about, /doğum günü/);
+
+  const bare = fakeCtx();
+  bare.schedule = {};
+  bare.cache = { get: async () => { throw new Error("yok"); } };
+  assert.equal(await aboutUser(bare, "merhaba"), "");
+  assert.doesNotMatch(chatPrompt(NOW, "", ""), /Kullanıcı hakkında:\n/);
+  assert.match(chatPrompt(NOW, "- x", "KİŞİLİK"), /KİŞİLİK\n\nKullanıcı hakkında:\n- x$/);
+});
+
+test("sohbet: modelin yazdığı biçim güvenli Telegram HTML'ine çevrilir", () => {
+  assert.equal(chatHtml("<script>alert(1)</script> & **kalın** *eğik*"), "&lt;script&gt;alert(1)&lt;/script&gt; &amp; <b>kalın</b> <i>eğik</i>");
+  assert.equal(chatHtml("## Başlık\n* madde\n2 * 3 * 4"), "<b>Başlık</b>\n• madde\n2 * 3 * 4");
+  assert.equal(chatHtml("Kod:\n```js\nif (a < b) **x**\n```\nbitti"), "Kod:\n<pre>if (a &lt; b) **x**</pre>\nbitti");
+});
+
+test("sohbet: uzun cevap paragraflardan bölünür, kod bloğu bölünmez", () => {
+  const para = "x".repeat(2000);
+  assert.equal(chatParts(`${para}\n\n${para}`).length, 2);
+  const code = `\`\`\`\n${"satır\n\n".repeat(400)}\`\`\``;
+  const parts = chatParts(`Giriş\n\n${code}\n\nSon`, 3000);
+  assert.equal(parts.filter((p) => p.includes("<pre>")).length, 1);
+  assert.equal(parts.every((p) => (p.match(/<pre>/g) ?? []).length === (p.match(/<\/pre>/g) ?? []).length), true);
+  assert.deepEqual(chatParts("y".repeat(7000), 3000).map((p) => p.length), [3000, 3000, 1000]);
+});
+
+test("sohbet: fotoğrafa dayanan cevap geçmişe yazılmaz", async () => {
+  const ctx = fakeCtx([chat()], "Fotoğrafta bir devre şeması var.");
+  ctx.ai.see = async () => "AÇIKLAMA: devre şeması\nYAZI: R1 10k";
+  ctx.tgFile = async () => new Uint8Array([0xff, 0xd8, 0xff]);
+  const { converse } = await import("../src/brain.js");
+  const out = await converse("bu ne?", ctx, async () => "", { context: "devre şeması R1 10k" });
+  assert.deepEqual(out, ["Fotoğrafta bir devre şeması var."]);
+  assert.match(ctx.talked[0].messages.at(-1).content, /devre şeması R1 10k/);
+  assert.equal(JSON.parse(ctx.kv.values.get(HISTORY_KEY))[0].a, "(fotoğraf hakkında cevap verildi)");
+});
+
+test("model cevabı: farklı biçimler okunur, düşünme kısmı atılır", () => {
+  assert.equal(aiText({ response: "r" }), "r");
+  assert.equal(aiText({ choices: [{ message: { content: "c" } }] }), "c");
+  assert.equal(aiText({ output_text: "o" }), "o");
+  assert.equal(aiText({ output: [{ type: "reasoning", content: [{ text: "düşünce" }] }, { type: "message", content: [{ text: "m" }] }] }), "m");
+  assert.equal(aiText("<think>hmm</think>\nCevap"), "Cevap");
+  assert.equal(aiText("hmm</think>Cevap"), "Cevap");
+  assert.equal(aiText("<|channel>thought\nhmm<channel|>Cevap"), "Cevap");
+  assert.equal(aiText("<think>yarım kaldı"), "");
+  assert.equal(aiText({ choices: [{ message: { content: null } }] }), "");
+  assert.equal(aiText(null), "");
+});
+
+test("sohbet modeli: hata ya da boş cevapta planlayıcının modeli denenir", async () => {
+  const calls = [];
+  const env = (first) => ({
+    CHAT_MODEL: "@cf/google/gemma-4-26b-a4b-it", AI_MODEL: "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+    AI: { run: async (model, input) => { calls.push({ model, input }); return model.includes("gemma") ? first() : { response: "yedek" }; } },
+  });
+  assert.equal(await aiTalk(env(() => ({ choices: [{ message: { content: "gemma" } }] })), []), "gemma");
+  assert.deepEqual(calls[0].input.chat_template_kwargs, { enable_thinking: false });
+  assert.equal(await aiTalk(env(() => { throw new Error("5007: model yok"); }), []), "yedek");
+  assert.equal(calls.at(-1).input.chat_template_kwargs, undefined);   // diğer modellere gönderilmez
+  assert.equal(await aiTalk(env(() => ({ choices: [{ message: { content: "" } }] })), []), "yedek");
+
+  const same = { AI_MODEL: "@cf/meta/llama-3.3-70b-instruct-fp8-fast", AI: { run: async () => { throw new Error("kota"); } } };
+  await assert.rejects(aiTalk(same, []), /kota/);
+});

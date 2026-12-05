@@ -24,10 +24,13 @@ Komut ezberlemek gerekmez; Jarvis'e normal cümleyle ya da sesli mesajla yazabil
 - "Her salı 13:00-14:30 fitness'a yaz beni" ya da "Salı günkü fitness'ı iptal et"
 - "Dişçi hatırlatmasını sil"
 - "Ahmet'in doğum günü 3 Mart, kaydet" ve sonra "Ahmet'in doğum günü ne zamandı?"
+- "Türev nedir, bir örnekle anlatır mısın?" ve sonra "ikinci adımı biraz aç"
 
 Nasıl çalışır: yapay zekâ yalnızca ne istediğini anlar ve bunu aşağıdaki komutlara çevirir; işi yine o komutlar yapar. Silme ve iptal gibi işlerden önce "evet" diye onayını ister. Sesli mesajda önce ne duyduğunu yazar. Ödev ve ders sorularına da genel sorulara da cevap verir, ama her yapay zekâ gibi yanılabilir; önemli bir tarih ya da not için `/odevler` ve `/notlar` komutlarının çıktısı esastır.
 
-Yapay zekâ Cloudflare Workers AI üzerinde, botla aynı yerde çalışır ve günlük ücretsiz kotayı kullanır (gece 03:00'te yenilenir). Kota dolarsa komutlar çalışmaya devam eder. Yazdıkların ve cevap için gereken bilgiler (ör. ders programın) işlenmek üzere Cloudflare'in modeline gider; başka bir şirkete gitmez. Kullanılan model `worker/wrangler.toml` içindeki `AI_MODEL` satırından değiştirilir.
+**Sohbet:** Bir iş istemeyen mesajlara (ders konusu, açıklama, hesap, tavsiye, muhabbet) ayrı bir sohbet modeli gerçek bir cevap yazar: gerekirse adım adım ve örnekle, kalın yazı, madde ve kod bloğuyla. Jarvis son 8 mesajı hatırlar, böylece "onu biraz aç" ya da "peki ikincisi?" diye devam edebilirsin. 2 saat yazmazsan konuşma kendiliğinden sıfırlanır; hemen sıfırlamak için `/yeni` ya da "yeni sohbet". Cevap verirken bugünkü ve sıradaki derslerini, bekleyen ödevlerini (panel açıldıysa), Aklımda listeni ve soruyla ilgili hafıza notlarını bilir; ilgisizse anmaz. Güncel haber, fiyat ya da sefer saati bilemez, onlar için `/ara`. Sohbet modeli cevap veremezse kısa bir cevap gelir.
+
+Yapay zekâ Cloudflare Workers AI üzerinde, botla aynı yerde çalışır ve günlük ücretsiz kotayı kullanır (gece 03:00'te yenilenir). Kota dolarsa komutlar çalışmaya devam eder. Yazdıkların ve cevap için gereken bilgiler (ör. ders programın) işlenmek üzere Cloudflare'in modeline gider; başka bir şirkete gitmez. Modeller `worker/wrangler.toml` içinden değiştirilir: ne istediğini anlayan model `AI_MODEL`, sohbet cevaplarını yazan model `CHAT_MODEL` satırında (sohbet modeli hata verirse `AI_MODEL` cevap yazar).
 
 ## Hafıza (ikinci beyin)
 
@@ -147,6 +150,7 @@ Telegram'da Jarvis botuna yazılır:
 | `/otobus 7548` | Durağa yaklaşan otobüsler ve kaç dakika; `/otobus ekle 7548 okul`, `/otobus okul`, `/otobus ara erkilet`; konum gönderince en yakın durak |
 | `/bul` | Telefonumu bul: iPhone'daki Jarvis uygulaması 3 dakika bildirimle çalar; `/bul dur` |
 | `/kisilik` | Jarvis'in "efendim" diyen, ara sıra espri yapan konuşma tarzı (varsayılan açık); `/kisilik kapat` ile düz cevaplar |
+| `/yeni` | Yeni sohbet: Jarvis önceki konuşmayı unutur. Hafıza notları, hatırlatmalar ve listeler durur |
 | `/pc kilitle` | Bilgisayarı yönetir: `/pc`, `/pc ekran`, `/pc kamera`, `/pc konum`, `/pc getir devre raporu`, `/pc ses 30`, `/pc aç spotify`, `/pc dosyalar`; çalınırsa `/pc kayıp`, bulununca `/pc bulundu`; ilk kez `/pc bağla` |
 | `/yardim` | Komut listesi |
 
@@ -275,6 +279,7 @@ worker/                       Bot: komutlara anında cevap veren Cloudflare Work
 worker/src/fitness.js         Fitness randevuları (rezervasyon sitesinin API'si)
 jarvis/recent_mail.py         Son mailleri botun deposuna (Cloudflare KV) aktarır
 worker/src/brain.js           Yapay zekâ: normal cümleleri ve sesli mesajları komutlara çevirir
+worker/src/sohbet.js          Sohbet: iş istemeyen mesajlara sohbet modeliyle uzun cevap (geçmiş, kısa kişisel bağlam)
 worker/src/web.js             İnternette arama ve sayfa özeti (Tavily)
 worker/src/pc.js              Bilgisayar bağlantısı (Durable Object, WebSocket)
 worker/src/quake.js           Deprem uyarısı (AFAD, yedekte EMSC ve USGS)
