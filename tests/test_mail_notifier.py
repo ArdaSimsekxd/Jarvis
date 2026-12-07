@@ -14,9 +14,13 @@ from jarvis import state as state_mod
 from jarvis.agents import mail_notifier as mn
 
 
+_ids = iter(range(1, 10**6))
+
+
 def make(sender, subject, body="", html=None, attachments=()):
     m = EmailMessage()
     m["From"], m["Subject"] = sender, subject
+    m["Message-ID"] = f"<{next(_ids)}@test>"
     m.set_content(body)
     if html:
         m.add_alternative(html, subtype="html")
@@ -44,6 +48,12 @@ class FakeMailbox:
 
     def all_uids(self):
         return sorted(self.mails)
+
+    def uids_since(self, days):
+        return sorted(u for u in self.mails if u not in getattr(self, "old", ()))   # old: dünden eski sayılan mailler
+
+    def keys(self, uids):
+        return {u: mn.mail_key(self.mails[u]) for u in uids}   # yalnızca başlık okur, fetched sayılmaz
 
 
 class FakeStore:
@@ -198,6 +208,84 @@ class MailNotifierTest(unittest.TestCase):
         sent = self.run_once(box)
         self.assertEqual(len(sent), 1)
         self.assertIn("bağlandı", sent[0])
+
+
+    def test_renumbered_mailbox_recovers_recent_unseen_mails(self):
+        # Mail kutusu taşındı: numaralar baştan başladı, son bakılan numara (40) artık kutudaki en büyükten büyük.
+        old_mail = make("a@agu.edu.tr", "eski, zaten bildirildi")
+        box = FakeMailbox({40: old_mail})
+        self.run_once(box)
+        self.assertEqual(self.run_once(box), [])
+        box.mails = {1: make("a@agu.edu.tr", "geçen hafta"), 2: old_mail,
+                     3: make("Öğrenci <obs@agu.edu.tr>", "Önemli Bilgilendirme"), 4: make("AGU Notices <n@agu.edu.tr>", "Önemli Duyuru")}
+        box.old = {1}   # geçen haftanın maili yeniden gönderilmez
+        state = state_mod.State("mail")
+        state.data["mail_seen"] = [mn.mail_key(old_mail)]
+        state.save()
+        sent = self.run_once(box)
+        self.assertEqual(len(sent), 3)
+        self.assertIn("taşınmış", sent[0])
+        self.assertIn("2 mail", sent[0])
+        self.assertIn("Önemli Bilgilendirme", sent[1])
+        self.assertIn("Önemli Duyuru", sent[2])
+        self.assertEqual(state_mod.State("mail").data["mail_last_uid"], 4)
+
+        # Sonra yeni numaralarla devam eder; aynı mail ikinci kez gitmez.
+        self.assertEqual(self.run_once(box), [])
+        box.mails[5] = make("hoca@agu.edu.tr", "Online Lecture Link")
+        sent = self.run_once(box)
+        self.assertEqual(len(sent), 1)
+        self.assertIn("Online Lecture Link", sent[0])
+
+    def test_recovery_without_seen_list_and_retry_after_failure(self):
+        # Kimlik listesi tutulmadan önce takılı kalmış hâl (canlıdaki durum): dün ve bugünün mailleri bildirilir.
+        box = FakeMailbox({90: make("a@b.c", "ilk")})
+        self.run_once(box)
+        box.mails = {1: make("a@b.c", "bir"), 2: make("a@b.c", "iki")}
+        calls = []
+
+        def flaky(text):
+            calls.append(text)
+            if len(calls) == 3:   # duyuru + "bir" gitti, "iki" gidemedi
+                raise OSError("ağ")
+
+        with self.assertRaises(OSError):
+            mn.run(box, flaky, state_mod.State("mail"))
+        self.assertEqual(state_mod.State("mail").data["mail_last_uid"], 90)   # yarıda kaldı: kurtarma sürer
+        sent = self.run_once(box)
+        self.assertEqual(len(sent), 2)
+        self.assertIn("1 mail", sent[0])
+        self.assertIn("iki", sent[1])
+        self.assertEqual(self.run_once(box), [])
+
+    def test_existing_state_gets_seen_list_without_resending(self):
+        box = FakeMailbox({1: make("a@b.c", "ilk")})
+        self.run_once(box)
+        state = state_mod.State("mail")
+        del state.data["mail_seen"]   # eski sürümün kaydı
+        state.save()
+        box.mails[3] = make("a@b.c", "arada gelen")
+        sent = self.run_once(box)
+        self.assertEqual(len(sent), 1)   # son turdan sonra gelen mail bildirildi sayılmaz
+        self.assertIn("arada gelen", sent[0])
+        self.assertEqual(state_mod.State("mail").data["mail_seen"], [mn.mail_key(box.mails[u]) for u in (1, 3)])
+        # kutuya geri taşınıp yeni numara alan mail yeniden bildirilmez
+        box.mails[4] = box.mails[1]
+        self.assertEqual(self.run_once(box), [])
+
+    def test_keys_reads_uid_before_or_after_headers(self):
+        box = mn.Mailbox.__new__(mn.Mailbox)
+        head = b"Message-ID: <x@y>\r\nSubject: a\r\n\r\n"
+
+        class Conn:
+            def uid(self, *args):
+                return "OK", [(b"1 (UID 11 BODY[HEADER.FIELDS (MESSAGE-ID)] {30}", head), b")",
+                              (b"2 (BODY[HEADER.FIELDS (MESSAGE-ID)] {30}", head), b" UID 12)"]
+
+        box.conn = Conn()
+        keys = box.keys([11, 12])
+        self.assertEqual(set(keys), {11, 12})
+        self.assertEqual(keys[11], mn.mail_key(email.message_from_bytes(head, policy=email.policy.default)))
 
 
 class RecentMailTest(unittest.TestCase):
