@@ -12,6 +12,7 @@ export const CHAT_MAX_TOKENS = 1500;    // düşünen modeller düşünmeyi de b
 const CHAT_BUDGET_MS = 25000;           // Telegram'a "tamam" dendikten sonra iş için 30 sn var; planlayıcının süresi de buradan düşer
 const MIN_CHAT_MS = 4000;               // bundan az süre kaldıysa sohbet modeli denenmez
 const ABOUT_MAX = 1800;
+const HOMEWORK_WAIT_MS = 3000;          // ödevler Canvas'tan okunuyorsa en fazla bu kadar beklenir; yavaşsa sohbet ödevsiz devam eder
 const PART_MAX = 3000;                  // bir Telegram mesajına giden yazı; sınır 4096, HTML etiketlerine pay kalır
 
 const two = (n) => String(n).padStart(2, "0");
@@ -36,18 +37,36 @@ export function chatPrompt(nowMs, about = "", persona = "") {
 
 const lessonText = (x) => `${x.start} ${x.code}${x.name ? ` ${x.name}` : ""}${x.room ? ` (${x.room})` : ""}`;
 
-// Kullanıcının kısa bağlamı. Yalnızca hazır veriler okunur (KV ve panelin önbelleği); Canvas'a istek atılmaz.
+// Bekleyen ödevler: ctx.homework (index.js: önbellekten, 10 dakikada bir Canvas'tan) varsa o, yoksa panelin önbelleği.
+// Panel kapalıyken panelin önbelleği dolmadığı için sohbet ödevleri ctx.homework'ten öğrenir.
+async function homeworkOf(ctx) {
+  if (!ctx.homework) {
+    const canvas = ctx.cache ? await ctx.cache.get("canvas").catch(() => null) : null;
+    return Array.isArray(canvas?.homework) ? canvas.homework : [];
+  }
+  let timer;
+  const late = new Promise((resolve) => { timer = setTimeout(() => resolve([]), HOMEWORK_WAIT_MS); });
+  try {
+    const list = await Promise.race([ctx.homework(), late]);
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Kullanıcının kısa bağlamı: dersler, bekleyen ödevler, Aklımda ve soruyla ilgili hafıza notları.
 export async function aboutUser(ctx, message) {
-  const [items, mem, canvas] = await Promise.all([
+  const [items, mem, homework] = await Promise.all([
     loadItems(ctx.kv).catch(() => []),
     loadMemory(ctx.kv).catch(() => ({ notes: [] })),
-    ctx.cache ? ctx.cache.get("canvas").catch(() => null) : null,
+    homeworkOf(ctx),
   ]);
   const lines = [];
   const days = lessonDays(ctx.schedule ?? {}, ctx.now);
   if (days.today.length) lines.push(`- Bugünkü dersler: ${days.today.map(lessonText).join("; ")}`);
   if (days.next) lines.push(`- Sonraki ders günü (${days.next.label}): ${days.next.lessons.map(lessonText).join("; ")}`);
-  const homework = Array.isArray(canvas?.homework) ? canvas.homework : [];
   if (homework.length) {
     lines.push(`- Bekleyen ödevler: ${homework.slice(0, 5).map((h) => `${h.course} ${h.name} (${h.overdue ? "gecikti, " : ""}teslim ${fmtDateTime(h.due)})`).join("; ")}`);
   }

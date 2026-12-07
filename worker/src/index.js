@@ -36,6 +36,8 @@ const DAILY_KEYS = { morning: "sched:morning", evening: "sched:evening" };   // 
 const NAMES_KEY = "cache:coursenames";  // ders kodu -> adının ilk kelimesi (Canvas'tan, günde bir yenilenir)
 const NAMES_TTL = 24 * 60 * 60;
 const MAX_COURSES = 40;                // ücretsiz planda bir istekte en fazla 50 alt istek yapılabilir
+const HOMEWORK_CACHE = "odevler";      // bekleyen ödevlerin önbellek adı (PcHub), panelin "canvas" önbelleğinden ayrı
+const HOMEWORK_TTL = 10 * 60;          // saniye
 const WARN_KEY = "sched:warn";         // anahtar uyarısının en son gönderildiği gün
 const AI_TIMEOUT_MS = 20000;           // cevap, Telegram'a "tamam" dedikten sonraki 30 saniyeye sığmalı
 const MAX_VOICE_SECONDS = 120;
@@ -319,13 +321,18 @@ async function cmdCanvas(ctx, format) {
   }
 }
 
-// Bekleyen ödevler: panelin önbelleği tazeyse oradan (Canvas'a gidilmez), değilse Canvas'tan okunur.
-async function pendingHomework(c) {
+// Bekleyen ödevler: panelin önbelleği tazeyse oradan, değilse kendi 10 dakikalık önbelleğinden, o da yoksa Canvas'tan.
+// Panel kapalıyken panelin önbelleği hiç dolmaz; sohbet, inisiyatif ve kestirmeler her seferinde Canvas'a gitmesin.
+export async function pendingHomework(c) {
   const hit = await c.cache?.get("canvas").catch(() => null);
   if (hit?.ok && Array.isArray(hit.homework)) return hit.homework;
+  const own = await c.cache?.get(HOMEWORK_CACHE).catch(() => null);
+  if (Array.isArray(own)) return own;
   if (!c.canvas) return [];
   const { courses, assignments } = await canvasData(c);
-  return homeworkItems(courses, assignments, c.now);
+  const list = homeworkItems(courses, assignments, c.now);
+  await c.cache?.put(HOMEWORK_CACHE, list, HOMEWORK_TTL).catch(() => {});
+  return list;
 }
 
 // Programdaki ders kodlarının Canvas'taki adlarını bulur. Canvas'a ulaşılamazsa boş döner (sadece kod gösterilir).
@@ -711,7 +718,7 @@ function context(env, now = Date.now(), origin = null) {
       put: (name, value, ttl) => pcCall(env, "cput", { name, value, ttl }),
     } : null,
   };
-  ctx.homework = () => pendingHomework(ctx);   // bekleyen ödevler (inisiyatif): panelin önbelleğinden ya da Canvas'tan
+  ctx.homework = () => pendingHomework(ctx);   // bekleyen ödevler (sohbet, inisiyatif): önbellekten ya da Canvas'tan
   return ctx;
 }
 

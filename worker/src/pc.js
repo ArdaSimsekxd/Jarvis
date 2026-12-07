@@ -2,7 +2,7 @@
 // Durable Object'e (PcHub) WebSocket ile bağlanır. Bot bir iş gönderir, program yapar ve sonucu yazar.
 // Program bağlantıyı kendisi açtığı için modemde ayar gerekmez. Yalnızca programın tanıdığı işler yapılır.
 import { esc, isQuiet, plain, trParts } from "./logic.js";
-import { PANEL_KEY } from "./panel.js";
+import { PANEL_KEY, panelClosed } from "./panel.js";
 import { addUse } from "./kota.js";
 import { makeVapidKeys, sendPush, trustedEndpoint } from "./webpush.js";
 
@@ -533,7 +533,9 @@ export class PcHub {
   }
 
   // Bütün kayıtlı cihazlara bildirim. Silinmiş abonelikler (404/410) bırakılır.
+  // Panel kapalıyken hiçbir bildirim gitmez (kayıp modu dahil): Telegram mesajı sessize alınmasın, normal çalsın.
   async pushAll(data) {
+    if (panelClosed(this.env)) return { sent: 0 };
     const storage = this.state.storage;
     const subs = (await storage.get("subs")) ?? [];
     if (!subs.length) return { sent: 0 };

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
-import { aiTalk, handleMessage } from "../src/index.js";
+import { mock, test } from "node:test";
+import { aiTalk, handleMessage, pendingHomework } from "../src/index.js";
 import { HISTORY_KEY, plannerPrompt } from "../src/brain.js";
 import { aiText } from "../src/ai.js";
 import { AKLIMDA_KEY } from "../src/aklimda.js";
@@ -201,4 +201,49 @@ test("sohbet modeli: hata ya da boş cevapta planlayıcının modeli denenir", a
 
   const same = { AI_MODEL: "@cf/meta/llama-3.3-70b-instruct-fp8-fast", AI: { run: async () => { throw new Error("kota"); } } };
   await assert.rejects(aiTalk(same, []), /kota/);
+});
+
+test("sohbet: panel kapalıyken de bekleyen ödevleri bilir; Canvas yavaşsa beklemez", async () => {
+  const due = trToMs(2026, 11, 18, 23, 59);
+  const ctx = fakeCtx();
+  ctx.schedule = {};
+  ctx.cache = { get: async () => null };   // panelin önbelleği boş (panel kapalı)
+  ctx.homework = async () => [{ due, overdue: false, course: "EE452", name: "Lab 3" }];
+  assert.match(await aboutUser(ctx, "bu hafta neye odaklanayım"), /Bekleyen ödevler: EE452 Lab 3/);
+
+  ctx.homework = async () => { throw new Error("canvas 500"); };
+  assert.equal(await aboutUser(ctx, "merhaba"), "", "Canvas'a ulaşılamazsa sohbet ödevsiz devam eder");
+
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    ctx.homework = () => new Promise(() => {});   // hiç cevap vermeyen Canvas
+    const about = aboutUser(ctx, "merhaba");
+    mock.timers.tick(3000);
+    assert.equal(await about, "");
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("bekleyen ödevler: panelin önbelleği, yoksa 10 dakikalık kendi önbelleği, o da yoksa Canvas", async () => {
+  const store = new Map(), puts = [];
+  const canvasCalls = [];
+  const c = {
+    now: NOW,
+    cache: { get: async (name) => store.get(name) ?? null, put: async (name, value, ttl) => { puts.push([name, ttl]); store.set(name, value); } },
+    canvas: async (path) => {
+      canvasCalls.push(path);
+      if (path.startsWith("courses?")) return [{ id: 7, course_code: "EE452 Sinyaller" }];
+      return [{ id: 1, name: "Lab 3", due_at: new Date(NOW + 2 * 864e5).toISOString(), submission: { workflow_state: "unsubmitted" } }];
+    },
+  };
+  const first = await pendingHomework(c);
+  assert.deepEqual(first.map((h) => h.name), ["Lab 3"]);
+  assert.deepEqual(puts, [["odevler", 600]]);
+  const calls = canvasCalls.length;
+  assert.deepEqual(await pendingHomework(c), first);
+  assert.equal(canvasCalls.length, calls, "10 dakika içinde Canvas'a yeniden gidilmez");
+
+  store.set("canvas", { ok: true, homework: [{ name: "panelden" }] });
+  assert.deepEqual((await pendingHomework(c)).map((h) => h.name), ["panelden"], "panel açıkken onun önbelleği kullanılır");
 });

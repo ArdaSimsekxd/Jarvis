@@ -122,6 +122,19 @@ test("hub: bildirim abonelikleri ve gönderme", async () => {
   assert.equal(state.data.has("subs"), false);
 });
 
+test("hub: panel kapalıyken hiçbir bildirim gitmez (kayıp modu ve telefonumu bul dahil)", async () => {
+  const state = fakeState();
+  const hub = new PcHub(state, { PANEL: "kapali" });
+  const { sub } = await fakeSubscription();
+  await state.storage.put("subs", [sub]);
+  const calls = [];
+  hub.pushFetch = async (url) => { calls.push(url); return new Response("", { status: 201 }); };
+  assert.deepEqual(await call(hub, "push", { title: "⏰ Hatırlatma", body: "Kütüphane" }), { sent: 0 });
+  assert.deepEqual(await hub.pushAll({ title: "🚨 Kayıp modu", body: "1. rapor" }), { sent: 0 }, "Telegram mesajı sessize alınmaz");
+  assert.deepEqual(calls, []);
+  assert.deepEqual(state.data.get("subs"), [sub], "abonelikler silinmez: panel açılınca bildirimler geri gelir");
+});
+
 function fakeKv(init = {}) {
   const values = new Map(Object.entries(init));
   return { values, async get(k) { return values.get(k) ?? null; }, async put(k, v) { values.set(k, v); } };
