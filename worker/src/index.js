@@ -25,6 +25,7 @@ import { cmdKestirme, cmdSiri, handleAsk, handleKestirme } from "./kestirme.js";
 import { cleanTranscript, goodbyeReply, isGoodbye, speechHint, spoken } from "./ses.js";
 import { cmdInisiyatif, think } from "./inisiyatif.js";
 import { cmdTakip, sendFollowups } from "./takip.js";
+import { HOMEWORK_CACHE } from "./sohbet.js";
 
 export { PcHub } from "./pc.js";   // Durable Object: bilgisayar bağlantısı
 
@@ -36,6 +37,7 @@ const DAILY_KEYS = { morning: "sched:morning", evening: "sched:evening" };   // 
 const NAMES_KEY = "cache:coursenames";  // ders kodu -> adının ilk kelimesi (Canvas'tan, günde bir yenilenir)
 const NAMES_TTL = 24 * 60 * 60;
 const MAX_COURSES = 40;                // ücretsiz planda bir istekte en fazla 50 alt istek yapılabilir
+const HOMEWORK_TTL = 12 * 60 * 60;     // sohbetin bildiği ödevler: Canvas'tan en son okunanlar bu kadar saklanır
 const WARN_KEY = "sched:warn";         // anahtar uyarısının en son gönderildiği gün
 const AI_TIMEOUT_MS = 20000;           // cevap, Telegram'a "tamam" dedikten sonraki 30 saniyeye sığmalı
 const MAX_VOICE_SECONDS = 120;
@@ -325,11 +327,19 @@ async function cmdCanvas(ctx, format) {
   if (!ctx.canvas) return "Canvas bağlantısı henüz kurulmamış. <b>Botu kur</b> iş akışını bir kez çalıştırmak gerekiyor.";
   try {
     const { courses, assignments } = await canvasData(ctx);
+    await keepHomework(ctx, homeworkItems(courses, assignments, ctx.now));
     return format(courses, assignments, ctx.now);
   } catch (err) {
     console.error("canvas okunamadı", err?.message);
     return "Canvas'a şu an ulaşamadım, birazdan tekrar dener misin?";
   }
+}
+
+// Canvas'tan okunan bekleyen ödevler sohbet için saklanır (sohbet.js aboutUser). Sohbet Canvas'a kendisi gitmez:
+// 40 dersin istekleri bir mesajın alt istek sınırını zorlar. Panel kapalıyken bu kayıt inisiyatifin günde 4 okumasıyla
+// ve ödev, not sorulunca tazelenir.
+async function keepHomework(c, homework) {
+  await c.cache?.put(HOMEWORK_CACHE, { ok: true, homework, at: c.now }, HOMEWORK_TTL).catch(() => {});
 }
 
 // Bekleyen ödevler: panelin önbelleği tazeyse oradan (Canvas'a gidilmez), değilse Canvas'tan okunur.
@@ -338,7 +348,9 @@ async function pendingHomework(c) {
   if (hit?.ok && Array.isArray(hit.homework)) return hit.homework;
   if (!c.canvas) return [];
   const { courses, assignments } = await canvasData(c);
-  return homeworkItems(courses, assignments, c.now);
+  const homework = homeworkItems(courses, assignments, c.now);
+  await keepHomework(c, homework);
+  return homework;
 }
 
 // Programdaki ders kodlarının Canvas'taki adlarını bulur. Canvas'a ulaşılamazsa boş döner (sadece kod gösterilir).
