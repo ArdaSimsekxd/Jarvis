@@ -44,6 +44,28 @@ const SLASH_COMMAND = /(?<![\p{L}\d/:])\/[a-z]{2,}/iu;
 // Adı sızan işlem parametresiz bir okuma işiyse model aslında onu kastetmiştir: cevap yerine o iş yapılır.
 const LEAK_SAFE = ["fitness_liste", "aklimda_liste", "jarvis_durumu", "ani_defteri"];
 
+// Planlayıcının cevabı iç işlem adı ya da komut öneriyorsa gönderilmez; parametresiz bir okuma işiyse o iş yapılır.
+function guardLeak(plan) {
+  const leak = plan.reply ? leakedAction(plan.reply, { commands: true }) : null;
+  if (!leak) return;
+  console.error("planlayıcı cevabında işlem adı ya da komut vardı", leak.name ?? "komut");
+  if (leak.safe && !plan.actions.length) plan.actions = [{ ad: leak.name }];
+  plan.reply = "";
+}
+
+// İşi yapmadan yapılmış ya da yapılacak gibi konuşan cevap: "zaten gösterildi", "kontrol edeyim", "bakıyorum", "gösteremem".
+// Planlayıcı böyle derken islemler'i boş bırakırsa kullanıcı hiçbir şey görmez.
+const STALL = new RegExp([
+  "(zaten|daha once|az once|yukarida)\\b.{0,30}(goster|paylas|ilet|yazd|verd)",
+  "\\bkontrol ed(eyim|iyorum|ecegim)",
+  "\\b(bak|goster|getir|ogren|listel|hazirl|ilet)(ayim|eyim|ayayim|eyeyim|iyorum|acagim|ecegim)\\b",
+  "\\bhemen (bak|kontrol|goster|getir)",
+  "\\bgosterem(em|iyorum)",
+].join("|"));
+export const stalls = (text) => STALL.test(plain(text));
+
+const RETRY_NOTE = "(Sistem notu, kullanıcıdan değil) Bir işi yapacağını ya da zaten yaptığını söyledin ama islemler boş kaldı, bu yüzden kullanıcı hiçbir şey görmedi. Kullanıcının istediği yukarıdaki işlemlerden biriyle yapılabiliyorsa onu şimdi islemler'e yaz; daha önce gösterilmiş olsa bile yeniden göster, kullanıcı her istediğinde görmeli. Yalnızca gerçekten eksik bir bilgi varsa cevap'ta kısa bir soru sor. Yalnızca JSON yaz.";
+
 // Metinde iç işlem adı (ya da commands ise "/fitness" gibi bir komut) var mı? Dönen: { name, safe } ya da null
 export function leakedAction(text, { commands = false } = {}) {
   const s = String(text ?? "");
@@ -191,6 +213,7 @@ Yapabildiğin işlemler:
 
 Kurallar:
 - Mesaj bu işlemlerle karşılanabiliyorsa islemler'e yaz ve cevap'ı boş bırak. Birden çok işlem yazabilirsin.
+- Bilgiyi her istendiğinde yeniden göster: daha önce gösterilmiş olsa bile ("tekrar göster", "bir daha", aynı soru yeniden) işlemi yeniden yaz. Önceki konuşmadaki "(… bilgisi gösterildi)" satırları yalnızca bağlamdır. Asla "zaten gösterildi", "kontrol edeyim", "bakıyorum" gibi bir cevapla işi bırakma: bir şeyi yapacağını söylüyorsan o işlem islemler'de olmalı.
 - Kullanıcı "evet", "olur", "yap", "bak" gibi kısa bir onay verirse önceki konuşmada Jarvis'in teklif ettiği işi yap (ör. "İstersen internete bakayım mı?" sorusuna "evet": internet_ara).
 - cevap'ı karşındaki bir insanla konuşur gibi, doğal bir Türkçeyle yaz. Kullanıcıya asla komut ("/" ile başlayan bir şey) ya da işlem adı (fitness_liste, hatirlatma_ekle gibi) yazma ve önerme; işlem adları yalnızca islemler içindir. Kullanıcı yapabildiğin bir işi istiyorsa nasıl yapılacağını anlatma, işlemi yaz.
 - "Bu hafta beni ne bekliyor?" gibi genel sorularda gerekli hepsini yaz: dersler (gun_sayisi 7), odevler, tarihler, hatirlatmalar, fitness_liste. Mail sorulmadıysa mailler'i ekleme.
@@ -578,12 +601,23 @@ export async function converse(input, ctx, run, { context = "", quiet = false, s
     return quiet ? [] : [AI_DOWN];
   }
 
-  // Cevap iç işlem adı ya da komut öneriyorsa gönderilmez; parametresiz bir okuma işiyse o iş yapılır.
-  const leak = plan.reply ? leakedAction(plan.reply, { commands: true }) : null;
-  if (leak) {
-    console.error("planlayıcı cevabında işlem adı ya da komut vardı", leak.name ?? "komut");
-    if (leak.safe && !plan.actions.length) plan.actions = [{ ad: leak.name }];
-    plan.reply = "";
+  guardLeak(plan);
+  // İşi yapmadan "zaten gösterildi" ya da "kontrol edeyim" dediyse planlayıcıya bir kez daha, işlemi yazması söylenerek sorulur.
+  if (!plan.actions.length && !plan.chat && stalls(plan.reply)) {
+    console.error("planlayıcı işi yapmadan cevap verdi, yeniden soruldu");
+    try {
+      const again = parsePlan(await askJson(ctx, [
+        ...messages,
+        { role: "assistant", content: JSON.stringify({ islemler: [], cevap: plan.reply }) },
+        { role: "user", content: RETRY_NOTE },
+      ], PLAN_SCHEMA, 700));
+      guardLeak(again);
+      plan = again;
+    } catch (err) {
+      console.error("yeniden sorulamadı", err?.message);
+    }
+    // Hâlâ yalnızca söz veriyorsa (soru da sormuyorsa) gönderilmez: "anlayamadım" denir
+    if (!plan.actions.length && !plan.chat && stalls(plan.reply) && !plan.reply.trim().endsWith("?")) plan.reply = "";
   }
   const dropped = new Set([...(context ? ["hafiza_kaydet", "bilgisayar"] : []), ...skip]);   // fotoğraf zaten kaydedildi
   const actions = plan.actions.filter((a) => !dropped.has(a.ad));
