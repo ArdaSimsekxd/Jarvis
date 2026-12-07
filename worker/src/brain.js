@@ -641,7 +641,7 @@ export async function converse(input, ctx, run, { context = "", quiet = false, s
     } catch (err) {
       console.error("yeniden sorulamadı", err?.message);
     }
-    // Hâlâ yalnızca söz veriyorsa (soru da sormuyorsa) gönderilmez: "anlayamadım" denir
+    // Hâlâ yalnızca söz veriyorsa (soru da sormuyorsa) gönderilmez: cevabı taslaksız sohbet modeli yazar, o da olmazsa "anlayamadım"
     if (!plan.actions.length && !plan.chat && stalls(plan.reply) && !plan.reply.trim().endsWith("?")) plan.reply = "";
   }
   const dropped = new Set([...(context ? ["hafiza_kaydet", "bilgisayar"] : []), ...skip]);   // fotoğraf zaten kaydedildi
@@ -651,8 +651,11 @@ export async function converse(input, ctx, run, { context = "", quiet = false, s
   const steps = toSteps(actions, ctx.now, message);
   if (!steps.length) {
     if (quiet && !plan.reply && !plan.chat) return [];
-    // Sohbet: asıl cevabı sohbet modeli yazar; olmazsa aşağıda planlayıcının kısa cevabı gider.
-    const answer = plan.chat ? await chatAnswer(ctx, { message, content, history, persona: persona ? PERSONA : "", started }) : "";
+    // İş yoksa cevabı her zaman sohbet modeli, Jarvis'in ağzından yazar; planlayıcının kısa cevabı (sohbet değilse,
+    // ör. eksik bilgiyi soran bir soru) ona taslak olur. Sohbet modeli cevap veremezse aşağıda o kısa cevap gider.
+    const answer = await chatAnswer(ctx, {
+      message, content, history, persona: persona ? PERSONA : "", started, draft: plan.chat ? "" : plan.reply,
+    });
     if (answer) {
       // Fotoğraftaki yazıya dayanan cevap geçmişe girmez (aşağıdaki kuralla aynı nedenle)
       await remember(ctx, history, message, context ? "(fotoğraf hakkında cevap verildi)" : answer);
