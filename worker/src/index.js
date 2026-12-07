@@ -6,7 +6,7 @@ import {
 import { cmdFitness, runFitness } from "./fitness.js";
 import { MODEL, SPEECH_MODEL, VISION_FALLBACK, VISION_MODEL, cmdKisilik, cmdYeni, converse, parseSeen, personaOn, rememberOwn } from "./brain.js";
 import { aiText } from "./ai.js";
-import { callNeurons, isQuotaError, quotaDay, quotaWarning } from "./kota.js";
+import { callNeurons, cmdKota, isQuotaError, quotaDay, quotaWarning } from "./kota.js";
 import { MAX_NOTES, addNote, cmdHafiza, cmdNot, makeNote, noteData } from "./memory.js";
 import { cmdTarihler, scanDates } from "./dates.js";
 import { cmdAra, cmdOzetle } from "./web.js";
@@ -443,6 +443,7 @@ async function runCommand(cmd, ctx) {
   if (["kisilik", "kişilik", "jarvis"].includes(cmd.command)) return cmdKisilik(cmd.args, ctx);
   if (["yeni", "yenisohbet"].includes(cmd.command)) return cmdYeni(cmd.args, ctx);
   if (["durum", "sistem", "saglik"].includes(cmd.command)) return cmdDurum(cmd.args, ctx);
+  if (["kota", "kotam"].includes(cmd.command)) return cmdKota(cmd.args, ctx);
   if (["hava", "havadurumu"].includes(cmd.command)) return cmdHava(cmd.args, ctx);
   if (["kestirme", "kestirmeler", "tetik", "iphone"].includes(cmd.command)) return cmdKestirme(cmd.args, ctx);
   if (["siri", "heysiri"].includes(cmd.command)) return cmdSiri(cmd.args, ctx);

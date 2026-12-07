@@ -94,6 +94,13 @@ export function quotaLine(state, nowMs) {
     + `Kalan: ${left(s)}. Gece 03:00'te yenilenir.`;
 }
 
+// "/kota": yalnızca bugünkü harcama. /durum'un aksine yapay zekâya deneme sorusu sormaz, kota harcamaz.
+export async function cmdKota(args, ctx) {
+  if (!ctx.quota) return "📊 Kota sayılmıyor: yapay zekâ ya da sayacı kurulu değil.";
+  const use = await ctx.quota().catch(() => undefined);
+  return use === undefined ? "📊 Kota sayacı şu an okunamadı, birazdan yeniden sorar mısın?" : quotaLine(use, ctx.now);
+}
+
 // %80'i geçince giden uyarı
 export function quotaWarning(state) {
   const pct = Math.min(100, Math.round(((state?.n ?? 0) / DAILY_NEURONS) * 100));

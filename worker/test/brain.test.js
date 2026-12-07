@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { handleMessage } from "../src/index.js";
-import { AI_DOWN, HISTORY_KEY, PENDING_KEY, PLAN_SCHEMA, leakedAction, parsePlan, plannerPrompt, toSteps } from "../src/brain.js";
+import { AI_DOWN, HISTORY_KEY, PENDING_KEY, PLAN_SCHEMA, leakedAction, parsePlan, plannerPrompt, rescueAction, toSteps } from "../src/brain.js";
 import { STATE_KEY } from "../src/fitness.js";
 import { MAIL_KEY, formatMails, splitText, trToMs } from "../src/logic.js";
 
@@ -233,7 +233,7 @@ test("işi yapmadan 'zaten gösterildi' ya da 'kontrol edeyim' derse bir kez dah
   const ctx = fakeCtx([
     plan([], { cevap: "Hatırlatmalarınız zaten gösterildi efendim." }),
     plan([{ ad: "hatirlatmalar" }]),
-    plan([], { cevap: ":) Kotanızı öğrenmek için durumu kontrol edeyim efendim." }),
+    plan([], { cevap: ":) Durumunuzu öğrenmek için kontrol edeyim efendim." }),
     plan([], { cevap: "Hemen bakıyorum." }),
     plan([], { cevap: "Hangi günün yemeğini göstereyim?" }),
     plan([], { cevap: "Hangi günün yemeğini göstereyim?" }),
@@ -247,13 +247,44 @@ test("işi yapmadan 'zaten gösterildi' ya da 'kontrol edeyim' derse bir kez dah
   assert.deepEqual(retry.at(-2), { role: "assistant", content: JSON.stringify({ islemler: [], cevap: "Hatırlatmalarınız zaten gösterildi efendim." }) });
   assert.match(retry.at(-1).content, /islemler boş kaldı[\s\S]*daha önce gösterilmiş olsa bile yeniden göster/);
 
-  await handleMessage(msg("kotamı göster"), ctx);   // ikinci kez de yalnızca söz verirse gönderilmez
+  await handleMessage(msg("durumumu göster"), ctx);   // ikinci kez de yalnızca söz verirse gönderilmez
   assert.equal(ctx.sent.at(-1), "Bunu tam anlayamadım. Biraz daha açık anlatır mısın?");
   await handleMessage(msg("yemeği göster"), ctx);    // gerçekten eksik bilgi soruluyorsa soru gider
   assert.equal(ctx.sent.at(-1), "Hangi günün yemeğini göstereyim?");
   await handleMessage(msg("teşekkürler"), ctx);      // sıradan cevapta yeniden sorulmaz
   assert.equal(ctx.sent.at(-1), "Rica ederim!");
   assert.equal(ctx.asked.length, 7);
+});
+
+test("kota sorusu: planlayıcı işlem seçmese de kota gösterilir, yeniden sorulmaz", async () => {
+  const ctx = fakeCtx([
+    plan([], { cevap: "" }),
+    plan([], { cevap: "Kotanızın ne kadar kaldığını öğrenmek için kontrol edeyim efendim." }),
+    plan([{ ad: "kota" }]),
+    plan([], { cevap: "Elbette.", sohbet: "evet" }),
+  ]);
+  ctx.quota = async () => ({ day: "2026-11-14", n: 2000, calls: 15 });
+  for (const text of ["Kota ne durumda", "Kullanım kotam ne durumda?", "kaç mesaj hakkım kaldı", "kotamı göster"]) {
+    await handleMessage(msg(text), ctx);
+    assert.match(ctx.sent.at(-1), /Bugünkü kota: yaklaşık %20 kullanıldı/, text);
+  }
+  assert.equal(ctx.asked.length, 4, "her mesaj için planlayıcıya bir kez sorulur");
+  assert.deepEqual(toSteps([{ ad: "kota" }], NOW), [{ type: "run", command: "kota", args: "" }]);
+  assert.match(plannerPrompt(NOW, []), /\{"ad":"kota"\} bugünkü yapay zekâ kullanım kotası/);
+  assert.match(plannerPrompt(NOW, []), /Yalnızca kota soruluyorsa bu değil, kota'dır/);
+});
+
+test("okuma isteği mesajdaki kelimeden anlaşılır; değiştirme istekleri tahmin edilmez", () => {
+  assert.equal(rescueAction("Kota ne durumda"), "kota");
+  assert.equal(rescueAction("KOTAM?"), "kota");
+  assert.equal(rescueAction("Fitness listemi göster."), "fitness_liste");
+  assert.equal(rescueAction("fitness randevum var mı?"), "fitness_liste");
+  assert.equal(rescueAction("Aklımda neler var?"), "aklimda_liste");
+  assert.equal(rescueAction("fitness randevumu iptal et"), null);
+  assert.equal(rescueAction("aklımdakilere süt ekle"), null);
+  assert.equal(rescueAction("fitness bugün çok yorucuydu"), null);
+  assert.equal(rescueAction("nasılsın?"), null);
+  assert.equal(rescueAction("internet kotam ne kadar kaldı?"), null, "yapay zekâ kotası değil");
 });
 
 test("geçmişteki sızmış cevap planlayıcıya gitmez; sıradan kelime ve adresler sızıntı sayılmaz", () => {

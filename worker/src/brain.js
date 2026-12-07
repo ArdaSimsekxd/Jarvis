@@ -33,7 +33,7 @@ const ACTIONS = [
   "yemek", "dersler", "odevler", "notlar", "mailler", "hatirlatma_ekle", "hatirlatmalar", "hatirlatma_sil",
   "fitness_ekle", "fitness_liste", "fitness_iptal", "fitness_istek_sil", "hafiza_kaydet", "hafiza_ara", "hafiza_sil", "tarihler",
   "internet_ara", "sayfa_ozetle", "bilgisayar", "deprem", "kargo", "telefonu_bul", "nobetci_eczane", "kisilik", "otobus", "tramvay", "aklimda_ekle", "aklimda_liste", "aklimda_bitti", "ani_defteri",
-  "jarvis_durumu", "sohbet_sifirla", "hava", "kestirme", "siri", "inisiyatif", "takip",
+  "jarvis_durumu", "kota", "sohbet_sifirla", "hava", "kestirme", "siri", "inisiyatif", "takip",
 ];
 
 // Planlayıcı bazen işlemi yapmak yerine kullanıcıya iç işlem adını önerir ("Fitness_liste yazıp kontrol edebilirsiniz").
@@ -65,6 +65,22 @@ const STALL = new RegExp([
 export const stalls = (text) => STALL.test(plain(text));
 
 const RETRY_NOTE = "(Sistem notu, kullanıcıdan değil) Bir işi yapacağını ya da zaten yaptığını söyledin ama islemler boş kaldı, bu yüzden kullanıcı hiçbir şey görmedi. Kullanıcının istediği yukarıdaki işlemlerden biriyle yapılabiliyorsa onu şimdi islemler'e yaz; daha önce gösterilmiş olsa bile yeniden göster, kullanıcı her istediğinde görmeli. Yalnızca gerçekten eksik bir bilgi varsa cevap'ta kısa bir soru sor. Yalnızca JSON yaz.";
+
+// Planlayıcı açık bir okuma isteğini hiçbir işleme bağlayamazsa (cevabı boş, söz veren ya da verisiz bir sohbet cevabı)
+// mesajdaki kelimelere bakılır: "kota ne durumda?", "fitness listemi göster", "aklımda neler var?". Yalnızca parametresiz
+// okuma işleri; ekleme, silme ve iptal tahminle yapılmaz. ask: konu kelimesinin yanında bir "göster/ne var" sorusu da gerekir.
+const ASKS = /(goster|listele|\bliste|\bneler\b|\bne var\b|\bvar mi\b|ne durumda|\bnedir\b|ne kadar|\bkac\b)/;
+const CHANGES = /\b(ekle|sil|iptal|kaldir|bitir|bitti|kaydet|ayarla)/;   // bir şeyi değiştirmek isteniyorsa tahmin edilmez
+const RESCUE = [
+  { ad: "kota", topic: /\bkota/, not: /(internet|mobil|\bgb\b|\bmb\b|ders|erasmus|kontenjan)/ },   // başka kotalar değil
+  { ad: "fitness_liste", topic: /\bfitness|\bspor salon/, ask: true },
+  { ad: "aklimda_liste", topic: /\baklimda/, ask: true },
+];
+export function rescueAction(message) {
+  const s = plain(message);
+  if (CHANGES.test(s)) return null;
+  return RESCUE.find((r) => r.topic.test(s) && !r.not?.test(s) && (!r.ask || ASKS.test(s)))?.ad ?? null;
+}
 
 // Metinde iç işlem adı (ya da commands ise "/fitness" gibi bir komut) var mı? Dönen: { name, safe } ya da null
 export function leakedAction(text, { commands = false } = {}) {
@@ -204,7 +220,8 @@ Yapabildiğin işlemler:
 - {"ad":"otobus","metin":""} Kayseri'de şehir içi otobüsün durağa kaç dakikada geleceği ("okul durağına otobüs ne zaman gelir?", "7548'e hangi otobüsler geliyor?", "otobüs kaç dakikada gelir?"). metin kayıtlı durağın adı (ör. "okul") ya da durak numarası; söylenmediyse boş. Yakındaki durak sorulduysa "yakin".
 - {"ad":"tramvay","metin":""} Kayseri'de tramvayın durağa kaç dakikada geleceği ("İldem'e tramvay ne zaman gelir?", "Cumhuriyet Meydanı tramvay"). metin durağın adı (ör. "Cumhuriyet Meydanı"); söylenmediyse boş.
 - {"ad":"telefonu_bul","metin":""} kullanıcının telefonunu (iPhone) birkaç dakika sesli bildirimle çaldırır ("telefonumu bulamıyorum", "telefonumu çaldır"). Durdurmak için metin "dur".
-- {"ad":"jarvis_durumu"} Jarvis'in kendi durumu: Canvas ve mail kontrolü, sabah özeti ve akşam önizlemesi en son ne zaman çalıştı, yapay zekâ çalışıyor mu, bugünkü yapay zekâ kotasından ne kadar kaldı, eksik kurulum var mı ("sistem durumu", "her şey yolunda mı?", "bildirimler neden gelmiyor?", "Canvas kontrolü çalışıyor mu?", "kotam ne kadar kaldı?"). Bilgisayarın durumu soruluyorsa bu değil, bilgisayar "durum"dur.
+- {"ad":"jarvis_durumu"} Jarvis'in kendi durumu: Canvas ve mail kontrolü, sabah özeti ve akşam önizlemesi en son ne zaman çalıştı, yapay zekâ çalışıyor mu, bugünkü yapay zekâ kotasından ne kadar kaldı, eksik kurulum var mı ("sistem durumu", "her şey yolunda mı?", "bildirimler neden gelmiyor?", "Canvas kontrolü çalışıyor mu?"). Bilgisayarın durumu soruluyorsa bu değil, bilgisayar "durum"dur. Yalnızca kota soruluyorsa bu değil, kota'dır.
+- {"ad":"kota"} bugünkü yapay zekâ kullanım kotası: ne kadarı harcandı, kaç mesajlık hak kaldı, ne zaman yenilenir ("kota ne durumda?", "kullanım kotam ne durumda?", "kotamı göster", "kotam ne kadar kaldı?", "kaç mesaj hakkım kaldı?").
 - {"ad":"siri"} "Hey Siri, Jarvis" kurulumu: Siri'ye konuşarak Jarvis'e sorma, cevabı sesli dinleme ("Siri ile nasıl konuşurum?", "Siri'den Jarvis'e sor", "sesli asistan kur").
 - {"ad":"kestirme"} iPhone'daki Kestirmeler otomasyonlarının kurulumu ve bağlantıları: alarm kapanınca, okula ya da eve varınca Jarvis'in kendiliğinden yazması ("alarmı kapatınca günaydın desin", "okula varınca haber ver", "iPhone otomasyonu nasıl kurulur?").
 - {"ad":"inisiyatif","metin":""} Jarvis'in sorulmadan, kendiliğinden yazması. metin tam olarak şunlardan biri: "" (açık mı, son düşünceleri; "neden bir şey yazmadın?"), "kapat" (kendiliğinden yazmasın), "ac", "simdi" (şimdi durumu gözden geçirip söylemeye değer bir şey var mı bak: "bugün dikkat etmem gereken bir şey var mı?", "gözden kaçırdığım bir şey var mı?").
@@ -415,6 +432,8 @@ export function toSteps(actions, nowMs, message = "") {
       steps.push({ type: "run", command: "ani", args: day !== null ? dateKey(day) : last ? "son" : "" });
     } else if (a.ad === "jarvis_durumu") {
       steps.push({ type: "run", command: "durum", args: "" });
+    } else if (a.ad === "kota") {
+      steps.push({ type: "run", command: "kota", args: "" });
     } else if (a.ad === "hava") {
       steps.push({ type: "run", read: true, command: "hava", args: dayArg(day ?? today) });
     } else if (a.ad === "kestirme") {
@@ -602,6 +621,12 @@ export async function converse(input, ctx, run, { context = "", quiet = false, s
   }
 
   guardLeak(plan);
+  // Hiçbir işlem seçilmedi ama mesaj açıkça bir okuma isteği: o iş yapılır, planlayıcıya yeniden sorulmaz
+  const rescued = plan.actions.length ? null : rescueAction(message);
+  if (rescued) {
+    console.error("planlayıcı işlem seçmedi, mesajdaki kelimeden yapıldı", rescued);
+    plan = { ...plan, actions: [{ ad: rescued }], reply: "", chat: false };
+  }
   // İşi yapmadan "zaten gösterildi" ya da "kontrol edeyim" dediyse planlayıcıya bir kez daha, işlemi yazması söylenerek sorulur.
   if (!plan.actions.length && !plan.chat && stalls(plan.reply)) {
     console.error("planlayıcı işi yapmadan cevap verdi, yeniden soruldu");
