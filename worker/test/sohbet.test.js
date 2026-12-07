@@ -5,7 +5,7 @@ import { HISTORY_KEY, plannerPrompt } from "../src/brain.js";
 import { aiText } from "../src/ai.js";
 import { AKLIMDA_KEY } from "../src/aklimda.js";
 import { MEMORY_KEY } from "../src/memory.js";
-import { aboutUser, chatHtml, chatParts, chatPrompt, pastTurns } from "../src/sohbet.js";
+import { aboutUser, chatHtml, chatParts, chatPrompt, pastTurns, resultPrompt } from "../src/sohbet.js";
 import { trToMs } from "../src/logic.js";
 
 const NOW = trToMs(2026, 11, 16, 8, 30);   // Pazartesi 16.11.2026 08:30
@@ -82,11 +82,43 @@ test("sohbet: sohbet modeli cevap veremezse planlayıcının kısa cevabı gider
   assert.deepEqual(none.sent, ["Kısa."]);
 });
 
-test("sohbet: planlayıcı sohbet demezse sohbet modeli çağrılmaz", async () => {
-  const ctx = fakeCtx([{ islemler: [], yorum: "", cevap: "Hangi gün?" }]);
+test("sohbet: planlayıcı sohbet demese de cevabı sohbet modeli yazar, kısa cevap taslak olur", async () => {
+  const ctx = fakeCtx([{ islemler: [], yorum: "", cevap: "Hangi gün?" }], "Olur, hangi gün için hatırlatayım?");
   await handleMessage(msg("hatırlat"), ctx);
-  assert.deepEqual(ctx.sent, ["Hangi gün?"]);
-  assert.equal(ctx.talked.length, 0);
+  assert.deepEqual(ctx.sent, ["Olur, hangi gün için hatırlatayım?"]);
+  assert.match(ctx.talked[0].messages[0].content, /kısa bir taslak cevap var: "Hangi gün\?"/);
+
+  const none = fakeCtx([{ islemler: [], yorum: "", cevap: "Hangi gün?" }], null);   // sohbet modeli yoksa kısa cevap gider
+  await handleMessage(msg("hatırlat"), none);
+  assert.deepEqual(none.sent, ["Hangi gün?"]);
+
+  const talk = fakeCtx([chat("Kısa.")]);   // sohbetse planlayıcının tek cümlesi taslak olmaz
+  await handleMessage(msg("canım sıkılıyor"), talk);
+  assert.doesNotMatch(talk.talked[0].messages[0].content, /taslak/);
+});
+
+test("sohbet: planlayıcı işi yapmadan söz verirse 'anlayamadım' yerine Jarvis kendisi konuşur", async () => {
+  const ctx = fakeCtx([
+    { islemler: [], yorum: "", cevap: "Hemen kontrol edeyim." },
+    { islemler: [], yorum: "", cevap: "Bakıyorum efendim." },
+  ], "Tam neyi merak ettiğini çıkaramadım: derslerini mi, ödevlerini mi?");
+  await handleMessage(msg("durumum nasıl"), ctx);
+  assert.deepEqual(ctx.sent, ["Tam neyi merak ettiğini çıkaramadım: derslerini mi, ödevlerini mi?"]);
+  assert.doesNotMatch(ctx.talked[0].messages[0].content, /taslak/, "söz veren cevap taslak olmaz");
+});
+
+test("sohbet: Jarvis fikrini söyleyen bir konuşma arkadaşı gibi konuşur, sonuçlara da yorum katar", () => {
+  const prompt = chatPrompt(NOW, "", "");
+  assert.match(prompt, /konuşma arkadaşısın/);
+  assert.match(prompt, /Bir komut botu değilsin/);
+  assert.match(prompt, /mesajın altındaki duyguya ve ihtiyaca da karşılık ver/);
+  assert.match(prompt, /kendi görüşünü açıkça söyle/);
+  assert.match(prompt, /Robot gibi kalıplar kullanma/);
+  assert.match(prompt, /Bakıyormuş gibi de yapma/);
+  const result = resultPrompt(NOW, "");
+  assert.match(result, /kısa bir yorum ya da öneri ekle/);
+  assert.match(result, /Yorumun bilgiyi değiştirmesin/);
+  assert.match(result, /Robot gibi kalıplar kullanma/);
 });
 
 test("sohbet: planlayıcı son 4 mesajı kısaltılmış görür, sohbet modeli son 8'i", async () => {
