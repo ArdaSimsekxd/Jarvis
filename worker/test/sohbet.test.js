@@ -113,12 +113,13 @@ test("sohbet: Jarvis fikrini söyleyen bir konuşma arkadaşı gibi konuşur, so
   assert.match(prompt, /Bir komut botu değilsin/);
   assert.match(prompt, /mesajın altındaki duyguya ve ihtiyaca da karşılık ver/);
   assert.match(prompt, /kendi görüşünü açıkça söyle/);
-  assert.match(prompt, /Robot gibi kalıplar kullanma/);
+  assert.match(prompt, /"Bir yapay zekâ olarak..."/);
+  assert.doesNotMatch(prompt, /yardımcı olabilirim/, "Jarvis cümleleri yasak değil");
   assert.match(prompt, /Bakıyormuş gibi de yapma/);
   const result = resultPrompt(NOW, "");
   assert.match(result, /kısa bir yorum ya da öneri ekle/);
   assert.match(result, /Yorumun bilgiyi değiştirmesin/);
-  assert.match(result, /Robot gibi kalıplar kullanma/);
+  assert.match(result, /"bu size kalmış" deyip geçme/);
 });
 
 test("sohbet: planlayıcı son 4 mesajı kısaltılmış görür, sohbet modeli son 8'i", async () => {
