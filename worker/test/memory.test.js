@@ -246,7 +246,9 @@ test("konuşarak silme önce onay ister", async () => {
   assert.equal(ctx.kv.values.has(PENDING_KEY), false);
 
   await handleMessage(msg("staj notunu sil"), ctx);
-  assert.match(ctx.sent.pop(), /birden çok not var[\s\S]*#3[\s\S]*#2[\s\S]*\/hafiza sil 3/);
+  const many = ctx.sent.pop();
+  assert.match(many, /birden çok not var[\s\S]*#3[\s\S]*#2[\s\S]*Hangisini sileyim\?$/);
+  assert.doesNotMatch(many, /\/hafiza/, "komut önerilmez");
 });
 
 test("plan adımları ve görme modelinin cevabı", () => {

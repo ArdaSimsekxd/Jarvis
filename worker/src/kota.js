@@ -6,8 +6,9 @@ import { aiText } from "./ai.js";
 
 export const DAILY_NEURONS = 10000;
 export const WARN_SHARE = 0.8;    // bu orana gelince günde bir kez Telegram'dan uyarılır
-// Bir mesajın kabaca maliyeti (planlayıcının istemi uzun; sohbet modeli ucuz). Kalan mesaj sayısını tahmin etmek için.
-export const MESSAGE_NEURONS = { chat: 150, command: 120 };
+// Normal cümleyle yazılan bir mesajın kabaca maliyeti: planlayıcı (istemi uzun) + cevabı yazan sohbet modeli (ucuz).
+// İş isteyen mesajın sonucu da sohbet modeliyle anlatıldığı için iki tür mesaj aşağı yukarı aynı tutar. Kalan mesaj sayısı için.
+export const MESSAGE_NEURONS = 150;
 
 // neuron / milyon token: [girdi, çıktı]. Kaynak: developers.cloudflare.com/workers-ai/platform/pricing (Kasım 2026).
 // wrangler.toml'da model değişirse buraya da eklenmeli (test denetler). Bilinmeyen model en pahalıyla sayılır.
@@ -79,7 +80,7 @@ const thousands = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, 
 
 function left(state) {
   const rest = Math.max(0, DAILY_NEURONS - (state?.n ?? 0));
-  return `~${Math.floor(rest / MESSAGE_NEURONS.chat)} sohbet ya da ~${Math.floor(rest / MESSAGE_NEURONS.command)} komut mesajı`;
+  return `~${Math.floor(rest / MESSAGE_NEURONS)} mesaj`;
 }
 
 // /durum'daki satır
