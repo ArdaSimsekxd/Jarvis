@@ -11,7 +11,7 @@ import { MAX_NOTES, addNote, cmdHafiza, cmdNot, makeNote, noteData } from "./mem
 import { cmdTarihler, scanDates } from "./dates.js";
 import { cmdAra, cmdOzetle } from "./web.js";
 import { PC_FILE, WHERE_HEADER, cmdPc, placeOf } from "./pc.js";
-import { cmdBul, cmdPanel, handlePanel, homeworkItems, plainText } from "./panel.js";
+import { closedPanel, cmdBul, cmdPanel, handlePanel, homeworkItems, panelClosed, plainText } from "./panel.js";
 import { checkQuakes, cmdDeprem } from "./quake.js";
 import { checkCargo, cmdKargo } from "./cargo.js";
 import { cmdEczane } from "./pharmacy.js";
@@ -582,15 +582,16 @@ export async function runSchedule(ctx) {
 
 // Açık Jarvis uygulamalarına "bir şey değişti" der (ekran hemen yenilenir).
 async function notifyApp(env) {
-  if (env.PC) await pcCall(env, "notify").catch(() => {});
+  if (env.PC && !panelClosed(env)) await pcCall(env, "notify").catch(() => {});
 }
 
 // Kendiliğinden gönderilen bir mesajı telefondaki uygulamaya bildirim olarak yollar (bir turda en fazla max tane).
 // Bildirim en az bir cihaza ulaştıysa true döner: o zaman aynı mesaj Telegram'a sessiz gider, iki uygulama birden çalmaz.
+// Panel kapalıyken bildirim gönderilmez, Telegram normal sesle bildirir.
 export function appPusher(env, max = MAX_APP_PUSHES) {
   let left = max;
   return async (text) => {
-    if (!env.PC || left <= 0) return false;
+    if (!env.PC || panelClosed(env) || left <= 0) return false;
     left -= 1;
     const body = plainText(text);
     const [first, ...rest] = body.split("\n");
@@ -648,6 +649,7 @@ function context(env, now = Date.now(), origin = null) {
   const ctx = {
     now,
     origin,
+    panelOff: panelClosed(env),   // /panel ve /bul "şimdilik kapalı" der
     repo: env.GITHUB_REPO,
     chatId: env.TELEGRAM_CHAT_ID,
     kv: env.KV,
@@ -725,6 +727,8 @@ export default {
       if (url.pathname === "/pc/connect") headers.set(WHERE_HEADER, encodeURIComponent(JSON.stringify(placeOf(request))));
       return env.PC.get(env.PC.idFromName("pc")).fetch(new Request(request, { headers }));
     }
+    // Panel kapalıysa (wrangler.toml: PANEL = "kapali") sayfa, veri ve canlı bağlantı yerine kısa bir not döner
+    if (panelClosed(env) && (url.pathname === "/panel" || url.pathname.startsWith("/panel/"))) return closedPanel(url.pathname);
     // Jarvis paneli: sayfa herkese açık ama boş; veriler yalnızca gizli anahtarla okunur
     // Telefondaki uygulamanın canlı bağlantısı (anahtar kontrolünü PcHub yapar)
     if (url.pathname === "/panel/live") {

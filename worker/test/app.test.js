@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { b64url, encryptPayload, fromB64url, makeVapidKeys, trustedEndpoint, vapidHeader } from "../src/webpush.js";
 import { PcHub } from "../src/pc.js";
-import { PANEL_KEY, SERVICE_WORKER, cmdPanel, handlePanel, plainText, reminderItems } from "../src/panel.js";
-import { appPusher } from "../src/index.js";
+import { readFileSync } from "node:fs";
+import { PANEL_CLOSED, PANEL_KEY, SERVICE_WORKER, cmdBul, cmdPanel, handlePanel, panelClosed, plainText, reminderItems } from "../src/panel.js";
+import worker, { appPusher } from "../src/index.js";
 
 const enc = new TextEncoder();
 
@@ -217,4 +218,45 @@ test("panel: ortak sohbet geçmişi ve hatırlatma silme", async () => {
     { key: "rem:old", at: now - 3600e3, text: "geçmiş" },
   ], now);
   assert.deepEqual(items.map((r) => [r.key, r.auto]), [["rem:a", false], ["rem:b", true]]);
+});
+
+test("panel kapalıyken: sayfa yerine not, veri ve bildirim yok, /panel ve /bul söyler", async () => {
+  const kv = fakeKv({ [PANEL_KEY]: "anahtar" });
+  const ops = [];
+  const PC = { idFromName: (n) => n, get: () => ({ fetch: async (url) => {
+    ops.push(new URL(url).pathname);
+    return new Response(JSON.stringify({ sent: 1 }));
+  } }) };
+  const env = { PANEL: "kapali", KV: kv, PC };
+  const call = (path, opts) => worker.fetch(req(path, opts), env, { waitUntil() {} });
+
+  const page = await call("/panel");
+  assert.equal(page.status, 503);
+  assert.match(await page.text(), /şimdilik kapalı/);
+  // Açık kalmış sayfa farklı sürüm görür, kendini yeniler ve notu açar (yeniden denemez)
+  assert.deepEqual(await (await call("/panel/api", { key: "anahtar" })).json(), { v: "kapali" });
+  for (const [path, method] of [["/panel/live?k=anahtar"], ["/panel/login", "POST"], ["/panel/chat", "POST"], ["/panel/sw.js"], ["/panel/push", "POST"]]) {
+    assert.equal((await call(path, { method, key: "anahtar", body: method ? { text: "x", code: "1" } : undefined })).status, 503, path);
+  }
+  assert.deepEqual(ops, [], "panel kapalıyken bilgisayar/uygulama merkezine (PcHub) hiç gidilmez");
+
+  // Jarvis'in kendi mesajları uygulamaya bildirim olarak gitmez: Telegram normal sesle bildirir
+  assert.equal(await appPusher(env)("⏰ <b>Hatırlatma</b>\nKütüphane"), false);
+  assert.deepEqual(ops, []);
+
+  assert.equal(await cmdPanel("", { panelOff: true, kv, origin: "https://jarvis.x.workers.dev" }), PANEL_CLOSED);
+  let rang = false;
+  assert.match(await cmdBul("", { panelOff: true, pc: { call: async () => { rang = true; return {}; } } }), /şimdilik kapalı/);
+  assert.equal(rang, false, "telefon çaldırılmaz");
+
+  // Satır silinince panel eskisi gibi açılır
+  const open = await worker.fetch(req("/panel"), { KV: kv, PC }, { waitUntil() {} });
+  assert.equal(open.status, 200);
+  assert.doesNotMatch(await open.text(), /şimdilik kapalı/);
+});
+
+test("wrangler.toml'daki PANEL satırı yalnızca \"kapali\" olabilir (yazım hatası paneli sessizce açık bırakmasın)", () => {
+  const toml = readFileSync(new URL("../wrangler.toml", import.meta.url), "utf8");
+  const line = /^PANEL\s*=\s*"([^"]*)"/m.exec(toml);
+  if (line) assert.equal(panelClosed({ PANEL: line[1] }), true, `PANEL = "${line[1]}"`);
 });
