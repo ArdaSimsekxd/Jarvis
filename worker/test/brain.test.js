@@ -58,6 +58,7 @@ const plan = (islemler, extra = {}) => ({ islemler, yorum: "", cevap: "", ...ext
 test("soru metni: bugünün tarihi, takvim ve önceki konuşma var", () => {
   const prompt = plannerPrompt(NOW, [{ u: "selam", a: "Merhaba" }]);
   assert.match(prompt, /Şu an: Cumartesi 2026-11-14 11:10/);
+  assert.match(prompt, /Bilgiyi her istendiğinde yeniden göster[\s\S]*Asla "zaten gösterildi"/);
   assert.match(prompt, /2026-11-14 Cumartesi \(bugün\)\n2026-11-15 Pazar \(yarın\)\n2026-11-16 Pazartesi\n/);
   assert.match(prompt, /2026-11-28 Cumartesi/);
   assert.match(prompt, /Kullanıcı: selam\nJarvis: Merhaba/);
@@ -226,6 +227,33 @@ test("planlayıcı işlem adı ya da komut önerirse cevap gönderilmez; okuma i
   await handleMessage(msg("nasıl hatırlatma kurarım?"), ctx);
   assert.deepEqual(ctx.sent.slice(-2), ["Bunu tam anlayamadım. Biraz daha açık anlatır mısın?", "Bunu tam anlayamadım. Biraz daha açık anlatır mısın?"]);
   assert.equal(JSON.parse(ctx.kv.values.get(HISTORY_KEY)).some((h) => /hatirlatma_ekle|\/hatirlat/.test(h.a)), false, "geçmişe girmez");
+});
+
+test("işi yapmadan 'zaten gösterildi' ya da 'kontrol edeyim' derse bir kez daha sorulur, iş yapılır", async () => {
+  const ctx = fakeCtx([
+    plan([], { cevap: "Hatırlatmalarınız zaten gösterildi efendim." }),
+    plan([{ ad: "hatirlatmalar" }]),
+    plan([], { cevap: ":) Kotanızı öğrenmek için durumu kontrol edeyim efendim." }),
+    plan([], { cevap: "Hemen bakıyorum." }),
+    plan([], { cevap: "Hangi günün yemeğini göstereyim?" }),
+    plan([], { cevap: "Hangi günün yemeğini göstereyim?" }),
+    plan([], { cevap: "Rica ederim!" }),
+  ]);
+  await handleMessage(msg("hatırlatmalarımı tekrar göster"), ctx);
+  assert.match(ctx.sent.at(-1), /hatırlatma/i);
+  assert.doesNotMatch(ctx.sent.at(-1), /zaten/);
+  const retry = ctx.asked[1].messages;
+  assert.equal(ctx.asked[1].options.schema, PLAN_SCHEMA);
+  assert.deepEqual(retry.at(-2), { role: "assistant", content: JSON.stringify({ islemler: [], cevap: "Hatırlatmalarınız zaten gösterildi efendim." }) });
+  assert.match(retry.at(-1).content, /islemler boş kaldı[\s\S]*daha önce gösterilmiş olsa bile yeniden göster/);
+
+  await handleMessage(msg("kotamı göster"), ctx);   // ikinci kez de yalnızca söz verirse gönderilmez
+  assert.equal(ctx.sent.at(-1), "Bunu tam anlayamadım. Biraz daha açık anlatır mısın?");
+  await handleMessage(msg("yemeği göster"), ctx);    // gerçekten eksik bilgi soruluyorsa soru gider
+  assert.equal(ctx.sent.at(-1), "Hangi günün yemeğini göstereyim?");
+  await handleMessage(msg("teşekkürler"), ctx);      // sıradan cevapta yeniden sorulmaz
+  assert.equal(ctx.sent.at(-1), "Rica ederim!");
+  assert.equal(ctx.asked.length, 7);
 });
 
 test("geçmişteki sızmış cevap planlayıcıya gitmez; sıradan kelime ve adresler sızıntı sayılmaz", () => {
