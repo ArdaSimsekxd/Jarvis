@@ -135,7 +135,7 @@ Yapabildiğin işlemler:
 - {"ad":"dersler","tarih":"YYYY-AA-GG","gun_sayisi":"1"} ders programı; birden çok gün için gun_sayisi (en fazla 7)
 - {"ad":"odevler"} bekleyen ve geciken ödevler
 - {"ad":"notlar"} son girilen notlar
-- {"ad":"mailler"} okul mailine gelen son mailler. Yalnızca en son mail ya da son birkaç mail soruluyorsa "sayi":"1" gibi sayı ekle; belli bir kişi ya da konu soruluyorsa "metin":"aranacak tek kelime" ekle.
+- {"ad":"mailler"} okul mailine gelen son mailler. Yalnızca en son mail ya da son birkaç mail soruluyorsa "sayi":"1" gibi sayı ekle; belli bir kişi ya da konu soruluyorsa "metin":"aranacak tek kelime" ekle. Bir mailin tamamı ya da devamı isteniyorsa "metin":"oku" yaz, "sayi" o mailin listedeki numarası olsun (en yeni 1; belli değilse 1).
 - {"ad":"hatirlatma_ekle","tarih":"YYYY-AA-GG","saat":"SS:DD","metin":"neyi hatırlatacağı"} hatırlatma kurar. "yarım saat sonra" gibi isteklerde tarih ve saat yerine "dakika":"30" yaz.
 - {"ad":"hatirlatmalar"} bekleyen hatırlatmalar
 - {"ad":"hatirlatma_sil","metin":"hatırlatmada geçen kelime"} bir hatırlatmayı siler
@@ -288,7 +288,9 @@ export function toSteps(actions, nowMs, message = "") {
     } else if (a.ad === "mailler") {
       const n = Number.parseInt(a.sayi, 10);
       const word = (a.metin ?? "").replace(/\s+/g, " ").trim();
-      steps.push({ type: "run", read: true, command: "mailler", args: Number.isInteger(n) && n > 0 ? String(Math.min(n, 15)) : /^\d+$/.test(word) ? "" : word });
+      const count = Number.isInteger(n) && n > 0 ? Math.min(n, 15) : null;
+      if (plain(word) === "oku") steps.push({ type: "run", read: true, command: "mailler", args: `oku ${count ?? 1}` });   // bir mailin tamamı
+      else steps.push({ type: "run", read: true, command: "mailler", args: count ? String(count) : /^\d+$/.test(word) ? "" : word });
     } else if (a.ad === "fitness_liste") {
       steps.push({ type: "run", read: true, command: "fitness", args: "" });
     } else if (a.ad === "hatirlatma_ekle") {

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { handleMessage } from "../src/index.js";
 import { AI_DOWN, HISTORY_KEY, PENDING_KEY, PLAN_SCHEMA, parsePlan, plannerPrompt, toSteps } from "../src/brain.js";
 import { STATE_KEY } from "../src/fitness.js";
-import { MAIL_KEY, formatMails, trToMs } from "../src/logic.js";
+import { MAIL_KEY, formatMails, splitText, trToMs } from "../src/logic.js";
 
 const NOW = trToMs(2026, 11, 14, 11, 10);   // Cumartesi 14.11.2026 11:10
 
@@ -243,7 +243,7 @@ const MAILS = [
 test("mail listesi: son mailler, sayı, arama ve boş depo", () => {
   const list = formatMails(MAILS);
   assert.match(list, /^📧 <b>Son mailler<\/b>\n\n1\. <b>Kütüphane<\/b>\n\(konusuz\)\n\n2\. <b>Ahmet Hoca<\/b> · Cuma 13\.11 16:05\nYarın ders yok/);
-  assert.match(list, /3\. <b>Öğrenci İşleri<\/b> · Perşembe 12\.11 09:30\nBurs &lt;başvuruları&gt;\n<i>Burs başvuruları[^<]{100,160}…<\/i>\n📎 form\.pdf$/);
+  assert.match(list, /3\. <b>Öğrenci İşleri<\/b> · Perşembe 12\.11 09:30\nBurs &lt;başvuruları&gt;\n<i>Burs başvuruları[^<]{100,160}…<\/i>\n📎 form\.pdf\n\n<i>Bir mailin tamamı: <code>\/mailler oku 1<\/code><\/i>$/);
 
   const last = formatMails(MAILS, "2");
   assert.match(last, /^📧 <b>Son 2 mail<\/b>/);
@@ -261,19 +261,57 @@ test("mail listesi: son mailler, sayı, arama ve boş depo", () => {
   const many = Array.from({ length: 15 }, (_, i) => ({ uid: i, from: "A", subject: `Konu ${i}`, at: null, text: "x".repeat(1500), files: [] }));
   assert.equal((formatMails(many).match(/<b>A<\/b>/g) ?? []).length, 8);
   assert.ok(formatMails(many, "15").length <= 4000);
-  // Uzun mail Telegram'a sığacak kadar gösterilir, tamamı için panele yönlendirilir; paragraflar korunur
+  // Uzun mail Telegram'a sığacak kadar gösterilir, devamı /mailler oku ile okunur; paragraflar korunur
   const long = [{ uid: 1, from: "A", subject: "Uzun", at: null, text: `Paragraf bir.\n\n${"kelime ".repeat(900)}`, files: [] }];
   const one = formatMails(long, "1");
   assert.ok(one.length <= 3600);
   assert.match(one, /<i>Paragraf bir\.\n\nkelime/);
-  assert.match(one, /Devamı panelde/);
-  assert.doesNotMatch(formatMails([{ ...long[0], text: "Kısa mail" }], "1"), /Devamı panelde/);
+  assert.match(one, /Devamı: <code>\/mailler oku 1<\/code>/);
+  assert.doesNotMatch(one, /panel/);
+  assert.doesNotMatch(formatMails([{ ...long[0], text: "Kısa mail" }], "1"), /Devamı/);
+  // Aramada numara, mailin listedeki yeri olur (oku aynı numarayı kullanır)
+  const three = [{ uid: 1, from: "X", subject: "burs", text: "", files: [] }, { uid: 2, from: "Y", subject: "ders", text: "", files: [] }, { uid: 3, from: "Z", subject: "burs 2", text: "", files: [] }];
+  assert.match(formatMails(three, "burs"), /^📧 <b>"burs" geçen mailler<\/b>\n\n1\. <b>Z<\/b>\nburs 2\n\n3\. <b>X<\/b>\nburs$/);
   assert.match(formatMails([...long, { ...long[0], uid: 2 }, { ...long[0], uid: 3 }]), /<i>Paragraf bir\. kelime kelime/, "listede önizleme tek satır");
+});
+
+test("mailin tamamı: /mailler oku N, uzunsa sayfa sayfa", () => {
+  const text = Array.from({ length: 60 }, (_, i) => `Paragraf ${i + 1}: ${"söz ".repeat(20)}`.trim()).join("\n\n");   // ~5.900 karakter
+  const mails = [
+    { uid: 1, from: "Öğrenci İşleri", subject: "Burs <ilanı>", at: null, text, files: ["form.pdf"] },
+    { uid: 2, from: "Ahmet Hoca", subject: "Kısa", at: null, text: "Yarın ders yok.", files: [] },
+  ];
+  const first = formatMails(mails, "oku 2");   // en yeniden sayınca 2. mail: eski olan, uzun olan
+  assert.match(first, /^📧 <b>Öğrenci İşleri<\/b> · 1\/2\nBurs &lt;ilanı&gt;\n\nParagraf 1:/);
+  assert.match(first, /\(Devamı: <code>\/mailler oku 2 2<\/code>\)<\/i>$/);
+  assert.doesNotMatch(first, /form\.pdf/, "ek, son sayfada yazılır");
+  const second = formatMails(mails, "OKU 2 2");
+  assert.match(second, /^📧 <b>Öğrenci İşleri<\/b> · 2\/2/);
+  assert.match(second, /Paragraf 60: söz/);
+  assert.match(second, /📎 form\.pdf$/);
+  assert.ok(first.length < 4000 && second.length < 4000, "her sayfa tek Telegram mesajına sığar");
+  // Hiçbir paragraf iki sayfaya bölünmez ve metnin tamamı okunur
+  const body = (page) => page.split("\n\n").filter((p) => p.startsWith("Paragraf"));
+  assert.deepEqual([...body(first), ...body(second)], text.split("\n\n"));
+
+  assert.equal(formatMails(mails, "oku"), "📧 <b>Ahmet Hoca</b>\nKısa\n\nYarın ders yok.", "numara yoksa en yeni mail");
+  assert.match(formatMails(mails, "oku 9"), /Son 2 mail içinde 9\. mail yok/);
+  assert.match(formatMails(mails, "oku 2 7"), /· 2\/2/, "olmayan sayfa sona çekilir");
+});
+
+test("uzun yazı paragraf, satır ya da boşluktan bölünür", () => {
+  assert.deepEqual(splitText("kısa", 10), ["kısa"]);
+  assert.deepEqual(splitText("", 10), []);
+  assert.deepEqual(splitText("aaaa bbbb\n\ncccc dddd", 12), ["aaaa bbbb", "cccc dddd"]);
+  assert.deepEqual(splitText("aaaa bbbb cccc", 10), ["aaaa bbbb", "cccc"]);
+  assert.deepEqual(splitText("x".repeat(25), 10), ["x".repeat(10), "x".repeat(10), "x".repeat(5)]);
 });
 
 test("mailler normal cümleyle sorulur", async () => {
   assert.deepEqual(toSteps([{ ad: "mailler" }, { ad: "mailler", sayi: "1" }, { ad: "mailler", sayi: "99" }, { ad: "mailler", metin: " burs " }], NOW)
     .map((s) => [s.command, s.args, s.read]), [["mailler", "", true], ["mailler", "1", true], ["mailler", "15", true], ["mailler", "burs", true]]);
+  // "son maili tamamen oku", "ikinci mailin devamı"
+  assert.deepEqual(toSteps([{ ad: "mailler", metin: "oku" }, { ad: "mailler", metin: "Oku", sayi: "2" }], NOW).map((s) => s.args), ["oku 1", "oku 2"]);
 
   const ctx = fakeCtx([plan([{ ad: "mailler", sayi: "1" }], { yorum: "evet" }), "En son Kütüphane'den konusuz bir mail gelmiş."]);
   await ctx.kv.put(MAIL_KEY, JSON.stringify({ mails: MAILS }));
