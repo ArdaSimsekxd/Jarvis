@@ -1,4 +1,5 @@
-// Anı defteri: her güne bir fotoğraf ve kısa bir not. Panelde sayfaları çevrilen bir defter gibi açılır.
+// Anı defteri: her güne bir fotoğraf ve kısa bir not. Panelde sayfaları çevrilen bir defter gibi açılır;
+// Telegram'da /ani <gün> o günün fotoğrafını gönderir.
 // Fotoğraflar küçültülmüş JPEG olarak KV'de durur (günde 1 yazma); hiçbir yere loglanmaz.
 import { dateKey, esc, trParts, trToMs } from "./logic.js";
 
@@ -13,7 +14,7 @@ export const ANI_HELP = [
   "📖 <b>Anı defteri</b>: her güne bir fotoğraf",
   "Fotoğrafın altına <code>anı</code> yazıp gönder: bugünün sayfası olur. Örnek: <code>anı kampüste kar yağdı</code>",
   "Dünü eklemek için: <code>anı dün ...</code> · Silmek için: <code>/ani sil bugün</code> ya da <code>/ani sil 2026-11-22</code>",
-  "Sayfaları çevirmek için panelde ANI DEFTERİ kartındaki DEFTERİ AÇ düğmesine dokun.",
+  "Bir günün sayfasını fotoğrafıyla görmek için: <code>/ani son</code>, <code>/ani dün</code> ya da <code>/ani 2026-11-22</code>",
 ].join("\n");
 
 export const cleanCaption = (text) => String(text ?? "").replace(/\s+/g, " ").trim().slice(0, MAX_CAPTION);
@@ -124,8 +125,37 @@ export function savedText(day, r, index, nowMs) {
   return [
     `📖 ${r.replaced ? "Sayfayı yeni fotoğrafla değiştirdim" : "Anı defterine ekledim"}: <b>${esc(dayTitle(day))}</b>`,
     s >= 2 ? `🔥 ${s} gün üst üste` : `Defterde ${Object.keys(index.days).length} sayfa var.`,
-    "Sayfaları çevirmek için panelde ANI DEFTERİ'ni aç (/panel).",
+    `Sayfayı görmek için: <code>/ani ${day}</code>`,
   ].join("\n");
+}
+
+// "/ani bugün", "/ani dün", "/ani son", "/ani 2026-11-22" -> o günün anahtarı; başka bir şeyse null
+function pickDay(text, index, nowMs) {
+  const w = String(text ?? "").trim().toLocaleLowerCase("tr");
+  if (["bugün", "bugun"].includes(w)) return dateKey(nowMs);
+  if (["dün", "dun"].includes(w)) return dateKey(nowMs - DAY);
+  if (["son", "sonuncu", "en son"].includes(w)) return aniList(index).at(-1)?.d ?? null;
+  return /^\d{4}-\d{2}-\d{2}$/.test(w) ? w : null;
+}
+
+// Bir günün sayfası Telegram'da: fotoğraf, altında not ve önceki/sonraki sayfanın komutu.
+// { photo: JPEG baytları, caption } ya da sayfa yoksa yazı.
+export async function aniPage(kv, index, day, nowMs) {
+  if (!validDay(day, nowMs)) return "Tarihi <code>2026-11-22</code> gibi yaz (gelecekteki bir günün sayfası olmaz).";
+  const days = aniList(index).map((x) => x.d);
+  const at = days.indexOf(day);
+  if (at < 0) return `${esc(dayTitle(day))} için bir sayfa yok.${days.length ? " En son sayfa: <code>/ani son</code>" : ""}`;
+  const photo = await aniImage(kv, day);
+  if (!photo) return "Bu sayfanın fotoğrafı okunamadı.";
+  const cap = index.days[day].cap;
+  const nav = [
+    at > 0 ? `‹ <code>/ani ${days[at - 1]}</code>` : "",
+    at < days.length - 1 ? `<code>/ani ${days[at + 1]}</code> ›` : "",
+  ].filter(Boolean).join("   ");
+  return {
+    photo,
+    caption: [`📖 <b>${esc(dayTitle(day))}</b>${cap ? ` · ${esc(cap)}` : ""}`, `Sayfa ${at + 1}/${days.length}`, nav].filter(Boolean).join("\n"),
+  };
 }
 
 export async function cmdAni(args, ctx) {
@@ -141,12 +171,14 @@ export async function cmdAni(args, ctx) {
     return (await dropAni(ctx.kv, day)) ? `🗑 ${esc(dayTitle(day))} sayfası silindi.` : `${esc(dayTitle(day))} için bir sayfa yok.`;
   }
   const index = await loadAni(ctx.kv);
+  const day = a ? pickDay(a, index, ctx.now) : null;
+  if (day) return aniPage(ctx.kv, index, day, ctx.now);
   const sum = aniSummary(index, ctx.now);
   if (!sum.count) return `📖 Anı defterin henüz boş.\n\n${ANI_HELP}`;
   const recent = aniList(index).slice(-5).reverse().map((x) => `• <b>${esc(dayTitle(x.d))}</b>${x.cap ? ` · ${esc(x.cap)}` : ""}`);
   return [
     `📖 <b>Anı defteri</b> · ${sum.count} sayfa${sum.streak >= 2 ? ` · 🔥 ${sum.streak} gün üst üste` : ""}`,
     sum.today ? "Bugünün sayfası hazır ✓" : "Bugünün sayfası boş: bir fotoğraf çekip altına <code>anı</code> yazarak gönder.",
-    "", ...recent, "", "Sayfaları çevirmek için panelde DEFTERİ AÇ'a dokun.",
+    "", ...recent, "", `Bir günün fotoğrafı: <code>/ani son</code> ya da <code>/ani ${sum.last.d}</code>`,
   ].join("\n");
 }

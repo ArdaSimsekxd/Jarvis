@@ -110,4 +110,40 @@ test("anı: panelden ekle, oku, sil", async () => {
 
 test("anı: yapay zekâ adımı", () => {
   assert.deepEqual(toSteps([{ ad: "ani_defteri" }], {}).map((s) => [s.type, s.command, s.args]), [["run", "ani", ""]]);
+  // "dünkü anıyı göster", "en son anım"
+  assert.deepEqual(toSteps([{ ad: "ani_defteri", tarih: "2026-11-21" }, { ad: "ani_defteri", metin: "Son" }], NOW).map((s) => s.args), ["2026-11-21", "son"]);
+});
+
+test("anı: bir günün sayfası Telegram'a fotoğrafıyla gelir, önceki/sonraki sayfaya geçilir", async () => {
+  const kv = fakeKv();
+  await saveAni(kv, "2026-11-20", jpeg(300), "ilk kar", NOW);
+  await saveAni(kv, "2026-11-21", jpeg(310), "<sınav> bitti", NOW);
+  await saveAni(kv, "2026-11-22", jpeg(320), "", NOW);
+  const ctx = { kv, now: NOW };
+
+  const mid = await cmdAni("dün", ctx);
+  assert.ok(mid.photo instanceof Uint8Array);
+  assert.equal(mid.photo.length, 310);
+  assert.equal(mid.caption, "📖 <b>21 Kasım 2026</b> · &lt;sınav&gt; bitti\nSayfa 2/3\n‹ <code>/ani 2026-11-20</code>   <code>/ani 2026-11-22</code> ›");
+  assert.equal((await cmdAni("2026-11-20", ctx)).caption, "📖 <b>20 Kasım 2026</b> · ilk kar\nSayfa 1/3\n<code>/ani 2026-11-21</code> ›");
+  assert.equal((await cmdAni("son", ctx)).caption, "📖 <b>22 Kasım 2026</b>\nSayfa 3/3\n‹ <code>/ani 2026-11-21</code>");
+  assert.equal((await cmdAni("Bugün", ctx)).photo.length, 320);
+
+  assert.match(await cmdAni("2026-11-10", ctx), /10 Kasım 2026 için bir sayfa yok\. En son sayfa: <code>\/ani son<\/code>/);
+  assert.match(await cmdAni("2026-12-01", ctx), /gelecekteki/);
+  assert.match(await cmdAni("2026-02-31", ctx), /2026-11-22<\/code> gibi yaz/);
+  assert.match(await cmdAni("son", { kv: fakeKv(), now: NOW }), /henüz boş/);
+  // Özet ve yardım artık panele değil Telegram komutuna yönlendirir
+  assert.match(await cmdAni("", ctx), /Bir günün fotoğrafı: <code>\/ani son<\/code> ya da <code>\/ani 2026-11-22<\/code>$/);
+  assert.doesNotMatch(await cmdAni("", ctx), /panel/i);
+  assert.doesNotMatch(await cmdAni("yardım", ctx), /panel/i);
+});
+
+test("anı: /ani dün komutu fotoğrafı Telegram'a gönderir", async () => {
+  const kv = fakeKv();
+  await saveAni(kv, "2026-11-21", jpeg(310), "dün", NOW);
+  const photos = [];
+  const ctx = { now: NOW, chatId: "42", kv, send: async () => true, sendPhoto: async (photo, caption) => { photos.push([photo.length, caption]); return true; } };
+  await handleMessage({ chat: { id: 42 }, text: "/ani dün" }, ctx);
+  assert.deepEqual(photos, [[310, "📖 <b>21 Kasım 2026</b> · dün\nSayfa 1/1"]]);
 });

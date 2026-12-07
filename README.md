@@ -99,7 +99,7 @@ Jarvis'in bildiği her şeyi gösteren, film Jarvis'inden esinlenmiş bir göste
 - bekleyen ve geciken ödevler (geri sayımla)
 - mail ve duyurulardan bulunan tarihler, hatırlatmalar ve fitness randevuları
 - **Aklımda:** saati olmayan yapılacaklar listesi; kartın içinden yazıp ekle, yapınca yuvarlağa dokun
-- **Anı defteri:** her güne bir fotoğraf ve kısa not. **Bugünü ekle** ile bugünün fotoğrafını ekle, **Defteri aç** ile sayfaları parmağınla çevir (sayfa sesi defterin üstündeki **Ses açık** düğmesiyle kapatılır). Fotoğraf telefonda ~1440 px'e küçültülür, KV'de günde bir kayıt olarak durur ve yalnızca panel anahtarıyla görülür
+- **Anı defteri:** her güne bir fotoğraf ve kısa not. **Bugünü ekle** ile bugünün fotoğrafını ekle, **Defteri aç** ile sayfaları parmağınla çevir (sayfa sesi defterin üstündeki **Ses açık** düğmesiyle kapatılır). Fotoğraf telefonda ~1440 px'e küçültülür, KV'de günde bir kayıt olarak durur ve yalnızca panel anahtarıyla ya da Telegram'da `/ani` ile görülür
 - bütün bekleyen hatırlatmalar ayrı bir kartta (SİL'e iki kez dokununca silinir, "+ EKLE" alttaki yazma çubuğunu açar). Kartın üstünde maillerde ve duyurularda bulunan tarihler durur; **HATIRLAT**'a basınca o tarih için hatırlatma kurulur
 - son mailler ve Canvas duyuruları (📢) tek listede, yeniden eskiye (en fazla 15): konu, gönderen ve kısa önizleme; **DEVAMINI GÖSTER** mailin ya da duyurunun tamamını açar (duyuru o anda Canvas'tan okunur), **TÜM MAİLLER** listenin hepsini gösterir
 - yemekhane menüsü
@@ -181,7 +181,7 @@ Telegram'da Jarvis botuna yazılır:
 | `/deprem` | Son depremler ve uyarı ayarları; `/deprem ekle İzmir`, `/deprem esik 4`, `/deprem kapat` |
 | `/kargo 123456789012 kulaklık` | Kargoyu kaydeder, takip bağlantısını verir, her sabah hatırlatır; `/kargo` hepsi, `/kargo geldi 1` |
 | `/eczane` | Kayseri'de bu gece nöbetçi eczaneler; `/eczane talas`, `/eczane hepsi` |
-| Fotoğraf + altına `anı ...` | Fotoğraf hafızaya değil anı defterine gider (o günün sayfası; aynı gün yeniden gönderirsen değişir). `anı dün ...` dünün sayfası olur. `/ani` son sayfalar ve seri, `/ani sil bugün` siler. Noktasız "ani" (ani yağmur) sayılmaz |
+| Fotoğraf + altına `anı ...` | Fotoğraf hafızaya değil anı defterine gider (o günün sayfası; aynı gün yeniden gönderirsen değişir). `anı dün ...` dünün sayfası olur. `/ani` son sayfalar ve seri; `/ani son`, `/ani dün` ya da `/ani 2026-11-22` o günün fotoğrafını notuyla gönderir, altındaki komutlarla önceki ve sonraki sayfaya geçilir ("dünkü anıyı göster" de olur). `/ani sil bugün` siler. Noktasız "ani" (ani yağmur) sayılmaz |
 | `/aklimda süt al` | Saati olmayan yapılacaklar listesi; `/aklimda` liste, `/aklimda bitti 1` ya da `/aklimda bitti süt`. "Aklımda kalsın, kitabı iade edeceğim" gibi cümleler de olur; saat söylemeden "hatırlat" dersen de buraya eklenir |
 | `/tramvay ildem` | Tramvay kaç dakikada gelir; `/tramvay duraklar` |
 | `/otobus 7548` | Durağa yaklaşan otobüsler ve kaç dakika; `/otobus ekle 7548 okul`, `/otobus okul`, `/otobus ara erkilet`; konum gönderince en yakın durak |
@@ -323,7 +323,7 @@ worker/src/pc.js              Bilgisayar bağlantısı (Durable Object, WebSocke
 worker/src/quake.js           Deprem uyarısı (AFAD, yedekte EMSC ve USGS)
 worker/src/pharmacy.js        Nöbetçi eczaneler (haber sitelerinin listeleri)
 worker/src/aklimda.js         Aklımda: saati olmayan yapılacaklar listesi
-worker/src/ani.js             Anı defteri: günde bir fotoğraf (KV), seri, /ani
+worker/src/ani.js             Anı defteri: günde bir fotoğraf (KV), seri, /ani (Telegram'da sayfa sayfa)
 worker/src/bus.js             Otobüs geliş süreleri ve en yakın durak (kayseriulasim.com)
 worker/src/cargo.js           Kargo takibi (bağlantı + hatırlatma; anahtar varsa 17TRACK)
 worker/src/durum.js           /durum: işlerin son çalışması (GitHub API), yapay zekâ, bilgisayar, eksik kurulumlar

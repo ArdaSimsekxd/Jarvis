@@ -145,7 +145,7 @@ Yapabildiğin işlemler:
 - {"ad":"fitness_istek_sil","tarih":"YYYY-AA-GG","haftalik":"evet"} bir fitness isteğini tamamen kaldırır (ör. "artık salıları gitmeyeceğim")
 - {"ad":"aklimda_ekle","metin":"yapılacak iş"} saati olmayan, unutulmaması gereken bir işi "Aklımda" listesine ekler ("aklımda kalsın, süt alacağım", "yapılacaklara ekle: hocaya mail at", "kitabı iade etmeyi unutmayayım", "bir ara saç kestireceğim"). metin kısa ve emir kipinde olsun ("Süt al", "Kitabı kütüphaneye iade et"). Saat ya da gün verildiyse bu değil, hatirlatma_ekle'dir.
 - {"ad":"aklimda_liste"} "Aklımda" listesini gösterir ("aklımda ne vardı?", "yapılacaklarım ne?", "listemde ne var?").
-- {"ad":"ani_defteri"} Anı defterinin son sayfalarını ve serisini gösterir ("anı defterim", "kaç gündür fotoğraf ekliyorum?"). Fotoğraf eklemek için kullanıcı fotoğrafın altına "anı" yazmalı.
+- {"ad":"ani_defteri"} Anı defterinin son sayfalarını ve serisini gösterir ("anı defterim", "kaç gündür fotoğraf ekliyorum?"). Belli bir günün anısı ya da fotoğrafı isteniyorsa "tarih" ekle ("dünkü anıyı göster", "22 Kasım'daki fotoğraf"); en son anı isteniyorsa "metin":"son" yaz. Fotoğraf eklemek için kullanıcı fotoğrafın altına "anı" yazmalı.
 - {"ad":"aklimda_bitti","metin":"maddenin numarası ya da içindeki bir sözcük"} yapılan işi listeden çıkarır ("süt aldım", "2 bitti", "kitabı iade ettim" -> metin "kitab"). Sözcüğü maddede geçtiği biçimde, eksiz yaz.
 - {"ad":"hafiza_kaydet","metin":"kaydedilecek bilgi"} kullanıcının sonra hatırlamak istediği bir bilgiyi, notu ya da bağlantıyı hafızaya kaydeder ("kaydet", "not al", "bunu bil" gibi; yapılacak bir iş değil, bilgi: "dolabım 45 numara", "Wi-Fi şifresi ..."). metin'e bilgiyi kullanıcının kendi kelimeleriyle, kısaltmadan ve eksiksiz yaz; "bunu kaydet" gibi önceki mesaja işaret ediyorsa o bilgiyi önceki konuşmadan alıp yaz. Belli bir saatte haber verilmesi isteniyorsa bu değil, hatirlatma_ekle'dir.
 - {"ad":"hafiza_ara","metin":"konuyu anlatan 2-5 anahtar kelime"} kullanıcının daha önce kaydettiği notlarda, bağlantılarda ve fotoğraflarda arar. Kullanıcı daha önce kaydettiği ya da söylediği bir şeyi, kişisel bir bilgiyi (bir kişinin doğum günü, bir site, bir adres, bir fotoğraf) sorarsa kullan. Anahtar kelimelere eş anlamlılarını da ekle.
@@ -367,7 +367,9 @@ export function toSteps(actions, nowMs, message = "") {
     } else if (a.ad === "aklimda_liste") {
       steps.push({ type: "run", command: "aklimda", args: "" });
     } else if (a.ad === "ani_defteri") {
-      steps.push({ type: "run", command: "ani", args: "" });
+      // Belli bir günün sayfası (fotoğrafıyla) ya da en son sayfa; ikisi de yoksa defterin özeti
+      const last = plain(a.metin ?? "") === "son";
+      steps.push({ type: "run", command: "ani", args: day !== null ? dateKey(day) : last ? "son" : "" });
     } else if (a.ad === "jarvis_durumu") {
       steps.push({ type: "run", command: "durum", args: "" });
     } else if (a.ad === "hava") {
@@ -572,7 +574,11 @@ export async function converse(input, ctx, run, { context = "", quiet = false, s
     else if (step.type === "memory") queries.push(step.query);
     else if (step.type === "run" && step.read) { reads.push(await run(step)); shown.add(step.command); }
     else if (step.type === "private") { const r = await run(step); hidden.add(r); out.push(r); shown.add(step.label); }
-    else if (step.type === "run") out.push(await run(step));
+    else if (step.type === "run") {
+      const r = await run(step);
+      out.push(r);
+      if (r && typeof r === "object") shown.add(step.command);   // fotoğraf (anı defteri gibi): geçmişe "ani bilgisi gösterildi" girer
+    }
     else if (asked) out.push("Silme ve iptal işlerini tek tek onaylaman gerekiyor; diğerini bundan sonra yazar mısın?");
     else {
       const found = step.type === "confirm" ? { pending: step }
