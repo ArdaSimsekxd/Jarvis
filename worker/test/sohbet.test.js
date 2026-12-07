@@ -182,6 +182,23 @@ test("sohbet: kullanıcı bağlamı dersler, ödevler, aklımda ve ilgili notlar
   assert.match(chatPrompt(NOW, "- x", "KİŞİLİK"), /KİŞİLİK\n\nKullanıcı hakkında:\n- x$/);
 });
 
+test("sohbet: panel kapalıyken Jarvis'in Canvas'tan en son okuduğu ödevleri bilir, yaşını da söyler", async () => {
+  const ctx = fakeCtx();
+  const saved = { ok: true, at: NOW - 3 * 3600000, homework: [
+    { due: NOW - 3600000, overdue: false, course: "EE452", name: "Lab 3" },
+    { due: NOW + 86400000, overdue: false, course: "MATH201", name: "Ödev 2" },
+  ] };
+  ctx.cache = { get: async (name) => (name === "homework" ? saved : null) };
+  const about = await aboutUser(ctx, "bu hafta yoğun muyum");
+  assert.match(about, /Bekleyen ödevler \(Canvas'a 3 saat önce bakıldı; o zamandan beri teslim edilmiş olabilir\): EE452 Lab 3 \(gecikti, teslim/);
+  assert.match(about, /MATH201 Ödev 2 \(teslim/);
+
+  ctx.cache = { get: async (name) => (name === "homework" ? { ok: true, at: NOW, homework: [] } : null) };
+  assert.match(await aboutUser(ctx, "ödevim var mı"), /- Bekleyen ödev yok$/m);
+  ctx.cache = { get: async () => null };
+  assert.doesNotMatch(await aboutUser(ctx, "selam"), /ödev/);
+});
+
 test("sohbet: modelin yazdığı biçim güvenli Telegram HTML'ine çevrilir", () => {
   assert.equal(chatHtml("<script>alert(1)</script> & **kalın** *eğik*"), "&lt;script&gt;alert(1)&lt;/script&gt; &amp; <b>kalın</b> <i>eğik</i>");
   assert.equal(chatHtml("## Başlık\n* madde\n2 * 3 * 4"), "<b>Başlık</b>\n• madde\n2 * 3 * 4");
