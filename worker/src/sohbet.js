@@ -87,20 +87,37 @@ export function resultPrompt(nowMs, persona = "") {
 
 const lessonText = (x) => `${x.start} ${x.code}${x.name ? ` ${x.name}` : ""}${x.room ? ` (${x.room})` : ""}`;
 
-// Kullanıcının kısa bağlamı. Yalnızca hazır veriler okunur (KV ve panelin önbelleği); Canvas'a istek atılmaz.
+// Canvas'tan en son okunan bekleyen ödevlerin önbellekteki adı (index.js keepHomework yazar)
+export const HOMEWORK_CACHE = "homework";
+
+// Bilinen bekleyen ödevler: panelin 10 dakikalık önbelleği ya da Jarvis'in Canvas'tan en son okuduğu liste
+async function knownHomework(ctx) {
+  for (const name of ["canvas", HOMEWORK_CACHE]) {
+    const hit = await ctx.cache.get(name).catch(() => null);
+    if (hit?.ok && Array.isArray(hit.homework)) return hit;
+  }
+  return null;
+}
+
+// Kullanıcının kısa bağlamı. Yalnızca hazır veriler okunur (KV ve önbellek); Canvas'a istek atılmaz.
 export async function aboutUser(ctx, message) {
   const [items, mem, canvas] = await Promise.all([
     loadItems(ctx.kv).catch(() => []),
     loadMemory(ctx.kv).catch(() => ({ notes: [] })),
-    ctx.cache ? ctx.cache.get("canvas").catch(() => null) : null,
+    ctx.cache ? knownHomework(ctx) : null,
   ]);
   const lines = [];
   const days = lessonDays(ctx.schedule ?? {}, ctx.now);
   if (days.today.length) lines.push(`- Bugünkü dersler: ${days.today.map(lessonText).join("; ")}`);
   if (days.next) lines.push(`- Sonraki ders günü (${days.next.label}): ${days.next.lessons.map(lessonText).join("; ")}`);
-  const homework = Array.isArray(canvas?.homework) ? canvas.homework : [];
-  if (homework.length) {
-    lines.push(`- Bekleyen ödevler: ${homework.slice(0, 5).map((h) => `${h.course} ${h.name} (${h.overdue ? "gecikti, " : ""}teslim ${fmtDateTime(h.due)})`).join("; ")}`);
+  if (canvas) {
+    // Liste birkaç saat önce okunmuş olabilir: o zamandan beri geciken ödev "gecikti" yazılır, yaşı modele söylenir
+    const hours = canvas.at ? Math.floor((ctx.now - canvas.at) / 3600000) : 0;
+    const age = hours >= 1 ? ` (Canvas'a ${hours} saat önce bakıldı; o zamandan beri teslim edilmiş olabilir)` : "";
+    const late = (h) => h.overdue || h.due < ctx.now;
+    lines.push(canvas.homework.length
+      ? `- Bekleyen ödevler${age}: ${canvas.homework.slice(0, 5).map((h) => `${h.course} ${h.name} (${late(h) ? "gecikti, " : ""}teslim ${fmtDateTime(h.due)})`).join("; ")}`
+      : `- Bekleyen ödev yok${age}`);
   }
   if (items.length) lines.push(`- Aklımda listesi: ${items.slice(0, 8).map((i) => i.text).join("; ")}`);
   const notes = matchNotes(mem?.notes ?? [], message).slice(0, 3);
