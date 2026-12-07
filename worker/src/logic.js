@@ -343,17 +343,54 @@ const MAIL_LIST = 8;           // liste görünümünde gösterilen mail sayıs�
 const MAIL_FULL = 2;           // en fazla bu kadar mail tam metniyle gösterilir
 const MAIL_PREVIEW = 160;
 const MAIL_MAX_CHARS = 3600;   // Telegram mesaj sınırının altında kal
-const MAIL_FULL_CHARS = 2800;  // tam metinle gösterilen maillerin toplam yazısı (uzunsa kesilir, tamamı panelde)
+const MAIL_FULL_CHARS = 2800;  // tam metinle gösterilen maillerin toplam yazısı (uzunsa kesilir, tamamı /mailler oku ile)
+const MAIL_PAGE = 3200;        // /mailler oku: bir mesajdaki metin (mail ajanı mail başına en fazla 6.000 karakter saklar)
 
 const cut = (text, n) => (text.length <= n ? text : `${text.slice(0, n).trimEnd()}…`);
 export const oneLine = (text) => String(text ?? "").replace(/\s+/g, " ").trim();
 
-// "/mailler" komutunun cevabı. args: boş (son mailler), sayı (son N mail) ya da aranan kelime.
-// Az sayıda mail gösteriliyorsa metinleri tam yazılır.
+// Uzun yazıyı en fazla max karakterlik parçalara böler: önce paragraf, sonra satır, sonra boşluktan; olmazsa tam sınırdan.
+export function splitText(text, max) {
+  const parts = [];
+  let rest = String(text ?? "").trim();
+  while (rest.length > max) {
+    const head = rest.slice(0, max + 1);
+    let at = head.lastIndexOf("\n\n");
+    if (at < max / 2) at = head.lastIndexOf("\n");
+    if (at < max / 2) at = head.lastIndexOf(" ");
+    if (at < max / 2) at = max;
+    parts.push(rest.slice(0, at).trimEnd());
+    rest = rest.slice(at).trimStart();
+  }
+  if (rest) parts.push(rest);
+  return parts;
+}
+
+// "/mailler oku 3 [2]": en yeniden sayınca 3. mailin tamamı, sayfa sayfa (her sayfa tek Telegram mesajına sığar).
+function readMail(all, n, page) {
+  const m = all[n - 1];
+  if (!m) return `📧 Son ${all.length} mail içinde ${n}. mail yok. Listeyi görmek için: /mailler`;
+  const pages = splitText(m.text, MAIL_PAGE);
+  const p = Math.min(Math.max(page, 1), Math.max(pages.length, 1));
+  const lines = [
+    `📧 <b>${esc(m.from)}</b>${m.at ? ` · ${esc(fmtDateTime(m.at))}` : ""}${pages.length > 1 ? ` · ${p}/${pages.length}` : ""}`,
+    esc(m.subject),
+    "",
+    pages.length ? esc(pages[p - 1]) : "<i>(Metni yok.)</i>",
+  ];
+  if (p === pages.length && m.files?.length) lines.push("", `📎 ${esc(m.files.join(", "))}`);
+  if (p < pages.length) lines.push("", `<i>(Devamı: <code>/mailler oku ${n} ${p + 1}</code>)</i>`);
+  return lines.join("\n");
+}
+
+// "/mailler" komutunun cevabı. args: boş (son mailler), sayı (son N mail), aranan kelime ya da "oku N" (N. mailin tamamı).
+// Az sayıda mail gösteriliyorsa metinleri tam yazılır. Numaralar hep en yeniden sayılır; /mailler oku aynı numarayı kullanır.
 export function formatMails(mails, args = "") {
   const all = (Array.isArray(mails) ? mails : []).filter((m) => m && typeof m === "object").slice().reverse();   // yeniden eskiye
   if (!all.length) return "📧 Henüz mail bilgisi yok. Mail ajanı bir sonraki kontrolünde (10 dakika içinde) son mailleri buraya aktarır.";
   const query = String(args ?? "").trim();
+  const read = /^oku(?:\s+(\d{1,2}))?(?:\s+(\d))?$/i.exec(query);
+  if (read) return readMail(all, Math.max(Number(read[1] ?? 1), 1), Number(read[2] ?? 1));
   const n = /^\d{1,2}$/.test(query) ? Math.max(+query, 1) : null;
   let picked = all, title = "Son mailler";
   if (n !== null) {
@@ -369,13 +406,14 @@ export function formatMails(mails, args = "") {
   }
   const full = picked.length <= MAIL_FULL;
   const room = Math.floor(MAIL_FULL_CHARS / picked.length);
-  const blocks = picked.map((m, i) => {
-    const head = `${picked.length > 1 ? `${i + 1}. ` : ""}<b>${esc(m.from)}</b>${m.at ? ` · ${esc(fmtDateTime(m.at))}` : ""}`;
+  const blocks = picked.map((m) => {
+    const no = all.indexOf(m) + 1;
+    const head = `${picked.length > 1 ? `${no}. ` : ""}<b>${esc(m.from)}</b>${m.at ? ` · ${esc(fmtDateTime(m.at))}` : ""}`;
     const lines = [head, esc(m.subject)];
     const body = String(m.text ?? "").trim();
     if (body && full) {
       lines.push(`<i>${esc(cut(body, room))}</i>`);
-      if (body.length > room) lines.push("<i>(Devamı panelde: /panel › Son mailler › Devamını göster)</i>");
+      if (body.length > room) lines.push(`<i>(Devamı: <code>/mailler oku ${no}</code>)</i>`);
     } else if (body) {
       lines.push(`<i>${esc(cut(oneLine(body), MAIL_PREVIEW))}</i>`);
     }
@@ -387,6 +425,9 @@ export function formatMails(mails, args = "") {
     if (out.length + block.length + 2 > MAIL_MAX_CHARS) break;
     out += `\n\n${block}`;
   }
+  // Önizleme listesinde bir mailin tamamına nasıl ulaşılacağı (örnek numara: listedeki ilk mail)
+  const tip = `\n\n<i>Bir mailin tamamı: <code>/mailler oku ${all.indexOf(picked[0]) + 1}</code></i>`;
+  if (!full && out.length + tip.length <= MAIL_MAX_CHARS) out += tip;
   return out;
 }
 
@@ -441,7 +482,7 @@ export const HELP = [
   "/kisilik — Jarvis'in \"efendim\" diyen, esprili konuşma tarzı (<code>/kisilik kapat</code> ile düz cevaplar)",
   "/yeni — yeni sohbet: Jarvis önceki konuşmayı unutur (notların ve listelerin durur)",
   "",
-  "/mailler — okul mailine gelen son mailler (ya da: <code>/mailler 1</code>, <code>/mailler burs</code>)",
+  "/mailler — okul mailine gelen son mailler (ya da: <code>/mailler 1</code>, <code>/mailler burs</code>; bir mailin tamamı: <code>/mailler oku 3</code>)",
   "",
   "/yemek — bugünün menüsü",
   "/yemek yarın — yarının menüsü (ya da: <code>cuma</code>, <code>17.11</code>)",

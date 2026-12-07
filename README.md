@@ -155,7 +155,7 @@ Telegram'da Jarvis botuna yazılır:
 
 | Komut | Ne yapar |
 | --- | --- |
-| `/mailler` | Okul mailine gelen son mailler; `/mailler 1` en son maili tam metniyle, `/mailler burs` içinde "burs" geçenleri gösterir (liste 10 dakikada bir güncellenir) |
+| `/mailler` | Okul mailine gelen son mailler; `/mailler 1` en son maili tam metniyle, `/mailler burs` içinde "burs" geçenleri gösterir; `/mailler oku 3` listedeki 3. mailin tamamını okur, uzunsa sayfa sayfa (`/mailler oku 3 2` ikinci sayfa; "son mailin tamamını oku" da olur). Liste 10 dakikada bir güncellenir |
 | `/odevler` | Bekleyen ve geciken ödevler (Canvas'tan o an okunur) |
 | `/notlar` | Son girilen notlar ve derslerdeki güncel durum |
 | `/dersler` | Bugünün dersleri. `/dersler yarın`, `/dersler salı` da olur |
