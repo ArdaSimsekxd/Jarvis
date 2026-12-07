@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { handleMessage } from "../src/index.js";
-import { AI_DOWN, HISTORY_KEY, PENDING_KEY, PLAN_SCHEMA, parsePlan, plannerPrompt, toSteps } from "../src/brain.js";
+import { AI_DOWN, HISTORY_KEY, PENDING_KEY, PLAN_SCHEMA, leakedAction, parsePlan, plannerPrompt, toSteps } from "../src/brain.js";
 import { STATE_KEY } from "../src/fitness.js";
 import { MAIL_KEY, formatMails, splitText, trToMs } from "../src/logic.js";
 
@@ -208,6 +208,42 @@ test("onay beklerken başka bir şey yazılırsa bekleyen iş düşer", async ()
   assert.equal(ctx.sent.pop(), "İyiyim");
   await handleMessage(msg("evet"), ctx);
   assert.equal(ctx.sent.pop(), "Neye evet?");                            // artık onaylanacak bir şey yok
+});
+
+test("planlayıcı işlem adı ya da komut önerirse cevap gönderilmez; okuma işiyse iş yapılır", async () => {
+  const leak = (cevap) => plan([], { cevap });
+  const ctx = fakeCtx([
+    leak("Fitness_liste yazıp durumunuzu kontrol edebilirsiniz, efendim."),
+    leak("hatirlatma_ekle yazarak kurabilirsin."),
+    leak("Bunun için /hatirlat yazabilirsin."),
+  ]);
+  await handleMessage(msg("Fitness listemi göster."), ctx);
+  assert.doesNotMatch(ctx.sent.at(-1), /Fitness_liste/i);
+  assert.match(ctx.sent.at(-1), /Fitness randevusu henüz kurulmamış/, "fitness komutu çalıştı (bu testte site bağlı değil)");
+  assert.deepEqual(JSON.parse(ctx.kv.values.get(HISTORY_KEY)).map((h) => h.a), ["(fitness bilgisi gösterildi)"]);
+
+  await handleMessage(msg("hatırlatma kur"), ctx);
+  await handleMessage(msg("nasıl hatırlatma kurarım?"), ctx);
+  assert.deepEqual(ctx.sent.slice(-2), ["Bunu tam anlayamadım. Biraz daha açık anlatır mısın?", "Bunu tam anlayamadım. Biraz daha açık anlatır mısın?"]);
+  assert.equal(JSON.parse(ctx.kv.values.get(HISTORY_KEY)).some((h) => /hatirlatma_ekle|\/hatirlat/.test(h.a)), false, "geçmişe girmez");
+});
+
+test("geçmişteki sızmış cevap planlayıcıya gitmez; sıradan kelime ve adresler sızıntı sayılmaz", () => {
+  const prompt = plannerPrompt(NOW, [
+    { u: "Fitness listemi göster.", a: "Fitness_liste yazıp durumunuzu kontrol edebilirsiniz, efendim." },
+    { u: "yarın 9'da hatırlat", a: "✅ Tamam. Silmek için /sil 3" },
+  ]);
+  assert.doesNotMatch(prompt, /Fitness_liste yazıp/);
+  assert.match(prompt, /Kullanıcı: Fitness listemi göster\.\nJarvis: \(cevap verildi\)/);
+  assert.match(prompt, /Silmek için \/sil 3/, "komut çıktısı geçmişte kalır");
+
+  assert.deepEqual(leakedAction("FITNESS_LISTE yaz"), { name: "fitness_liste", safe: true });
+  assert.deepEqual(leakedAction("telefonu_bul de"), { name: "telefonu_bul", safe: false });
+  for (const ok of ["Hava güzel, deprem yok, yemekte mercimek var.", "ve/veya", "https://agu.edu.tr/duyuru", "Saat 13:00/14:30 arası"]) {
+    assert.equal(leakedAction(ok, { commands: true }), null, ok);
+  }
+  assert.deepEqual(leakedAction("/fitness yaz", { commands: true }), { name: null, safe: false });
+  assert.equal(leakedAction("/fitness yaz"), null);
 });
 
 test("fitness isteği normal cümleyle eklenir ve kaldırılır", async () => {
