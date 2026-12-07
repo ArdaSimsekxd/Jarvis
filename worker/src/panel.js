@@ -5,7 +5,7 @@ import { MAX_ANI_BYTES, aniImage, aniList, aniSummary, dropAni, isJpeg, loadAni,
 import { MAIL_KEY, WEEKDAYS, dateKey, esc, isMissing, isSubmitted, oneLine, plain, trParts, trToMs } from "./logic.js";
 import { loadMemory } from "./memory.js";
 import { dateSuggestions, htmlText, remindNote } from "./dates.js";
-import { loadState, wantedSlots } from "./fitness.js";
+import { fitnessBookings, loadState } from "./fitness.js";
 import { PANEL_HTML, PANEL_VERSION } from "./panel_page.js";
 import { ICON_180, ICON_512 } from "./app_icons.js";
 
@@ -217,7 +217,7 @@ export async function buildPanel(ctx, src) {
     ]);
     const aklimda = (await loadItems(ctx.kv)).map((i) => ({ id: i.id, text: i.text, at: i.at }));
     const ani = aniSummary(await loadAni(ctx.kv), now);
-    const fitness = wantedSlots(fit.rules, now).filter((s) => fit.slots[s.key]?.ref);
+    const fitness = fitnessBookings(fit, now);   // siteden elle alınanlar dahil
     const p = trParts(now);
     return {
       lessons: lessonDays(ctx.schedule, now, names),

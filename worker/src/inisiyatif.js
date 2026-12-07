@@ -6,7 +6,7 @@
 import { askJson, looseJson } from "./ai.js";
 import { loadItems } from "./aklimda.js";
 import { HISTORY_KEY, PERSONA, personaOn } from "./brain.js";
-import { loadState, wantedSlots } from "./fitness.js";
+import { fitnessBookings, loadState } from "./fitness.js";
 import { daySummary, fetchForecast, weatherAlerts } from "./hava.js";
 import { DAILY_NEURONS, quotaDay } from "./kota.js";
 import { WEEKDAYS, dateKey, esc, isQuiet, plain, trParts, trToMs } from "./logic.js";
@@ -173,7 +173,7 @@ export async function gather(ctx, log = []) {
   return {
     now: ctx.now, schedule: ctx.schedule ?? {}, homework: homework ?? [], reminders: reminders ?? [], notes: mem?.notes ?? [],
     aklimda: aklimda ?? [], followups: takip?.items ?? [], weather, history, log,
-    fitness: fit ? wantedSlots(fit.rules, ctx.now, 2).filter((s) => fit.slots[s.key]?.ref) : [],
+    fitness: fit ? fitnessBookings(fit, ctx.now, 2) : [],   // siteden elle alınanlar dahil
   };
 }
 

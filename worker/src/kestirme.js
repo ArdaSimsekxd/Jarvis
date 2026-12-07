@@ -4,7 +4,7 @@
 // "Hey Siri, Jarvis": /kestirme/sor bağlantısı Siri'nin yazıya çevirdiği soruyu alır, Jarvis'in cevabını düz yazı döndürür.
 import { loadItems } from "./aklimda.js";
 import { personaOn } from "./brain.js";
-import { loadState, wantedSlots } from "./fitness.js";
+import { fitnessBookings, loadState } from "./fitness.js";
 import { DAY_FROM, currentText, daySummary, fetchForecast, markMorningSent, weatherAlerts } from "./hava.js";
 import { WEEKDAYS, dateKey, esc, plain, trParts, trToMs } from "./logic.js";
 import { lessonDays, lessonsFor, menuItems, newKey } from "./panel.js";
@@ -161,7 +161,7 @@ export async function gather(ctx, src, event) {
     safe("fitness", () => loadState(ctx.kv), null),
     personaOn(ctx.kv).catch(() => true),
   ]);
-  const fitness = fit ? wantedSlots(fit.rules, ctx.now, 2).filter((s) => fit.slots[s.key]?.ref) : [];
+  const fitness = fit ? fitnessBookings(fit, ctx.now, 2) : [];   // siteden elle alınanlar dahil
   return {
     now: ctx.now, schedule: ctx.schedule ?? {}, persona, weather,
     reminders: reminders ?? [], homework: homework ?? [], menu, aklimda: aklimda ?? [], fitness,

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { handleMessage } from "../src/index.js";
-import { STATE_KEY, dueSlots, parseFitness, runFitness, wantedSlots } from "../src/fitness.js";
+import { STATE_KEY, dueSlots, fitnessBookings, loadState, parseFitness, runFitness, wantedSlots } from "../src/fitness.js";
 import { trToMs } from "../src/logic.js";
 
 // Cuma 13.11.2026 10:00 Türkiye saati
@@ -82,7 +82,13 @@ function fakeSite({ password = "pw", reject = null, existing = [] } = {}) {
     if (init.method === "GET" && path === "Accessories/") return json(200, { accessories: [{ id: 4, name: "havlu" }, { id: 9, name: "Fitness Number" }] });
     if (init.method === "GET" && path.startsWith("Reservations/?")) {
       assert.match(path, /userId=7&resourceId=3&startDateTime=2026-\d\d-\d\dT[\d%A]+%2B0000&endDateTime=/);
-      return json(200, { reservations: site.reservations.map((r) => ({ referenceNumber: r.ref, startDate: r.startDate, userId: 7, resourceId: 3 })) });
+      // Gerçek site gibi: yalnızca aralıktaki randevular; Jarvis'in aldıkları da elle alınanlar da listelenir
+      const q = new URLSearchParams(path.split("?")[1]);
+      const at = (text) => Date.parse(String(text).replace(/([+-]\d{2})(\d{2})$/, "$1:$2"));
+      const list = site.reservations
+        .map((r) => ({ referenceNumber: r.ref, startDate: r.startDate ?? r.startDateTime, endDate: r.endDate ?? r.endDateTime, userId: 7, resourceId: 3 }))
+        .filter((r) => at(r.startDate) >= at(q.get("startDateTime")) && at(r.startDate) <= at(q.get("endDateTime")));
+      return json(200, { reservations: list });
     }
     if (init.method === "POST" && path === "Reservations/") {
       if (site.crash || REQUIRED.some((k) => !(k in body))) return raw(500, "Exception was logged.");
@@ -117,10 +123,11 @@ test("fitness uçtan uca: haftalık istek, açılınca alma, iptal, kaldırma", 
   const ctx = fakeCtx(site);
 
   await handleMessage(msg("/fitness"), ctx);
-  assert.match(ctx.sent.pop(), /\/fitness salı 13:00-14:30/);   // istek yokken kullanım anlatılır
-  assert.equal(site.logins, 0);
+  assert.match(ctx.sent.pop(), /\/fitness salı 13:00-14:30/);   // istek ve randevu yokken kullanım anlatılır
+  assert.equal(site.logins, 1, "liste istenince sitedeki randevulara bakılır");
 
   // Haftalık istek: açık olan iki salı hemen alınır.
+  site.calls.length = 0;
   await handleMessage(msg("/fitness salı 13:00-14:30"), ctx);
   const reply = ctx.sent.pop();
   assert.match(reply, /Her <b>Salı 13:00–14:30<\/b> için randevu alacağım/);
@@ -166,12 +173,13 @@ test("fitness uçtan uca: haftalık istek, açılınca alma, iptal, kaldırma", 
   await runFitness(ctx);
   assert.deepEqual(site.calls, []);
 
-  // İsteği kaldır: artık yeni randevu alınmaz.
+  // İsteği kaldır: artık yeni randevu alınmaz (site yalnızca okunur).
   await handleMessage(msg("/fitness sil 1"), ctx);
   assert.match(ctx.sent.pop(), /Kaldırıldı: Her <b>Salı 13:00–14:30<\/b>/);
   ctx.now += 7 * DAY;
   await runFitness(ctx);
-  assert.deepEqual(site.calls, []);
+  assert.deepEqual(site.calls, ["POST Authentication/Authenticate", "GET Reservations/", "POST Authentication/SignOut"]);
+  assert.deepEqual(ctx.sent, []);
   await handleMessage(msg("/fitness sil 1"), ctx);
   assert.equal(ctx.sent.pop(), "Kaldırılacak istek yok.");
 });
@@ -221,12 +229,12 @@ test("fitness: site reddederse bir kez haber verir, aralıklarla yeniden dener",
   await runFitness(ctx);
   assert.match(ctx.sent[1], /✅ <b>Salı 17\.11 13:00–14:30<\/b> alındı/);
 
-  // "/fitness dene" beklemeden yeniden dener
-  site.reject = "dolu";
-  const ctx2 = fakeCtx(site);
+  // "/fitness dene" beklemeden yeniden dener (yeni bir hesapta: yukarıda alınan randevu orada yok)
+  const site2 = fakeSite({ reject: "dolu" });
+  const ctx2 = fakeCtx(site2);
   await handleMessage(msg("/fitness salı 13:00"), ctx2);
   assert.match(ctx2.sent.pop(), /alınamadı[\s\S]*aralıklarla yeniden deneyeceğim/);
-  site.reject = null;
+  site2.reject = null;
   await handleMessage(msg("/fitness dene"), ctx2);
   assert.match(ctx2.sent.pop(), /✅ <b>Salı 17\.11 13:00–14:30<\/b> alındı/);
 });
@@ -271,4 +279,68 @@ test("fitness: yanlış şifrede sık denemez; siteye ulaşılamazsa söyler; ku
   await handleMessage(msg("/fitness salı 13:00"), ctx3);
   assert.match(ctx3.sent.pop(), /henüz kurulmamış/);
   assert.deepEqual(await runFitness(ctx3), []);
+});
+
+test("fitness: siteden elle alınan randevular listede ve Jarvis'in her yerinde görünür, iptal edilebilir", async () => {
+  // Çarşamba 18.11 18:00-19:30 Türkiye saati, Jarvis'ten habersiz siteden alınmış
+  const site = fakeSite({ existing: [{ ref: "elle1", startDate: "2026-11-18T15:00:00+0000", endDate: "2026-11-18T16:30:00+0000" }] });
+  const ctx = fakeCtx(site);
+  await handleMessage(msg("/fitness"), ctx);
+  const list = ctx.sent.pop();
+  assert.match(list, /^🏋️ <b>Fitness<\/b>\n\n<b>Önümüzdeki 2 hafta<\/b>\n✅ Çarşamba 18\.11 18:00–19:30 \(siteden aldın\)/);
+  assert.match(list, /İptal için: <code>\/fitness iptal 17\.11<\/code>/);
+  assert.equal(site.calls.includes("POST Reservations/"), false);
+
+  // Kaydedilen liste sabah/okul kestirmesine, inisiyatife ve panele gider
+  assert.deepEqual(fitnessBookings(await loadState(ctx.kv), NOW).map((b) => [b.date, b.start, b.end, b.manual]), [["2026-11-18", "18:00", "19:30", true]]);
+  assert.deepEqual(fitnessBookings(await loadState(ctx.kv), NOW, 2), [], "önümüzdeki 2 günde yok");
+
+  // Siteden bir randevu daha alınır: zamanlayıcı saatte bir okur, haber vermez
+  site.reservations.push({ ref: "elle2", startDate: "2026-11-14T06:00:00+0000", endDate: "2026-11-14T07:00:00+0000" });   // cumartesi 09:00-10:00
+  ctx.now = NOW + 30 * MIN;
+  await runFitness(ctx);
+  assert.equal(fitnessBookings(await loadState(ctx.kv), ctx.now).length, 1, "saat dolmadan yeniden okunmaz");
+  ctx.now = NOW + 61 * MIN;
+  await runFitness(ctx);
+  assert.deepEqual(fitnessBookings(await loadState(ctx.kv), ctx.now, 2).map((b) => b.key), ["2026-11-14 09:00-10:00"]);
+  assert.deepEqual(ctx.sent, []);
+
+  // Elle alınan randevu Jarvis'ten de iptal edilir
+  await handleMessage(msg("/fitness iptal 18.11"), ctx);
+  assert.equal(ctx.sent.pop(), "🚫 <b>Çarşamba 18.11 18:00–19:30</b> iptal edildi (siteden almıştın)");
+  assert.deepEqual(site.reservations.map((r) => r.ref), ["elle2"]);
+  assert.deepEqual(fitnessBookings(await loadState(ctx.kv), ctx.now).map((b) => b.ref), ["elle2"]);
+  await handleMessage(msg("/fitness iptal 19.11"), ctx);
+  assert.match(ctx.sent.pop(), /O gün için bir fitness randevun ya da isteğin yok/);
+});
+
+test("fitness: Jarvis'in aldığı randevu siteden iptal edilirse fark eder, o günü yeniden almaz", async () => {
+  const site = fakeSite();
+  const ctx = fakeCtx(site);
+  await handleMessage(msg("/fitness salı 13:00-14:30"), ctx);
+  // Site okunmadan önce Jarvis'in kendi aldıkları gösterilir
+  assert.deepEqual(fitnessBookings(await loadState(ctx.kv), NOW).map((b) => [b.date, b.manual]), [["2026-11-17", false], ["2026-11-24", false]]);
+  site.reservations = site.reservations.filter((r) => !r.startDateTime.startsWith("2026-11-24"));   // siteden iptal edildi
+  site.calls.length = 0;
+  ctx.now = NOW + 61 * MIN;
+  await runFitness(ctx);
+  ctx.now += 61 * MIN;
+  await runFitness(ctx);
+  assert.equal(site.calls.includes("POST Reservations/"), false, "iptal edilen gün yeniden alınmaz");
+  await handleMessage(msg("/fitness"), ctx);
+  assert.match(ctx.sent.pop(), /✅ Salı 17\.11 13:00–14:30\n🚫 Salı 24\.11 13:00–14:30 \(sitede iptal edilmiş, yeniden almıyorum\)/);
+});
+
+test("fitness: site okunurken yanlış şifrede sık denemez", async () => {
+  const site = fakeSite({ password: "başka" });
+  const ctx = fakeCtx(site, NOW + MIN);
+  await runFitness(ctx);   // istek yok ama sitedeki randevular okunmak istenir
+  assert.equal(site.logins, 1);
+  ctx.now += 2 * 60 * MIN;
+  await runFitness(ctx);
+  assert.equal(site.logins, 1, "6 saat beklenir (hesap kilitlenmesin)");
+  ctx.now += 4 * 60 * MIN + MIN;
+  await runFitness(ctx);
+  assert.equal(site.logins, 2);
+  assert.deepEqual(ctx.sent, []);
 });

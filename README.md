@@ -199,12 +199,14 @@ Bot, okulun rezervasyon sitesinden (LibreBooking) senin hesabınla fitness rande
 | --- | --- |
 | `/fitness salı 13:00-14:30` | Her salı için ister. Açık olan haftaları hemen alır, sonrakileri açıldıkça alır |
 | `/fitness 27.11 13:00-14:30` | Sadece o gün için ister. `yarın`, `bu cuma` da olur |
-| `/fitness` | İsteklerin ve önümüzdeki 2 haftanın randevuları |
+| `/fitness` | İsteklerin ve önümüzdeki 2 haftanın randevuları; siteden kendin aldıkların da "(siteden aldın)" diye görünür |
 | `/fitness sil 1` | Listedeki 1 numaralı isteği kaldırır (alınmış randevular durur) |
-| `/fitness iptal 17.11` | O günün randevusunu sitede iptal eder ve o günü atlar |
+| `/fitness iptal 17.11` | O günün randevusunu sitede iptal eder ve o günü atlar. Siteden kendin aldığın randevuyu da iptal eder |
 | `/fitness dene` | Alınamayan randevuları beklemeden yeniden dener |
 
 Bitiş saati yazılmazsa 1,5 saat sayılır. Site en fazla 2 hafta sonrasına randevu verdiği için her randevu, tarihinden 2 hafta önce aynı saatte açılır; bot en geç 2 dakika içinde alır ve haber verir. Alamazsa bir kez haber verir, önce yarım saat sonra 6 saat arayla yeniden dener.
+
+**Siteden kendin aldıkların:** Jarvis sitedeki randevularını saatte bir (ve `/fitness` yazınca hemen) okur. Siteden elle aldığın randevular da listede, sabah ve okul kestirmelerinde, inisiyatifte ve paneldeki yaklaşanlarda görünür; haber mesajı gelmez. Jarvis'in aldığı bir randevuyu siteden iptal edersen bunu fark eder, o günü yeniden almaz (listede 🚫 "sitede iptal edilmiş" yazar). Siteye girilemezse yarım saat sonra, şifre yanlışsa 6 saat sonra yeniden dener.
 
 Giriş için rezervasyon sitesindeki kullanıcı adın ve şifren `BOOKED_USERNAME` ve `BOOKED_PASSWORD` secret'larına girilir, ardından **Botu kur** iş akışı bir kez çalıştırılır. Bu ikisi girilmeden `/fitness` çalışmaz. Şifreyi değiştirirsen secret'ı güncelleyip **Botu kur**'u yeniden çalıştır.
 
