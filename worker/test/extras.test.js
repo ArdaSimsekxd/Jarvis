@@ -21,10 +21,10 @@ function fakeKv(init = {}) {
 
 // routes: adres başına cevap (fonksiyon ya da { status, body }); çağrılar kaydedilir
 function fakeCtx({ now = NOW, routes = {}, kv = fakeKv(), cargoKey = null } = {}) {
-  const calls = [], sent = [];
+  const calls = [], sent = [], opts = [];
   return {
-    now, kv, calls, sent, cargoKey,
-    send: async (t) => { sent.push(t); return true; },
+    now, kv, calls, sent, opts, cargoKey,
+    send: async (t, o = {}) => { sent.push(t); opts.push(o); return true; },
     webFetch: async (url, init = {}) => {
       calls.push({ url, init });
       const hit = Object.entries(routes).find(([prefix]) => url.startsWith(prefix));
@@ -68,8 +68,36 @@ test("deprem: hangi deprem bildirilir", () => {
   assert.ok(shouldAlert(at(38.7, 35.6, 4.1), s, NIGHT));
   assert.equal(shouldAlert(at(39.9, 32.9, 4.0), s, NOW), null, "260 km, 4.5 altı");
   assert.ok(shouldAlert(at(39.9, 32.9, 4.6), s, NOW), "bölgede 4.5 ve üstü");
-  assert.ok(shouldAlert(at(38.4, 27.1, 5.2), s, NOW), "Türkiye'nin her yerinde 5 ve üstü");
+  assert.equal(shouldAlert(at(38.4, 27.1, 5.2), s, NOW).soft, false, "Türkiye'nin her yerinde 5 ve üstü, gece de sesli");
   assert.ok(shouldAlert(at(38.4, 27.1, 5.2), { ...s, places: [] }, NOW), "şehir yokken de büyük deprem");
+  assert.equal(shouldAlert(at(38.4, 27.1, 4.6), s, NOW).soft, true, "uzakta 4.5 ve üstü de bildirilir, gece sessiz");
+  assert.equal(shouldAlert(at(38.4, 27.1, 4.4), s, NOW), null);
+  assert.equal(shouldAlert(at(39.9, 32.9, 4.6), s, NIGHT).soft, undefined, "bölgedeki 4.5 gece de sesli");
+  assert.equal(shouldAlert({ ...at(35.7, 139.7, 7.1), world: true }, s, NIGHT).soft, true, "dünyada 6.5 ve üstü");
+  assert.equal(shouldAlert({ ...at(35.7, 139.7, 6.3), world: true }, s, NOW), null);
+});
+
+test("deprem: dünyadaki büyük depremler 10 dakikada bir okunur, gece sessiz gelir", async () => {
+  const usgs = (id, lat, lon, mag, mins) => ({ id, geometry: { coordinates: [lon, lat, 10] }, properties: { mag, place: id === "jp" ? "120 km SSE of Tokyo, Japan" : "Western Turkey", time: NOW + 4 * 60000 - mins * 60000 } });
+  const routes = {
+    [AFAD_URL]: { status: 200, body: [] },
+    [USGS_URL]: (url) => (/minlatitude/.test(url) ? { status: 500 }
+      : { status: 200, body: { features: [usgs("jp", 35.7, 139.7, 7.1, 20), usgs("tr", 38.4, 27.1, 6.6, 15)] } }),
+  };
+  const off = fakeCtx({ routes });
+  assert.equal(await checkQuakes(off), 0, "14:00: dünya listesi okunmaz");
+  assert.equal(off.calls.length, 1);
+
+  const ctx = fakeCtx({ now: NOW + 4 * 60000, routes });
+  assert.equal(await checkQuakes(ctx), 1, "Türkiye'deki (kutu içi) dünya listesinden ikinci kez gelmez");
+  assert.match(ctx.sent[0], /^🌍 <b>Dünyada büyük deprem: 7\.1<\/b>\n120 km SSE of Tokyo, Japan\nSaat 13:44 · derinlik 10 km · kaynak USGS$/);
+  assert.equal(ctx.opts[0].silent, false);
+  assert.ok(ctx.calls.some((c) => c.url.startsWith(USGS_URL) && /minmagnitude=6\.5/.test(c.url) && !/minlatitude/.test(c.url)));
+  assert.equal(await checkQuakes(ctx), 0, "aynı deprem tekrar yazılmaz");
+
+  const night = fakeCtx({ now: NIGHT + 4 * 60000, routes: { ...routes, [USGS_URL]: { status: 200, body: { features: [{ ...usgs("jp", 35.7, 139.7, 7.1, 20), properties: { mag: 7.1, place: "Japan", time: NIGHT - 10 * 60000 } }] } } } });
+  assert.equal(await checkQuakes(night), 1);
+  assert.equal(night.opts[0].silent, true, "gece uyandırmaz");
 });
 
 test("deprem: yeni depremi bir kez bildirir, AFAD çökerse EMSC'ye geçer", async () => {

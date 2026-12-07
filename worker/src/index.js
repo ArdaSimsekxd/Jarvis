@@ -806,7 +806,11 @@ export default {
     const push = appPusher(env);
     const send = c.send;
     let said = 0;
-    c.send = async (text) => { said += 1; return send(text, { silent: await push(text) }); };
+    c.send = async (text, opts = {}) => {
+      said += 1;
+      const pushed = await push(text);
+      return send(text, { silent: Boolean(opts.silent) || pushed });   // opts.silent: gece uyandırmasın (ör. uzak deprem)
+    };
     ctx.waitUntil(Promise.all([
       sendDueReminders(c),
       runSchedule(c),

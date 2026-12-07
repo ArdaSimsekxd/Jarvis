@@ -1,6 +1,7 @@
 // Deprem uyarısı: AFAD'ın son depremler listesini 2 dakikada bir okur. Kullanıcının şehirlerine yakın
-// ya da Türkiye'de büyük bir deprem olunca Telegram'a (ve telefondaki uygulamaya) haber verir.
-// AFAD'a ulaşılamazsa sırayla EMSC ve USGS denenir. Gelen yazılar yalnızca veridir.
+// ya da Türkiye ve çevresinde büyük bir deprem olunca Telegram'a (ve telefondaki uygulamaya) haber verir.
+// AFAD'a ulaşılamazsa sırayla EMSC ve USGS denenir. Dünyadaki çok büyük depremler (USGS) 10 dakikada bir okunur.
+// Gelen yazılar yalnızca veridir.
 import { esc, isQuiet, plain, trParts } from "./logic.js";
 
 export const QUAKE_KEY = "deprem";
@@ -13,9 +14,13 @@ const HOUR = 3600 * 1000;
 const WINDOW_MS = 3 * HOUR;          // her turda son 3 saat okunur
 const FRESH_MS = HOUR;               // yalnızca son 1 saatteki depremler bildirilir (eskiler zaten kaçmıştır)
 const NEAR_KM = 150;                 // "yakın": bu mesafede eşik kullanıcının seçtiği büyüklük
-const REGION_KM = 400;               // bölge: 4.5 ve üstü
+const REGION_KM = 400;               // bölge: 4.5 ve üstü, gece de sesli
 const REGION_MAG = 4.5;
-const TURKEY_MAG = 5.0;              // Türkiye'nin herhangi bir yerinde
+const TURKEY_MAG = 4.5;              // Türkiye ve çevresinin herhangi bir yerinde
+const LOUD_MAG = 5.0;                // gece bölge dışındaki deprem ancak bu büyüklükte sesli gelir; altı sessiz düşer
+const WORLD_MAG = 6.5;               // dünyanın herhangi bir yerinde (ayda ~7 deprem); gece sessiz düşer
+const WORLD_MINUTE = 4;              // dünya listesi dakika 10'a bölümünden 4 kalınca okunur (10 dakikada bir;
+                                     // otobüs taramasının alt istek harcadığı 0, 10, 20... dakikalarına denk gelmez)
 const NIGHT_MAG = 4.0;               // gece (00:00-07:00) küçük depremler için uyandırmaz
 const MAX_PLACES = 5;
 const MAX_SEEN = 60;
@@ -131,6 +136,21 @@ function sources(nowMs, minMag) {
   ];
 }
 
+const inBox = (e) => e.lat >= BOX.minlat && e.lat <= BOX.maxlat && e.lon >= BOX.minlon && e.lon <= BOX.maxlon;
+
+// Dünyadaki çok büyük depremler (USGS). Türkiye ve çevresi yukarıdaki kaynaklardan okunduğu için burada atlanır.
+export async function fetchWorld(ctx, nowMs = ctx.now) {
+  const q = new URLSearchParams({ format: "geojson", starttime: utcStamp(nowMs - WINDOW_MS), minmagnitude: WORLD_MAG, orderby: "time", limit: 20 });
+  try {
+    const res = await ctx.webFetch(`${USGS_URL}?${q}`, { headers: { Accept: "application/json" } });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return parseUsgs(await res.json()).filter((e) => !inBox(e)).map((e) => ({ ...e, world: true }));
+  } catch (err) {
+    console.error("dünya deprem listesi okunamadı", err?.message);
+    return [];
+  }
+}
+
 // Son depremleri ilk cevap veren kaynaktan okur. Dönen: { source, events } ya da { error }
 export async function fetchQuakes(ctx, { minMag = 2.5, nowMs = ctx.now } = {}) {
   for (const s of sources(nowMs, minMag)) {
@@ -138,7 +158,7 @@ export async function fetchQuakes(ctx, { minMag = 2.5, nowMs = ctx.now } = {}) {
       const res = await ctx.webFetch(s.url, { headers: { Accept: "application/json" } });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const events = s.parse(await res.json(), nowMs)
-        .filter((e) => e.lat >= BOX.minlat && e.lat <= BOX.maxlat && e.lon >= BOX.minlon && e.lon <= BOX.maxlon)
+        .filter(inBox)
         .sort((a, b) => b.time - a.time);
       return { source: s.name, events };
     } catch (err) {
@@ -169,14 +189,16 @@ function nearest(e, places) {
   return best;
 }
 
-// Bu deprem bildirilmeli mi? Dönen: en yakın şehir bilgisi ya da null
+// Bu deprem bildirilmeli mi? Dönen: en yakın şehir bilgisi ya da null.
+// soft: gece gelirse sessiz düşer (uzaktaki orta büyüklükte deprem ya da dünyadaki deprem uyandırmaz).
 export function shouldAlert(e, settings, nowMs) {
+  if (e.world) return e.mag >= WORLD_MAG ? { name: null, km: null, soft: true } : null;
   const near = nearest(e, settings.places);
   const night = isQuiet(nowMs);
   const floor = (m) => (night ? Math.max(m, NIGHT_MAG) : m);
   if (near && near.km <= NEAR_KM && e.mag >= floor(settings.min)) return near;
   if (near && near.km <= REGION_KM && e.mag >= floor(Math.max(settings.min, REGION_MAG))) return near;
-  if (e.mag >= floor(Math.max(settings.min, TURKEY_MAG))) return near ?? { name: null, km: null };
+  if (e.mag >= floor(Math.max(settings.min, TURKEY_MAG))) return { ...(near ?? { name: null, km: null }), soft: e.mag < LOUD_MAG };
   return null;
 }
 
@@ -203,9 +225,9 @@ function where(e, near) {
 }
 
 export function formatAlert(e, near, nowMs) {
-  const strong = e.mag >= 5 || (near?.km !== null && near?.km <= NEAR_KM && e.mag >= 4.5);
+  const strong = !e.world && (e.mag >= 5 || (near?.km !== null && near?.km <= NEAR_KM && e.mag >= 4.5));
   const lines = [
-    `${strong ? "⚠️" : "🌍"} <b>Deprem: ${e.mag.toFixed(1)}</b>`,
+    `${strong ? "⚠️" : "🌍"} <b>${e.world ? "Dünyada büyük deprem" : "Deprem"}: ${e.mag.toFixed(1)}</b>`,
     where(e, near),
     `Saat ${dayClock(e.time, nowMs)}${e.depth !== null ? ` · derinlik ${e.depth} km` : ""} · kaynak ${e.source}`,
   ];
@@ -217,9 +239,13 @@ export function formatAlert(e, near, nowMs) {
 export async function checkQuakes(ctx) {
   const settings = await loadSettings(ctx.kv);
   if (!settings.on) return 0;
-  const got = await fetchQuakes(ctx, { minMag: Math.min(settings.min, NIGHT_MAG) });
-  if (got.error) return 0;
-  const fresh = got.events.filter((e) => e.time >= ctx.now - FRESH_MS && !alreadySeen(e, settings.seen));
+  const world = trParts(ctx.now).mm % 10 === WORLD_MINUTE;
+  const [got, far] = await Promise.all([
+    fetchQuakes(ctx, { minMag: Math.min(settings.min, NIGHT_MAG) }),
+    world ? fetchWorld(ctx) : [],
+  ]);
+  const events = [...(got.events ?? []), ...far].sort((a, b) => b.time - a.time);
+  const fresh = events.filter((e) => e.time >= ctx.now - FRESH_MS && !alreadySeen(e, settings.seen));
   const alerts = [];
   for (const e of fresh.reverse()) {   // eskiden yeniye
     const near = shouldAlert(e, settings, ctx.now);
@@ -230,7 +256,7 @@ export async function checkQuakes(ctx) {
   const skipped = alerts.slice(0, -MAX_ALERTS);   // çok sayıda deprem: yalnızca en yeni birkaçı yazılır
   for (const { e } of skipped) settings.seen.push({ id: e.id, time: e.time, lat: e.lat, lon: e.lon });
   for (const { e, near } of alerts.slice(-MAX_ALERTS)) {
-    const ok = await ctx.send(formatAlert(e, near, ctx.now));
+    const ok = await ctx.send(formatAlert(e, near, ctx.now), { silent: Boolean(near.soft) && isQuiet(ctx.now) });
     if (ok === false) break;   // gönderilemedi: sonraki turda yeniden denenir
     settings.seen.push({ id: e.id, time: e.time, lat: e.lat, lon: e.lon });
     sent += 1;
@@ -257,7 +283,7 @@ function placesLine(s) {
 function settingsText(s) {
   return [
     `Uyarı: <b>${s.on ? "açık" : "kapalı"}</b> · Şehirler: <b>${placesLine(s)}</b>`,
-    `${s.min.toFixed(1)} ve üstü ${NEAR_KM} km içinde, ${REGION_MAG} ve üstü ${REGION_KM} km içinde, ${TURKEY_MAG.toFixed(1)} ve üstü Türkiye'nin her yerinde haber veririm. Gece 00:00-07:00 arası ${NIGHT_MAG.toFixed(1)} altını bildirmem.`,
+    `${s.min.toFixed(1)} ve üstü ${NEAR_KM} km içinde, ${TURKEY_MAG.toFixed(1)} ve üstü Türkiye ve çevresinin her yerinde, ${WORLD_MAG.toFixed(1)} ve üstü dünyanın her yerinde haber veririm. Gece 00:00-07:00 arası ${NIGHT_MAG.toFixed(1)} altını bildirmem; ${REGION_KM} km'den uzaktaki ${LOUD_MAG.toFixed(1)} altı depremler ve dünyadakiler sessiz gelir.`,
   ].join("\n");
 }
 
@@ -324,7 +350,7 @@ export async function cmdDeprem(args, ctx) {
     if (i < 0 || i >= s.places.length) return `Listede böyle bir şehir yok. Şehirler: <b>${placesLine(s)}</b>`;
     const next = { ...s, places: s.places.filter((_, j) => j !== i) };
     await saveSettings(ctx.kv, next);
-    return `🗑 ${esc(s.places[i].name)} çıkarıldı. Şehirler: <b>${placesLine(next)}</b>${next.places.length ? "" : "\nŞehir kalmadı: yalnızca Türkiye'deki 5.0 ve üstü depremleri bildiririm."}`;
+    return `🗑 ${esc(s.places[i].name)} çıkarıldı. Şehirler: <b>${placesLine(next)}</b>${next.places.length ? "" : "\nŞehir kalmadı: yalnızca Türkiye ve çevresindeki ${TURKEY_MAG.toFixed(1)} ve üstü, dünyadaki ${WORLD_MAG.toFixed(1)} ve üstü depremleri bildiririm."}`;
   }
   return QUAKE_HELP;
 }
