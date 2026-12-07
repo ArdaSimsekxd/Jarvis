@@ -60,6 +60,19 @@ async function telegram(env, method, body) {
   return res.ok;
 }
 
+// Dosyayı (fotoğraf baytları gibi) Telegram'a yükler: JSON'la gönderilemeyen içerik için.
+async function telegramUpload(env, method, field, blob, name, caption = "") {
+  const form = new FormData();
+  form.append("chat_id", String(env.TELEGRAM_CHAT_ID));
+  if (caption) {
+    form.append("caption", caption.slice(0, 1000));
+    form.append("parse_mode", "HTML");
+  }
+  form.append(field, blob, name);
+  const res = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, { method: "POST", body: form });
+  return res.ok;
+}
+
 // silent: mesaj sohbete düşer ama telefonda ses ve bildirim çıkarmaz (uygulama zaten bildirdiyse)
 function sender(env) {
   return (text, { silent = false } = {}) => telegram(env, "sendMessage", {
@@ -653,9 +666,11 @@ function context(env, now = Date.now(), origin = null) {
     kv: env.KV,
     send: sender(env),
     typing: () => telegram(env, "sendChatAction", { chat_id: env.TELEGRAM_CHAT_ID, action: "typing" }).catch(() => false),
-    sendPhoto: (photo, caption = "") => telegram(env, "sendPhoto", {
-      chat_id: env.TELEGRAM_CHAT_ID, photo, caption: caption.slice(0, 1000), parse_mode: "HTML",
-    }).catch(() => false),
+    // photo: Telegram'daki dosya kimliği ya da adres; JPEG baytlarıysa (anı defteri) dosya olarak yüklenir
+    sendPhoto: (photo, caption = "") => (photo instanceof Uint8Array
+      ? telegramUpload(env, "sendPhoto", "photo", new Blob([photo], { type: "image/jpeg" }), "foto.jpg", caption)
+      : telegram(env, "sendPhoto", { chat_id: env.TELEGRAM_CHAT_ID, photo, caption: caption.slice(0, 1000), parse_mode: "HTML" })
+    ).catch(() => false),
     pageTitle,
     // Yapay zekâ bağlı değilse bot eskisi gibi yalnızca komutlarla çalışır.
     ai: env.AI ? {
