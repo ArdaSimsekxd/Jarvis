@@ -7,16 +7,18 @@ Repo herkese açık olduğu için kayıtlara gönderen, konu ya da adres yazılm
 """
 import email
 import email.policy
+import hashlib
 import html
 import imaplib
 import os
 import re
+from datetime import datetime, timedelta
 from email.header import decode_header, make_header
 from email.utils import parseaddr
 from urllib.parse import urlparse
 
 from jarvis import recent_mail
-from jarvis.agents.canvas_notifier import esc, skip_for_quiet_hours, strip_html
+from jarvis.agents.canvas_notifier import LOCAL_TZ, esc, skip_for_quiet_hours, strip_html
 from jarvis.channels import telegram
 from jarvis.state import State
 
@@ -25,6 +27,9 @@ MAX_PER_RUN = 15                 # bir turda en fazla bu kadar mail tek tek bild
 MAX_FETCH_BYTES = 15 * 1024 * 1024
 PREVIEW_CHARS = 200
 MENU_IMAGE_MIN_BYTES = 50 * 1024   # yemek listesi büyük bir tablo resmi; imza logoları bundan küçük
+SEEN_MAX = 300                   # bildirilen maillerin kimlikleri (aynı mail iki kez gitmesin), en yeni bu kadarı
+RECOVER_DAYS = 1                 # numaralar geriye giderse dün ve bugün gelen mailler yeniden gözden geçirilir
+MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]   # IMAP tarihi (dil ayarından bağımsız)
 
 
 def decode(value):
@@ -227,7 +232,35 @@ class Mailbox:
 
     def all_uids(self):
         typ, data = self.conn.uid("SEARCH", None, "ALL")
-        return sorted(int(u) for u in (data[0] or b"").split()) if typ == "OK" else []
+        if typ != "OK":   # boş liste sanılırsa numaraların geriye gittiği düşünülür
+            raise RuntimeError("gelen kutusu listelenemedi")
+        return sorted(int(u) for u in (data[0] or b"").split())
+
+    def uids_since(self, days):
+        """Son days gün içinde (bugün dahil) gelen maillerin numaraları."""
+        day = (datetime.now(LOCAL_TZ) - timedelta(days=days)).date()
+        typ, data = self.conn.uid("SEARCH", None, "SINCE", f"{day.day}-{MONTHS[day.month - 1]}-{day.year}")
+        if typ != "OK":
+            raise RuntimeError("gelen kutusunda arama yapılamadı")
+        return sorted(int(u) for u in (data[0] or b"").split())
+
+    def keys(self, uids):
+        """Maillerin kimlikleri (mail_key), yalnızca başlıkları okunarak: numara -> kimlik."""
+        if not uids:
+            return {}
+        typ, data = self.conn.uid("FETCH", ",".join(map(str, uids)), "(BODY.PEEK[HEADER.FIELDS (MESSAGE-ID DATE FROM SUBJECT)])")
+        if typ != "OK":
+            raise RuntimeError("mail başlıkları okunamadı")
+        out = {}
+        items = list(data or [])
+        for i, part in enumerate(items):
+            if isinstance(part, tuple):
+                # Sunucuya göre "UID n" başlıklardan önce ya da sonra (bir sonraki parçada) gelir
+                after = items[i + 1] if i + 1 < len(items) and isinstance(items[i + 1], bytes) else b""
+                m = re.search(rb"UID (\d+)", part[0]) or re.search(rb"UID (\d+)", after)
+                if m:
+                    out[int(m.group(1))] = mail_key(email.message_from_bytes(part[1], policy=email.policy.default))
+        return out
 
     def max_uid(self):
         return max(self.all_uids(), default=0)
@@ -262,6 +295,19 @@ def mail_record(uid, msg):
     return recent_mail.record(uid, msg, decode, body_text, attachment_names)
 
 
+def mail_key(msg):
+    """Mailin numaradan bağımsız kimliği (Message-ID'nin kısa özeti). Mail kutusu taşınıp numaralar değişse de aynı kalır."""
+    ident = str(msg.get("Message-ID") or "").strip()
+    if not ident:
+        ident = "|".join(str(msg.get(h) or "") for h in ("Date", "From", "Subject"))
+    return hashlib.sha256(ident.encode("utf-8", "replace")).hexdigest()[:16]
+
+
+def remember(data, key):
+    seen = [k for k in data.get("mail_seen", []) if k != key]
+    data["mail_seen"] = (seen + [key])[-SEEN_MAX:]
+
+
 def latest_records(mailbox, count):
     """Gelen kutusundaki son mailleri botta saklanacak hâlleriyle döndürür."""
     out = []
@@ -277,6 +323,7 @@ def run(mailbox, send, state, on_message=None, canvas_host="", store=None):
 
     Canvas ajanının zaten bildirdiği Canvas mailleri (duyuru, tartışma, ödev) atlanır.
     store verilirse görülen son mailler bota da aktarılır ("en son ne mail geldi?" sorusu için).
+    Bildirilen maillerin kimlikleri (mail_key) saklanır: aynı mail iki kez gönderilmez.
     """
     data = state.data
     first_run = "mail_last_uid" not in data or data.get("mail_uidvalidity") != mailbox.uidvalidity
@@ -284,34 +331,65 @@ def run(mailbox, send, state, on_message=None, canvas_host="", store=None):
         # İlk bağlantıda eski mailleri bildirme, sadece nerede kaldığımızı kaydet.
         data["mail_uidvalidity"] = mailbox.uidvalidity
         data["mail_last_uid"] = mailbox.max_uid()
+        data["mail_seen"] = list(mailbox.keys(mailbox.uids_since(RECOVER_DAYS)).values())[-SEEN_MAX:]
         send("📧 Okul mailin bağlandı. Bundan sonra gelen yeni mailleri buraya yazacağım.")
         share_with_bot(store, state, mailbox, [])
         state.save()
         return 0
 
-    uids = mailbox.uids_after(data["mail_last_uid"])
+    top, last = mailbox.max_uid(), data["mail_last_uid"]
+    print(f"Gelen kutusu: en büyük numara {top}, son bakılan {last}")   # yalnızca sayılar (repo herkese açık)
+    recovering = last > top
+    if "mail_seen" not in data and not recovering:
+        # Kimlikler henüz tutulmuyordu: son günlerin bakılmış mailleri bildirilmiş sayılır (yeni gelenler değil)
+        done = [u for u in mailbox.uids_since(RECOVER_DAYS) if u <= last]
+        data["mail_seen"] = list(mailbox.keys(done).values())[-SEEN_MAX:]
+    seen = set(data.get("mail_seen", []))
+
+    if recovering:
+        # Numaralar geriye gitti: mail kutusu taşınmış ya da yeniden kurulmuş, yeni mailler eski son numaradan küçük
+        # numaralarla geliyor. Dün ve bugün gelenlerden bildirilmemiş olanlar gönderilir, sonra yeni numaralarla
+        # devam edilir. Son bakılan numara ancak hepsi gittikten sonra değişir: yarıda kalırsa bir sonraki tur yeniden dener.
+        recent = mailbox.uids_since(RECOVER_DAYS)
+        keys = mailbox.keys(recent)
+        uids = [u for u in recent if keys.get(u) not in seen]
+        data[recent_mail.READY_FLAG] = False   # botun son mailler listesi yeni numaralarla baştan kurulsun
+        print(f"Numaralar geriye gitti; son günlerden {len(uids)} bildirilmemiş mail var")
+    else:
+        uids = mailbox.uids_after(last)
     skipped = max(len(uids) - MAX_PER_RUN, 0)
     sent = duplicates = 0
     records = []
     try:
-        if skipped:
+        if recovering and uids:
+            send(f"📧 Okul mail kutun taşınmış ya da yeniden düzenlenmiş görünüyor; dün ve bugün gelip sana ulaşmayan "
+                 f"{len(uids)} mail var{f', en yeni {MAX_PER_RUN} tanesini' if skipped else ''} gönderiyorum.")
+        elif skipped:
             send(f"📧 {len(uids)} yeni mail var; en yeni {MAX_PER_RUN} tanesini gösteriyorum.")
             data["mail_last_uid"] = uids[skipped - 1]
         for uid in uids[skipped:]:
             msg = mailbox.fetch(uid)
+            key = mail_key(msg) if msg is not None else None
             if msg is not None:
                 records.append(mail_record(uid, msg))   # Canvas kopyaları da "gelen mail"dir, bota aktarılır
-            if msg is not None and canvas_duplicate(msg, canvas_host):
+            if msg is not None and key in seen:
+                pass   # daha önce bildirildi (ör. kutuya geri taşınınca yeni numara aldı)
+            elif msg is not None and canvas_duplicate(msg, canvas_host):
                 duplicates += 1
+                remember(data, key)
             elif msg is not None:
                 send(notification(msg))
                 sent += 1
+                remember(data, key)
                 if on_message:
                     try:
                         on_message(msg)
                     except Exception as e:  # ek iş bozulsa da bildirimler sürsün
                         print(f"Ek işlem hatası: {type(e).__name__}")
-            data["mail_last_uid"] = uid
+            if not recovering:
+                data["mail_last_uid"] = uid
+        if recovering:
+            data["mail_last_uid"] = top
     finally:
         share_with_bot(store, state, mailbox, records)
         state.save()
