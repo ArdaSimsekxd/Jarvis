@@ -2,7 +2,7 @@
 // Yapay zekâ yalnızca "ne isteniyor" sorusunu cevaplar; işi yine sınanmış komutlar yapar.
 // Silme ve iptal gibi geri alınması zor işler önce onay ister.
 import { ask, askJson, looseJson } from "./ai.js";
-import { WEEKDAYS, WEEKDAY_KEYS, dateKey, esc, fmtDateTime, plain, trParts, trToMs } from "./logic.js";
+import { PENDING_KEY, WEEKDAYS, WEEKDAY_KEYS, dateKey, esc, fmtDateTime, plain, trParts, trToMs } from "./logic.js";
 import { loadState } from "./fitness.js";
 import { loadMemory, matchNotes, noteCaption, noteData, noteLine, pickNotes } from "./memory.js";
 import { CHAT_TURNS, NO_COMMANDS, chatAnswer, chatParts, speakResults } from "./sohbet.js";
@@ -12,7 +12,7 @@ export const MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 export const SPEECH_MODEL = "@cf/openai/whisper-large-v3-turbo";
 export const VISION_MODEL = "@cf/meta/llama-4-scout-17b-16e-instruct";
 export const VISION_FALLBACK = "@cf/meta/llama-3.2-11b-vision-instruct";
-export const PENDING_KEY = "ai:pending";   // onay bekleyen iş
+export { PENDING_KEY };   // onay bekleyen iş (logic.js)
 export const HISTORY_KEY = "ai:history";   // son mesajlar: "onu 4'e al" gibi devam cümleleri ve sohbetin akışı için
 const PENDING_TTL = 10 * 60;
 const HISTORY_TTL = 2 * 60 * 60;   // 2 saat yazılmazsa konuşma kendiliğinden sıfırlanır (/yeni ile hemen)
