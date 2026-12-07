@@ -187,7 +187,7 @@ Telegram'da Jarvis botuna yazılır:
 | `/tramvay ildem` | Tramvay kaç dakikada gelir; `/tramvay duraklar` |
 | `/otobus 7548` | Durağa yaklaşan otobüsler ve kaç dakika; `/otobus ekle 7548 okul`, `/otobus okul`, `/otobus ara erkilet`; konum gönderince en yakın durak |
 | `/bul` | Telefonumu bul: iPhone'daki Jarvis uygulaması 3 dakika bildirimle çalar; `/bul dur` (panelle birlikte şimdilik kapalı) |
-| `/kisilik` | Jarvis'in "efendim" diyen, ara sıra espri yapan konuşma tarzı (varsayılan açık); `/kisilik kapat` ile düz cevaplar |
+| `/kisilik` | Jarvis'in Iron Man'deki gibi "efendim" diyen, "Size nasıl yardımcı olabilirim efendim?", "Başka bir arzunuz var mı efendim?" gibi cümleler kuran, ara sıra espri yapan konuşma tarzı (varsayılan açık); `/kisilik kapat` ile düz cevaplar |
 | `/yeni` | Yeni sohbet: Jarvis önceki konuşmayı unutur. Hafıza notları, hatırlatmalar ve listeler durur |
 | `/pc kilitle` | Bilgisayarı yönetir: `/pc`, `/pc ekran`, `/pc kamera`, `/pc konum`, `/pc getir devre raporu`, `/pc ses 30`, `/pc aç spotify`, `/pc dosyalar`; çalınırsa `/pc kayıp`, bulununca `/pc bulundu`; ilk kez `/pc bağla` |
 | `/yardim` | Komut listesi |
