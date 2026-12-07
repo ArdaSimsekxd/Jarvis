@@ -114,7 +114,7 @@ test("tek bilgi isteği: komutun cevabı olduğu gibi gelir, kalıp modele veril
   assert.equal(ctx.asked.length, 1);
   assert.equal(ctx.asked[0].options.schema, PLAN_SCHEMA);
   assert.equal(ctx.asked[0].messages[1].content, "pazartesi yemekte ne var?");
-  assert.deepEqual(JSON.parse(ctx.kv.values.get(HISTORY_KEY)), [{ u: "pazartesi yemekte ne var?", a: "(yemek bilgisi gösterildi)" }]);
+  assert.deepEqual(JSON.parse(ctx.kv.values.get(HISTORY_KEY)), [{ u: "pazartesi yemekte ne var?", a: "(yemek bilgisi gösterildi)", t: ctx.now }]);
 });
 
 test("hatırlatma normal cümleyle kurulur; ikinci mesajda önceki konuşma modele gider", async () => {

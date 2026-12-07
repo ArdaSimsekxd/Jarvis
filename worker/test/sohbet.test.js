@@ -5,7 +5,7 @@ import { HISTORY_KEY, plannerPrompt } from "../src/brain.js";
 import { aiText } from "../src/ai.js";
 import { AKLIMDA_KEY } from "../src/aklimda.js";
 import { MEMORY_KEY } from "../src/memory.js";
-import { aboutUser, chatHtml, chatParts, chatPrompt, pastTurns, resultPrompt } from "../src/sohbet.js";
+import { aboutUser, chatHtml, chatParts, chatPrompt, pastTurns, resultPrompt, sinceLast } from "../src/sohbet.js";
 import { trToMs } from "../src/logic.js";
 
 const NOW = trToMs(2026, 11, 16, 8, 30);   // Pazartesi 16.11.2026 08:30
@@ -14,7 +14,8 @@ function fakeKv() {
   const values = new Map();
   return {
     values,
-    async put(key, value) { values.set(key, value); },
+    ttl: new Map(),
+    async put(key, value, opts) { values.set(key, value); this.ttl.set(key, opts?.expirationTtl); },
     async get(key) { return values.get(key) ?? null; },
     async delete(key) { values.delete(key); },
     async list() { return { keys: [], list_complete: true }; },
@@ -146,6 +147,25 @@ test("sohbet: geçmişe en fazla 8 mesaj ve uzun cevabın 1200 harfi yazılır",
   assert.equal(ctx.sent.length, 2);   // 5000 harf iki mesaja bölünür
 });
 
+test("sohbet: konuşma bir gün saklanır; uzun bir aradan sonra modeller yeni konu olabileceğini bilir", async () => {
+  const ctx = fakeCtx([chat()]);
+  await ctx.kv.put(HISTORY_KEY, JSON.stringify([{ u: "sabah sınavım var", a: "Başarılar efendim.", t: NOW - 5 * 3600000 }]));
+  await handleMessage(msg("selam"), ctx);
+  assert.match(ctx.talked[0].messages[0].content, /Son konuşmanız 5 saat önceydi: yeni mesaj büyük ihtimalle yeni bir konu/);
+  assert.deepEqual(ctx.talked[0].messages.slice(1, 3).map((m) => m.content), ["sabah sınavım var", "Başarılar efendim."]);
+  const history = JSON.parse(ctx.kv.values.get(HISTORY_KEY));
+  assert.equal(history.at(-1).t, NOW);
+  assert.equal(ctx.kv.ttl.get(HISTORY_KEY), 24 * 60 * 60);
+
+  const recent = [{ u: "a", a: "b", t: NOW - 10 * 60000 }];
+  assert.doesNotMatch(chatPrompt(NOW, "", "", "", sinceLast(recent, NOW)), /Son konuşmanız/);
+  assert.match(plannerPrompt(NOW, [{ u: "a", a: "b", t: NOW - 5 * 3600000 }]),
+    /Önceki konuşma \(son mesaj 5 saat önceydi, yeni mesaj yeni bir konu olabilir; yalnızca bağlam için\)/);
+  assert.match(plannerPrompt(NOW, recent), /Önceki konuşma \(yalnızca bağlam için\)/);
+  assert.match(plannerPrompt(NOW, [{ u: "a", a: "b" }]), /Önceki konuşma \(yalnızca bağlam için\)/, "saati olmayan eski geçmiş");
+  assert.equal(sinceLast("bozuk", NOW), 0);
+});
+
 test("sohbet: /yeni geçmişi siler, 'yeni sohbet' cümlesi de", async () => {
   const ctx = fakeCtx([{ islemler: [{ ad: "sohbet_sifirla" }], yorum: "", cevap: "" }]);
   await ctx.kv.put(HISTORY_KEY, JSON.stringify([{ u: "eski", a: "konu" }]));
@@ -180,6 +200,23 @@ test("sohbet: kullanıcı bağlamı dersler, ödevler, aklımda ve ilgili notlar
   assert.equal(await aboutUser(bare, "merhaba"), "");
   assert.doesNotMatch(chatPrompt(NOW, "", ""), /Kullanıcı hakkında:\n/);
   assert.match(chatPrompt(NOW, "- x", "KİŞİLİK"), /KİŞİLİK\n\nKullanıcı hakkında:\n- x$/);
+});
+
+test("sohbet: panel kapalıyken Jarvis'in Canvas'tan en son okuduğu ödevleri bilir, yaşını da söyler", async () => {
+  const ctx = fakeCtx();
+  const saved = { ok: true, at: NOW - 3 * 3600000, homework: [
+    { due: NOW - 3600000, overdue: false, course: "EE452", name: "Lab 3" },
+    { due: NOW + 86400000, overdue: false, course: "MATH201", name: "Ödev 2" },
+  ] };
+  ctx.cache = { get: async (name) => (name === "homework" ? saved : null) };
+  const about = await aboutUser(ctx, "bu hafta yoğun muyum");
+  assert.match(about, /Bekleyen ödevler \(Canvas'a 3 saat önce bakıldı; o zamandan beri teslim edilmiş olabilir\): EE452 Lab 3 \(gecikti, teslim/);
+  assert.match(about, /MATH201 Ödev 2 \(teslim/);
+
+  ctx.cache = { get: async (name) => (name === "homework" ? { ok: true, at: NOW, homework: [] } : null) };
+  assert.match(await aboutUser(ctx, "ödevim var mı"), /- Bekleyen ödev yok$/m);
+  ctx.cache = { get: async () => null };
+  assert.doesNotMatch(await aboutUser(ctx, "selam"), /ödev/);
 });
 
 test("sohbet: modelin yazdığı biçim güvenli Telegram HTML'ine çevrilir", () => {
