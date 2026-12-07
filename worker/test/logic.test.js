@@ -303,9 +303,15 @@ test("uçtan uca: /odevler, /notlar, /dersler", async () => {
     return ASSIGNMENTS.get(1);
   };
   ctx.schedule = parseSchedule(PROGRAM);
+  const kept = new Map();
+  ctx.cache = { get: async (name) => kept.get(name)?.value ?? null, put: async (name, value, ttl) => { kept.set(name, { value, ttl }); } };
 
   await handleMessage(msg("/odevler"), ctx);
   const pending = ctx.sent.pop();
+  // sohbet de bilsin diye okunan ödevler saklanır
+  assert.equal(kept.get("homework").ttl, 12 * 60 * 60);
+  assert.equal(kept.get("homework").value.at, ctx.now);
+  assert.ok(kept.get("homework").value.homework.some((h) => h.course === "EE452"));
   assert.match(pending, /Bugün 23:59<\/b> EE452/);
   assert.doesNotMatch(pending, /Haftaya/);
   assert.equal(asked.length, 3);   // dersler + erişilebilen 2 dersin ödevleri (kapalı ders sorulmaz)

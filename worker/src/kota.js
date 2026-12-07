@@ -8,7 +8,8 @@ export const DAILY_NEURONS = 10000;
 export const WARN_SHARE = 0.8;    // bu orana gelince günde bir kez Telegram'dan uyarılır
 // Normal cümleyle yazılan bir mesajın kabaca maliyeti: planlayıcı (istemi uzun) + cevabı yazan sohbet modeli (ucuz).
 // İş isteyen mesajın sonucu da sohbet modeliyle anlatıldığı için iki tür mesaj aşağı yukarı aynı tutar. Kalan mesaj sayısı için.
-export const MESSAGE_NEURONS = 150;
+// Planlayıcı istemi ~14.500 harften ~10.400 harfe kısalınca (~1.300 token, ~35 neuron) 150 -> 120.
+export const MESSAGE_NEURONS = 120;
 
 // neuron / milyon token: [girdi, çıktı]. Kaynak: developers.cloudflare.com/workers-ai/platform/pricing (Kasım 2026).
 // wrangler.toml'da model değişirse buraya da eklenmeli (test denetler). Bilinmeyen model en pahalıyla sayılır.
