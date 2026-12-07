@@ -44,7 +44,7 @@ Every command handler is `cmdX(args, ctx) → reply` (an HTML string or `{photo,
 ### Natural language (`src/brain.js`)
 
 The LLM (Workers AI, model in `wrangler.toml` `AI_MODEL`) never acts directly:
-1. `plannerPrompt` + `PLAN_SCHEMA` (JSON mode) turn the message into actions from the fixed `ACTIONS` enum.
+1. `plannerPrompt` + `PLAN_SCHEMA` (JSON mode) turn the message into actions from the fixed `ACTIONS` enum. The planner prompt goes with every message and is most of the daily quota, so keep it terse (a test caps it at 11,000 chars; only a one-line persona hint goes in, the full `PERSONA` goes to the chat model).
 2. `toSteps` maps the actions to `run`/`say`/`confirm`/`reminder`/`rule` steps, which are ordinary slash commands sent through `runCommand`.
 3. Destructive steps (delete, cancel, PC shutdown) become `confirm` and wait for "evet" (pending state in `ai:pending`, 10 min TTL).
 
