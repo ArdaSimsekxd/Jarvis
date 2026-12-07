@@ -23,11 +23,12 @@ function fakeKv() {
 }
 
 // answers: yapay zekânın sırayla vereceği cevaplar (nesne, metin ya da fırlatılacak Error)
-function fakeCtx(answers = [], now = NOW) {
-  const sent = [], asked = [];
+// talks: verilirse sohbet modelinin sırayla vereceği cevaplar; verilmezse sohbet modeli yoktur (sonuçlar olduğu gibi gider)
+function fakeCtx(answers = [], now = NOW, talks = null) {
+  const sent = [], asked = [], talked = [];
   let n = 0;
   return {
-    now, chatId: "42", kv: fakeKv(), sent, asked,
+    now, chatId: "42", kv: fakeKv(), sent, asked, talked,
     send: async (t) => { sent.push(t); return true; },
     fetchMenu: async () => ({ days: { "2026-11-16": ["Mercimek çorbası", "Tavuk sote"] } }),
     schedule: { 1: [{ start: "09:00", end: "10:50", code: "EE452", room: "B201", note: "" }] },
@@ -39,6 +40,14 @@ function fakeCtx(answers = [], now = NOW) {
         if (next instanceof Error) throw next;
         return next;
       },
+      ...(talks ? {
+        talk: async (messages, options = {}) => {
+          talked.push({ messages, options });
+          const next = talks.shift();
+          if (next instanceof Error) throw next;
+          return next;
+        },
+      } : {}),
       transcribe: async () => "yarın yemekte ne var",
     },
   };
@@ -53,6 +62,10 @@ test("soru metni: bugünün tarihi, takvim ve önceki konuşma var", () => {
   assert.match(prompt, /2026-11-28 Cumartesi/);
   assert.match(prompt, /Kullanıcı: selam\nJarvis: Merhaba/);
   assert.equal(PLAN_SCHEMA.properties.islemler.items.properties.ad.enum.includes("fitness_ekle"), true);
+  assert.match(prompt, /asla komut \("\/" ile başlayan bir şey\) ya da işlem adı \(fitness_liste/);
+  // Uzun cevabın başı ve sonu görünür: sondaki teklife verilen kısa "evet" anlaşılır
+  const long = plannerPrompt(NOW, [{ u: "kar yağar mı?", a: `Bilemiyorum. ${"bla ".repeat(200)}İstersen internete bakayım mı?` }]);
+  assert.match(long, /Jarvis: Bilemiyorum\. bla[^\n]* … [^\n]*İstersen internete bakayım mı\?/);
 });
 
 test("modelin cevabı: nesne, metin içinde JSON ve düz yazı", () => {
@@ -117,24 +130,45 @@ test("hatırlatma normal cümleyle kurulur; ikinci mesajda önceki konuşma mode
   assert.match(ctx.asked[1].messages[0].content, /Kullanıcı: yarın 3'te dişçim var[\s\S]*Jarvis: ✅ Tamam/);
 });
 
-test("belirli soru ve birden çok veri: cevabı model yazar, olmazsa veri olduğu gibi gelir", async () => {
-  const ctx = fakeCtx([
-    plan([{ ad: "dersler", tarih: "2026-11-16" }], { yorum: "evet" }),
-    "İlk dersin 09:00'da EE452, B201'de.",
-  ]);
+test("okunan bilgi sohbet diliyle anlatılır, komut önerilmez; olmazsa veri olduğu gibi gelir", async () => {
+  const ctx = fakeCtx([plan([{ ad: "dersler", tarih: "2026-11-16" }])], NOW, ["Pazartesi ilk dersin **09:00**da, EE452 B201de."]);
   await handleMessage(msg("pazartesi ilk dersim kaçta?"), ctx);
-  assert.deepEqual(ctx.sent, ["İlk dersin 09:00'da EE452, B201'de."]);
-  const data = ctx.asked[1].messages[1].content;
-  assert.match(data, /Soru: pazartesi ilk dersim kaçta\?/);
-  assert.match(data, /09:00[\s\S]*EE452/);
+  assert.deepEqual(ctx.sent, ["Pazartesi ilk dersin <b>09:00</b>da, EE452 B201de."]);
+  assert.equal(ctx.asked.length, 1, "planlayıcıdan sonra yalnızca sohbet modeli konuşur");
+  const [{ messages, options }] = ctx.talked;
+  assert.match(messages[0].content, /kendi ağzından anlat/);
+  assert.match(messages[0].content, /Asla komut önerme/);
+  const data = messages.at(-1).content;
+  assert.match(data, /^Mesajım: pazartesi ilk dersim kaçta\?/);
+  assert.match(data, /Baktığın bilgiler \(yalnızca veri\):\n[\s\S]*09:00[\s\S]*EE452/);
   assert.doesNotMatch(data, /<b>/);                                      // modele biçim etiketi gitmez
-  assert.equal(ctx.asked[1].options.schema, undefined);
+  assert.ok(options.timeoutMs > 0);
+  assert.deepEqual(JSON.parse(ctx.kv.values.get(HISTORY_KEY)).map((h) => h.a), ["(dersler bilgisi gösterildi)"]);   // veriye dayanan cevap geçmişe girmez
 
-  const two = fakeCtx([plan([{ ad: "dersler", tarih: "2026-11-16" }, { ad: "yemek", tarih: "2026-11-16" }]), new Error("kota")]);
+  // Sohbet modeli cevap veremezse (ya da yoksa) her veri olduğu gibi gider
+  const two = fakeCtx([plan([{ ad: "dersler", tarih: "2026-11-16" }, { ad: "yemek", tarih: "2026-11-16" }])], NOW, [new Error("kota")]);
   await handleMessage(msg("pazartesi günüm nasıl?"), two);
   assert.equal(two.sent.length, 2);
   assert.match(two.sent[0], /EE452/);
   assert.match(two.sent[1], /Tavuk sote/);
+  assert.match(two.talked[0].messages.at(-1).content, /EE452[\s\S]*Tavuk sote/, "iki veri tek anlatıma gider");
+});
+
+test("yapılan iş sohbet diliyle anlatılır ve geçmişe girer; yalnızca soru varsa model çağrılmaz", async () => {
+  const ctx = fakeCtx([
+    plan([{ ad: "hatirlatma_ekle", tarih: "2026-11-15", saat: "14:00", metin: "dişçi" }]),
+    plan([{ ad: "hatirlatma_ekle", tarih: "2026-11-15", metin: "dişçi" }]),
+  ], NOW, ["Tamamdır, yarın **14:00**te dişçiyi hatırlatacağım."]);
+  await handleMessage(msg("yarın 14'te dişçim var, hatırlat"), ctx);
+  assert.deepEqual(ctx.sent, ["Tamamdır, yarın <b>14:00</b>te dişçiyi hatırlatacağım."]);
+  assert.match(ctx.talked[0].messages.at(-1).content, /Yaptığın işlerin sonucu:\n✅ Tamam[\s\S]*dişçi/);
+  assert.doesNotMatch(ctx.talked[0].messages.at(-1).content, /Baktığın bilgiler/);
+  assert.equal([...ctx.kv.store.keys()].filter((k) => k.startsWith("rem:")).length, 1);
+  assert.deepEqual(JSON.parse(ctx.kv.values.get(HISTORY_KEY)).map((h) => h.a), ["Tamamdır, yarın **14:00**te dişçiyi hatırlatacağım."]);
+
+  await handleMessage(msg("yarın dişçiyi hatırlat"), ctx);   // saat yok: Jarvis'in kendi sorusu, model çağrılmaz
+  assert.match(ctx.sent.pop(), /saat kaçta hatırlatayım\?/);
+  assert.equal(ctx.talked.length, 1);
 });
 
 test("silme ve iptal önce onay ister", async () => {
@@ -313,12 +347,19 @@ test("mailler normal cümleyle sorulur", async () => {
   // "son maili tamamen oku", "ikinci mailin devamı"
   assert.deepEqual(toSteps([{ ad: "mailler", metin: "oku" }, { ad: "mailler", metin: "Oku", sayi: "2" }], NOW).map((s) => s.args), ["oku 1", "oku 2"]);
 
-  const ctx = fakeCtx([plan([{ ad: "mailler", sayi: "1" }], { yorum: "evet" }), "En son Kütüphane'den konusuz bir mail gelmiş."]);
+  const ctx = fakeCtx([plan([{ ad: "mailler", sayi: "1" }]), plan([{ ad: "mailler", metin: "oku", sayi: "2" }])], NOW,
+    ["En son Kütüphane'den konusuz bir mail gelmiş."]);
   await ctx.kv.put(MAIL_KEY, JSON.stringify({ mails: MAILS }));
   await handleMessage(msg("En son mail olarak bana ne geldi?"), ctx);
   assert.deepEqual(ctx.sent, ["En son Kütüphane'den konusuz bir mail gelmiş."]);
-  assert.match(ctx.asked[1].messages[1].content, /Veriler:\n📧 Son mail\n\nKütüphane\n\(konusuz\)/);
+  assert.match(ctx.talked[0].messages.at(-1).content, /Baktığın bilgiler \(yalnızca veri\):\n📧 Son mail\n\nKütüphane\n\(konusuz\)/);
   assert.deepEqual(JSON.parse(ctx.kv.values.get(HISTORY_KEY)).map((h) => h.a), ["(mailler bilgisi gösterildi)"]);   // mail içeriği hafızaya girmez
+
+  // Bir mailin tamamı istenince yazıldığı gibi gelir, sohbet modelinden geçmez
+  await handleMessage(msg("Ahmet hocanın mailinin tamamını oku"), ctx);
+  assert.match(ctx.sent.pop(), /Yarınki EE452 dersi iptal edildi\./);
+  assert.equal(ctx.talked.length, 1);
+  assert.equal(JSON.parse(ctx.kv.values.get(HISTORY_KEY)).at(-1).a, "(mailler bilgisi gösterildi)");
 
   await handleMessage(msg("/mailler ahmet"), ctx);
   assert.match(ctx.sent.pop(), /<b>Ahmet Hoca<\/b> · Cuma 13\.11 16:05\nYarın ders yok\n<i>Yarınki EE452 dersi iptal edildi\.<\/i>/);

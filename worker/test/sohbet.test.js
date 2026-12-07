@@ -57,6 +57,8 @@ test("sohbet: asıl cevabı sohbet modeli yazar, geçmiş ve bağlam ona gider",
   assert.equal(messages[0].role, "system");
   assert.match(messages[0].content, /Şu an: Pazartesi 2026-11-16 08:30/);
   assert.match(messages[0].content, /Bugünkü dersler: 09:00 EE452 \(B201\)/);
+  assert.match(messages[0].content, /Asla komut önerme/);
+  assert.doesNotMatch(messages[0].content, /\/hava|\/ara|\/hatirlat/, "sohbet modeline komut önermesi söylenmez");
   assert.deepEqual(messages.slice(1), [
     { role: "user", content: "selam" }, { role: "assistant", content: "Merhaba efendim." }, { role: "user", content: "türev nedir?" },
   ]);
