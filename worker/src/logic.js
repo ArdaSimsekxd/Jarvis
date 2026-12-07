@@ -472,7 +472,7 @@ export const HELP = [
   "/siri — \"Hey Siri, Jarvis\": telefona dokunmadan sor, cevabı Siri sesli okusun",
   "/kestirme — iPhone tetikleyicileri: alarmı kapatınca günaydın, okula ve eve varınca o ana uygun bilgiler",
   "/durum — Jarvis'in durumu: zamanlanmış işler en son ne zaman çalıştı, yapay zekâ, bilgisayar, eksik kurulumlar",
-  "/deprem — son depremler; yakınında deprem olunca haber veririm (şehir ekle: <code>/deprem ekle İzmir</code>)",
+  "/deprem — son depremler; yakınında, Türkiye'de ya da dünyada büyük bir deprem olunca haber veririm (şehir ekle: <code>/deprem ekle İzmir</code>)",
   "/kargo 123456789012 kulaklık — kargoyu kaydet; takip bağlantısı verir, her sabah hatırlatırım (<code>/kargo</code> hepsi)",
   "/eczane — Kayseri'de bu gece nöbetçi eczaneler (ya da: <code>/eczane talas</code>, <code>/eczane hepsi</code>)",
   "/tramvay ildem — tramvay kaç dakikada gelir (<code>/tramvay duraklar</code> bütün duraklar; konum gönderince yakındaki tramvay durağı da çıkar)",
