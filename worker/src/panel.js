@@ -10,6 +10,10 @@ import { PANEL_HTML, PANEL_VERSION } from "./panel_page.js";
 import { ICON_180, ICON_512 } from "./app_icons.js";
 
 export const PANEL_KEY = "panel:key";
+// Panel (telefondaki uygulama ve bilgisayardaki sayfa) wrangler.toml'daki PANEL = "kapali" satırıyla kapatılır;
+// satır silinince eskisi gibi açılır.
+export const panelClosed = (env) => env?.PANEL === "kapali";
+export const PANEL_CLOSED = "🛡 Jarvis paneli şimdilik kapalı. Her şeye Telegram'dan ulaşabilirsin.";
 const DAY = 24 * 60 * 60 * 1000;
 const CANVAS_TTL = 10 * 60;       // Canvas'tan okunan ödevler 10 dakika saklanır (her açılışta 10+ istek olmasın)
 const DATA_TTL = 3 * 60;          // geri kalan veriler 3 dakika (KV list sınırı: günde 1.000)
@@ -256,6 +260,7 @@ export async function panelKey(kv, { renew = false } = {}) {
 
 // "/panel" komutu
 export async function cmdPanel(args, ctx) {
+  if (ctx.panelOff) return PANEL_CLOSED;
   if (!ctx.origin) return "Paneli şu an hazırlayamadım, biraz sonra yeniden dener misin?";
   const renew = ["yenile", "degistir", "sifirla"].includes(plain(args));
   const key = await panelKey(ctx.kv, { renew });
@@ -278,6 +283,27 @@ export async function cmdPanel(args, ctx) {
 const json = (data, status = 200) => new Response(JSON.stringify(data), {
   status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex" },
 });
+
+// Panel kapalıyken /panel ile başlayan her adrese verilen cevap: veri okunmaz, giriş yapılmaz, bildirime abone olunmaz.
+// Açık kalmış sayfa /panel/api'den farklı bir sürüm görüp kendini yeniler ve bu notu açar; yeniden denemeye devam etmez.
+const CLOSED_HTML = `<!DOCTYPE html>
+<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#07090b"><meta name="robots" content="noindex"><title>Jarvis</title>
+<style>html,body{margin:0;height:100%;background:#07090b;color:#cfe8f5;font:16px/1.5 -apple-system,system-ui,sans-serif}
+main{min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;box-sizing:border-box}
+h1{margin:0 0 8px;font-size:20px;font-weight:600;letter-spacing:.04em;color:#8fd3ff}p{margin:0;opacity:.75}</style></head>
+<body><main><h1>Jarvis paneli şimdilik kapalı</h1><p>Her şeye Telegram'dan ulaşabilirsin.</p></main></body></html>`;
+
+export function closedPanel(path) {
+  if (path === "/panel/api") return json({ v: "kapali" });
+  if (path === "/panel" || path === "/panel/") {
+    return new Response(CLOSED_HTML, {
+      status: 503,
+      headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex" },
+    });
+  }
+  return json({ error: "Panel şimdilik kapalı." }, 503);
+}
 
 async function authorized(request, kv) {
   const key = /^Bearer (\S+)$/.exec(request.headers.get("Authorization") ?? "")?.[1];
@@ -310,6 +336,9 @@ export function findText(r) {
 }
 
 export async function cmdBul(args, ctx) {
+  if (ctx.panelOff) {
+    return "📱 Telefonumu bul, Jarvis paneliyle birlikte şimdilik kapalı. Telefonunu <a href=\"https://www.icloud.com/find\">iCloud Bul</a> sayfasından çaldırabilirsin.";
+  }
   if (!ctx.pc) return "Bu özellik için telefondaki Jarvis uygulaması gerekiyor. Kurmak için /panel yaz.";
   if (["dur", "durdur", "iptal", "buldum", "tamam"].includes(plain(args ?? ""))) {
     const r = await ctx.pc.call("findstop");
