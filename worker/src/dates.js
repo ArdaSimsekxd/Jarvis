@@ -1,13 +1,14 @@
 // Mail ve Canvas duyurularındaki tarihler: yapay zekâ yeni gelenlerde ileri tarihli olayları (sınav, son başvuru,
-// etkinlik...) bulur; bot bunları hafızaya kaydeder ve haber verir. Hatırlatma kendiliğinden kurulmaz: kullanıcı
-// panelde 🔔 HATIRLAT'a basarsa (ya da /tarihler hatirlat 12 yazarsa) 3 gün, 1 gün ve 2 saat önce hatırlatılır.
+// etkinlik...) bulur; bot bunları hafızaya kaydeder ve haber verir. Hatırlatma kendiliğinden kurulmaz: haber "hatırlatayım
+// mı?" diye sorar, kullanıcı "evet" derse (ya da /tarihler hatirlat 12) 3 gün, 1 gün ve 2 saat önce hatırlatılır.
 // Mail ve duyuru yazısı dışarıdan gelir: yalnızca veri olarak işlenir, modelden yalnızca olay adı ve tarih alınır.
 import { askJson, looseJson } from "./ai.js";
-import { MAIL_KEY, WEEKDAYS, esc, fmtDateTime, isQuiet, trParts, trToMs } from "./logic.js";
+import { MAIL_KEY, PENDING_KEY, WEEKDAYS, esc, fmtDateTime, isQuiet, trParts, trToMs } from "./logic.js";
 import { addNotes, loadMemory, makeNote, words } from "./memory.js";
 
 export const SEEN_KEY = "dates:seen";
 const SCAN_EVERY_MIN = 10;      // mail ajanı da 10 dakikada bir çalışır
+const OFFER_TTL = 12 * 60 * 60;  // "hatırlatayım mı?" teklifi bu kadar bekler
 const SCAN_AT_MIN = 4;          // dakika 4, 14, 24...: mail ajanının işini bitirmiş olması beklenir
 const PER_RUN = 2;              // bir turda en fazla bu kadar mail/duyuru okunur (alt istek sınırı)
 const MAX_AGE_MS = 3 * 24 * 3600 * 1000;   // bundan eski mail ve duyurular okunmaz
@@ -180,19 +181,28 @@ export async function processItem(item, ctx) {
     text: `${ev.what}: ${whenText(ev)}. Kaynak: ${source}`,
   }, ctx.now)), { careful: true, wait: ctx.wait });
 
-  const blocks = [];
+  const lines = [], ids = [];
   for (const ev of events) {
     const note = saved?.find((n) => n.day === ev.day && n.title === ev.what) ?? null;
-    blocks.push([
-      `• <b>${esc(ev.what)}</b>: ${esc(whenText(ev))}`,
-      note
-        ? `  Hatırlatayım mı? Panelde <b>Hatırlatmalar › 🔔 HATIRLAT</b> ya da <code>/tarihler hatirlat ${note.id}</code>\n  Yanlışsa: <code>/hafiza sil ${note.id}</code>`
-        : "  Hafıza dolu olduğu için kaydedemedim.",
-    ].join("\n"));
+    if (note && reminderTimes(ev, ctx.now).length) ids.push(note.id);
+    lines.push(`• <b>${esc(ev.what)}</b>: ${esc(whenText(ev))}${note ? "" : " (hafıza dolu olduğu için kaydedemedim)"}`);
   }
+  // Komut ya da panel yerine soru: sıradaki "evet" hatırlatmaları kurar (brain.js resolvePending)
+  const offer = ids.length ? `\n\n${ids.length > 1 ? "Bunları" : "Bunu"} hatırlatayım mı? <b>Evet</b> dersen 3 gün, 1 gün ve 2 saat önce haber veririm.` : "";
+  if (ids.length) await offerReminders(ctx, ids);
   const head = item.source === "mail" ? "📅 <b>Mailde tarih buldum</b>" : "📅 <b>Duyuruda tarih buldum</b>";
-  await ctx.send(`${head}\n<i>${esc(source.slice(0, 200))}</i>\n\n${blocks.join("\n\n")}`);
+  await ctx.send(`${head}\n<i>${esc(source.slice(0, 200))}</i>\n\n${lines.join("\n")}${offer}`);
   return events.length;
+}
+
+// Bulunan tarihlerin hatırlatma teklifi onay bekleyen iş olarak yazılır; "evet" denince /tarihler hatirlat çalışır.
+// Mesaj geç okunabilir: teklif 12 saat bekler (başka bir şey yazılınca düşer, silme onaylarındaki gibi).
+async function offerReminders(ctx, ids) {
+  try {
+    await ctx.kv.put(PENDING_KEY, JSON.stringify({ command: "tarihler", args: `hatirlat ${ids.join(" ")}` }), { expirationTtl: OFFER_TTL });
+  } catch (err) {
+    console.error("hatırlatma teklifi kaydedilemedi", err?.message);
+  }
 }
 
 // Hafızadaki bir tarih notunu olaya çevirir (hatırlatma zamanlarını hesaplamak için). Tarih notu değilse null.
@@ -294,10 +304,15 @@ export async function scanDates(ctx, { force = false } = {}) {
 // "/tarihler" komutu: mail ve duyurulardan bulunan, günü henüz geçmemiş olaylar.
 // "/tarihler hatirlat 12": 12 numaralı tarih için hatırlatmaları kurar.
 export async function cmdTarihler(args, ctx) {
-  const ask = /^(hat[ıi]rlat|kur)\s+#?(\d{1,4})$/i.exec(String(args ?? "").trim());
+  // "hatirlat 12" ya da birkaç tarih birden: "hatirlat 12 13" (mail haberine verilen "evet" böyle gelir)
+  const ask = /^(hat[ıi]rlat|kur)\s+((?:#?\d{1,4}\s*)+)$/i.exec(String(args ?? "").trim());
   if (ask) {
-    const r = await remindNote(ctx, ask[2], (await ctx.reminders?.pending?.()) ?? []);
-    return r.error ?? remindedText(r);
+    const out = [];
+    for (const id of ask[2].match(/\d{1,4}/g).slice(0, 6)) {
+      const r = await remindNote(ctx, id, (await ctx.reminders?.pending?.()) ?? []);
+      out.push(r.error ?? remindedText(r));
+    }
+    return out.join("\n");
   }
   const p = trParts(ctx.now);
   const today = `${p.y}-${two(p.m)}-${two(p.d)}`;

@@ -5,7 +5,8 @@ import {
   reminderTimes, scanDates,
 } from "../src/dates.js";
 import { MEMORY_KEY, cmdHafiza, loadMemory } from "../src/memory.js";
-import { MAIL_KEY, trParts, trToMs } from "../src/logic.js";
+import { MAIL_KEY, PENDING_KEY, trParts, trToMs } from "../src/logic.js";
+import { resolvePending } from "../src/brain.js";
 
 const NOW = trToMs(2026, 11, 21, 16, 4);   // Cumartesi 21.11.2026 16:04 (tarama dakikası)
 
@@ -14,7 +15,8 @@ function fakeKv() {
   const values = new Map();
   return {
     store, values,
-    async put(key, value, opts) { store.set(key, opts?.metadata); values.set(key, value); },
+    ttl: new Map(),
+    async put(key, value, opts) { store.set(key, opts?.metadata); values.set(key, value); this.ttl.set(key, opts?.expirationTtl); },
     async get(key) { return values.get(key) ?? null; },
     async delete(key) { store.delete(key); values.delete(key); },
     async list({ prefix }) {
@@ -127,22 +129,29 @@ test("yeni mailden tarih bulunur, kaydedilir ve haber verilir; hatırlatma ancak
 
   assert.equal(mem.notes[0].time, "13:00");
 
-  // Hatırlatma kendiliğinden kurulmaz; haber mesajı nasıl kurulacağını söyler
+  // Hatırlatma kendiliğinden kurulmaz; haber komut ya da panel anmadan sorar, sıradaki "evet" kurar
   assert.equal(ctx.reminders.list.length, 0);
   assert.equal(ctx.sent.length, 1);
-  assert.match(ctx.sent[0], /Mailde tarih buldum[\s\S]*Staj fuarı[\s\S]*HATIRLAT[\s\S]*\/tarihler hatirlat 1[\s\S]*\/hafiza sil 1/);
+  assert.match(ctx.sent[0], /Mailde tarih buldum[\s\S]*Staj fuarı<\/b>: Çarşamba 02\.12 13:00\n\nBunu hatırlatayım mı\? <b>Evet<\/b> dersen/);
+  assert.doesNotMatch(ctx.sent[0], /\/tarihler|\/hafiza|Panel/);
+  const offer = JSON.parse(await ctx.kv.get(PENDING_KEY));
+  assert.deepEqual(offer, { command: "tarihler", args: "hatirlat 1" });
+  assert.equal(ctx.kv.ttl.get(PENDING_KEY), 12 * 60 * 60);
 
   ctx.now += 10 * 60000;
   assert.equal(await scanDates(ctx), 0);
   assert.equal(ctx.asked.length, 1, "görülen mail yeniden okunmadı");
 
-  // İstenince kurulur: 3 gün, 1 gün ve 2 saat önce; ikinci kez kurulmaz
-  assert.match(await cmdTarihler("hatirlat 1", ctx), /Staj fuarı<\/b> için hatırlatma kurdum: Pazar 29\.11 13:00, Salı 01\.12 13:00, Çarşamba 02\.12 11:00/);
+  // "Evet" denince kurulur: 3 gün, 1 gün ve 2 saat önce; ikinci kez kurulmaz
+  assert.match(await resolvePending("evet", ctx, (step) => cmdTarihler(step.args, ctx)),
+    /Staj fuarı<\/b> için hatırlatma kurdum: Pazar 29\.11 13:00, Salı 01\.12 13:00, Çarşamba 02\.12 11:00/);
+  assert.equal(await ctx.kv.get(PENDING_KEY), null, "teklif bir kez kullanılır");
   assert.deepEqual(ctx.reminders.list.map((r) => [hhmm(r.at), r.ev]), [["29.11 13:00", 1], ["1.12 13:00", 1], ["2.12 11:00", 1]]);
   assert.match(ctx.reminders.list[2].text, /Staj fuarı: Çarşamba 02\.12 13:00 \(2 saat kaldı\)/);
   assert.match(await cmdTarihler("hatırlat 1", ctx), /zaten kurulu/);
   assert.equal(ctx.reminders.list.length, 3);
   assert.match(await cmdTarihler("hatirlat 9", ctx), /bulunan bir tarih yok/);
+  assert.match(await cmdTarihler("hatirlat 1 9", ctx), /zaten kurulu\.\nBu numarada .*bulunan bir tarih yok/, "birkaç tarih birden");
 
   // notu silmek hatırlatmalarını da siler
   const reply = await cmdHafiza("sil 1", ctx);
