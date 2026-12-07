@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
-  DAILY_NEURONS, PRICES, addUse, callNeurons, isQuotaError, quotaDay, quotaLine, quotaWarning,
+  DAILY_NEURONS, PRICES, addUse, callNeurons, cmdKota, isQuotaError, quotaDay, quotaLine, quotaWarning,
 } from "../src/kota.js";
 import { MODEL, VISION_FALLBACK, VISION_MODEL } from "../src/brain.js";
 import { aiTalk } from "../src/index.js";
 import { cmdDurum } from "../src/durum.js";
-import { trToMs } from "../src/logic.js";
+import { HELP, trToMs } from "../src/logic.js";
 
 const LLAMA = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 const GEMMA = "@cf/google/gemma-4-26b-a4b-it";
@@ -130,4 +130,20 @@ test("kota: /durum bugünkü harcamayı gösterir", async () => {
   const broken = await cmdDurum("", { ...ctx, quota: async () => { throw new Error("yok"); } });
   assert.doesNotMatch(broken, /📊/);
   assert.equal(DAILY_NEURONS, 10000);
+});
+
+test("kota: /kota yalnızca bugünkü harcamayı gösterir, yapay zekâya sormaz", async () => {
+  const now = trToMs(2026, 12, 5, 14, 0);
+  const ctx = { now, ai: { chat: async () => { throw new Error("sorulmamalı"); } }, quota: async () => ({ day: DAY, n: 2000, calls: 15 }) };
+  assert.match(await cmdKota("", ctx), /^📊 Bugünkü kota: yaklaşık %20 kullanıldı .* Kalan: ~53 mesaj/);
+  assert.match(await cmdKota("", { ...ctx, quota: async () => { throw new Error("yok"); } }), /okunamadı/);
+  assert.match(await cmdKota("", { now, quota: null }), /kurulu değil/);
+});
+
+test("kota: /kota yardımda, komut menüsünde ve README'de", () => {
+  assert.match(HELP, /\/kota — /);
+  const root = new URL("../../", import.meta.url);
+  const menu = /setMyCommands" -H "Content-Type: application\/json" -d '([^']*)'/.exec(readFileSync(new URL("scripts/deploy_worker.sh", root), "utf8"));
+  assert.ok(JSON.parse(menu[1]).commands.some((c) => c.command === "kota"));
+  assert.match(readFileSync(new URL("README.md", root), "utf8"), /\| `\/kota` \|/);
 });
