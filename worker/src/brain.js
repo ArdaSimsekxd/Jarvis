@@ -36,6 +36,22 @@ const ACTIONS = [
   "jarvis_durumu", "sohbet_sifirla", "hava", "kestirme", "siri", "inisiyatif", "takip",
 ];
 
+// Planlayıcı bazen işlemi yapmak yerine kullanıcıya iç işlem adını önerir ("Fitness_liste yazıp kontrol edebilirsiniz").
+// Böyle bir cevap gönderilmez; geçmişe de girmez, yoksa model sonraki benzer mesajlarda aynı cevabı tekrarlar.
+// Yalnızca alt çizgili adlara bakılır ("hava", "deprem" gibi adlar sıradan kelimedir).
+const INTERNAL_NAME = new RegExp(`(?<![\\p{L}_])(${ACTIONS.filter((a) => a.includes("_")).join("|")})(?![\\p{L}_])`, "iu");
+const SLASH_COMMAND = /(?<![\p{L}\d/:])\/[a-z]{2,}/iu;
+// Adı sızan işlem parametresiz bir okuma işiyse model aslında onu kastetmiştir: cevap yerine o iş yapılır.
+const LEAK_SAFE = ["fitness_liste", "aklimda_liste", "jarvis_durumu", "ani_defteri"];
+
+// Metinde iç işlem adı (ya da commands ise "/fitness" gibi bir komut) var mı? Dönen: { name, safe } ya da null
+export function leakedAction(text, { commands = false } = {}) {
+  const s = String(text ?? "");
+  const m = INTERNAL_NAME.exec(s);
+  if (m) return { name: m[1].toLowerCase(), safe: LEAK_SAFE.includes(m[1].toLowerCase()) };
+  return commands && SLASH_COMMAND.test(s) ? { name: null, safe: false } : null;
+}
+
 // "/yeni": konuşma geçmişini unutur. Hafıza notları, hatırlatmalar ve listeler durur.
 export async function cmdYeni(args, ctx) {
   await ctx.kv.delete(HISTORY_KEY);
@@ -123,7 +139,7 @@ export function plannerPrompt(nowMs, history = [], persona = false) {
   };
   const recent = history.slice(-PLAN_TURNS);
   const past = recent.length
-    ? `\n\nÖnceki konuşma (yalnızca bağlam için):\n${recent.map((h) => `Kullanıcı: ${cut(h.u)}\nJarvis: ${cut(h.a)}`).join("\n")}`
+    ? `\n\nÖnceki konuşma (yalnızca bağlam için):\n${recent.map((h) => `Kullanıcı: ${cut(h.u)}\nJarvis: ${leakedAction(h.a) ? "(cevap verildi)" : cut(h.a)}`).join("\n")}`
     : "";
   return `Sen Jarvis'sin: bir üniversite öğrencisinin Telegram'daki kişisel asistanısın. Kullanıcının mesajını okuyup ne istediğini belirlersin.
 
@@ -145,7 +161,7 @@ Yapabildiğin işlemler:
 - {"ad":"hatirlatmalar"} bekleyen hatırlatmalar
 - {"ad":"hatirlatma_sil","metin":"hatırlatmada geçen kelime"} bir hatırlatmayı siler
 - {"ad":"fitness_ekle","tarih":"YYYY-AA-GG","saat":"13:00","bitis":"14:30","haftalik":"evet"} spor salonu randevusu alır. Her hafta tekrarlanacaksa haftalik "evet" (tarih o günün ilk tarihi), tek sefer ise "hayir". bitis söylenmediyse boş bırak.
-- {"ad":"fitness_liste"} fitness istekleri ve alınan randevular (kullanıcının siteden kendi aldıkları dahil)
+- {"ad":"fitness_liste"} fitness istekleri ve alınan randevular, kullanıcının siteden kendi aldıkları dahil ("fitness listemi göster", "spor randevularım ne?", "bu hafta fitness'a ne zaman gidiyorum?")
 - {"ad":"fitness_iptal","tarih":"YYYY-AA-GG"} o günün fitness randevusunu iptal eder (siteden alınmış olsa da)
 - {"ad":"fitness_istek_sil","tarih":"YYYY-AA-GG","haftalik":"evet"} bir fitness isteğini tamamen kaldırır (ör. "artık salıları gitmeyeceğim")
 - {"ad":"aklimda_ekle","metin":"yapılacak iş"} saati olmayan, unutulmaması gereken bir işi "Aklımda" listesine ekler ("aklımda kalsın, süt alacağım", "yapılacaklara ekle: hocaya mail at", "kitabı iade etmeyi unutmayayım", "bir ara saç kestireceğim"). metin kısa ve emir kipinde olsun ("Süt al", "Kitabı kütüphaneye iade et"). Saat ya da gün verildiyse bu değil, hatirlatma_ekle'dir.
@@ -562,6 +578,13 @@ export async function converse(input, ctx, run, { context = "", quiet = false, s
     return quiet ? [] : [AI_DOWN];
   }
 
+  // Cevap iç işlem adı ya da komut öneriyorsa gönderilmez; parametresiz bir okuma işiyse o iş yapılır.
+  const leak = plan.reply ? leakedAction(plan.reply, { commands: true }) : null;
+  if (leak) {
+    console.error("planlayıcı cevabında işlem adı ya da komut vardı", leak.name ?? "komut");
+    if (leak.safe && !plan.actions.length) plan.actions = [{ ad: leak.name }];
+    plan.reply = "";
+  }
   const dropped = new Set([...(context ? ["hafiza_kaydet", "bilgisayar"] : []), ...skip]);   // fotoğraf zaten kaydedildi
   const actions = plan.actions.filter((a) => !dropped.has(a.ad));
   const note = await followupNote(ctx, plan, actions, context);
