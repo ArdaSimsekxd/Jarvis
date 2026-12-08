@@ -20,7 +20,8 @@ const LOST_WAIT_MS = 40 * 1000;          // kayıp modunda kamera ve konum için
 const MAX_UPLOAD = 45 * 1024 * 1024;     // Telegram botları en fazla 50 MB dosya gönderebilir
 const MAX_PHOTO = 9 * 1024 * 1024;       // fotoğraf olarak gönderilebilecek en büyük boy (üstü dosya olarak gider)
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";   // 32 harf: karışan 0/O, 1/I yok
-const LOGIN_TTL_MS = 15 * 60 * 1000;     // uygulamaya giriş kodu 15 dakika geçerli
+const LOGIN_TRIES = 10;                  // panele bu kadar yanlış kod girilince giriş kilitlenir
+const LOGIN_LOCK_MS = 15 * 60 * 1000;    // kilit 15 dakika sürer
 const MAX_SUBS = 5;                      // bildirim alabilecek en fazla cihaz
 const FIND_MS = 3 * 60 * 1000;           // telefonumu bul: 3 dakika boyunca
 const FIND_EVERY_MS = 20 * 1000;         // 20 saniyede bir bildirim
@@ -349,21 +350,28 @@ export class PcHub {
       this.broadcast({ tip: "yenile" });
       return { ok: true };
     }
-    // Ana ekrandaki uygulamaya giriş kodu (iPhone'da uygulamanın Safari'den ayrı bir hafızası var)
-    if (op === "lcode") {
-      const code = pairCode();
-      await storage.put("login", { code: cleanCode(code), exp: Date.now() + LOGIN_TTL_MS, tries: 0 });
-      return { code };
-    }
+    // Panele giriş kodu. Kod bağlantının anahtarından türetilir (panel.js loginCode) ve /panel yenile yazılana kadar
+    // değişmez; burada yalnızca yanlış denemeler sayılır. 10 yanlıştan sonra giriş 15 dakika kilitlenir ve Telegram'a
+    // haber gider: kod tahminle bulunamaz, girişi deneyen biri varsa fark edilir.
     if (op === "lcheck") {
-      const pending = await storage.get("login");
-      if (!pending || pending.exp < Date.now()) return { ok: false, expired: true };
-      if (cleanCode(body.code) !== pending.code) {
-        pending.tries += 1;
-        if (pending.tries >= PAIR_TRIES) await storage.delete("login");
-        else await storage.put("login", pending);
-        return { ok: false };
+      const now = Date.now();
+      const guard = (await storage.get("login")) ?? {};
+      if ((guard.until ?? 0) > now) return { ok: false, locked: true };
+      if (!body.expect || cleanCode(body.code) !== cleanCode(body.expect)) {
+        const tries = (guard.tries ?? 0) + 1;
+        if (tries < LOGIN_TRIES) {
+          await storage.put("login", { tries });
+          return { ok: false };
+        }
+        await storage.put("login", { tries: 0, until: now + LOGIN_LOCK_MS });
+        await this.tg("🛡 Panele art arda 10 kez yanlış kod girildi; panel girişini 15 dakika kilitledim. Giriş yapmış cihazların etkilenmez. Sen değilsen <code>/panel yenile</code> yaz.");
+        return { ok: false, locked: true };
       }
+      await storage.delete("login");
+      return { ok: true };
+    }
+    // /panel yenile: yanlış deneme sayacı ve kilit sıfırlanır (yeni kod hemen girilebilsin)
+    if (op === "lreset") {
       await storage.delete("login");
       return { ok: true };
     }

@@ -249,6 +249,31 @@ export async function buildPanel(ctx, src) {
 
 // ---------- bağlantı ve istekler ----------
 
+// Giriş kodu bağlantının anahtarından türetilir: /panel yenile yazılana kadar aynı kalır, yenilenince kendiliğinden
+// değişir; eski kodla yeni anahtar alınamaz. Telefonda da bilgisayarda da aynı kod geçer. Karışan harfler (0/O, 1/I) yok.
+const CODE_LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+export async function loginCode(key) {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`jarvis-panel-giris:${key}`)));
+  const s = [...digest.slice(0, 8)].map((b) => CODE_LETTERS[b % CODE_LETTERS.length]).join("");
+  return `${s.slice(0, 4)}-${s.slice(4)}`;
+}
+
+// Giriş çerezi: cihazın girişi sayfanın hafızasının yanında bir de burada durur. Safari, bir hafta açılmayan sitenin
+// hafızasını silebiliyor; sunucunun koyduğu HttpOnly çerez bu silmeden etkilenmez ve sayfa anahtarı /panel/session'dan
+// geri alır. Çerez yalnızca bu siteden gönderilir (SameSite=Strict), sayfanın betiği okuyamaz (HttpOnly) ve her
+// açılışta süresi uzar. /panel yenile anahtarı değiştirince eski çerez işe yaramaz.
+export const SESSION_COOKIE = "jarvis_giris";
+const SESSION_AGE = 400 * 24 * 60 * 60;   // tarayıcıların izin verdiği en uzun süre (400 gün)
+function withSession(res, key) {
+  res.headers.append("Set-Cookie", `${SESSION_COOKIE}=${key}; Path=/panel; Max-Age=${SESSION_AGE}; HttpOnly; Secure; SameSite=Strict`);
+  return res;
+}
+function cookieKey(request) {
+  const m = new RegExp(`(?:^|;\\s*)${SESSION_COOKIE}=([\\w-]+)`).exec(request.headers.get("Cookie") ?? "");
+  return m?.[1] ?? null;
+}
+const bearerKey = (request) => /^Bearer (\S+)$/.exec(request.headers.get("Authorization") ?? "")?.[1] ?? null;
+
 export async function panelKey(kv, { renew = false } = {}) {
   let key = renew ? null : await kv.get(PANEL_KEY);
   if (!key) {
@@ -264,19 +289,29 @@ export async function cmdPanel(args, ctx) {
   if (!ctx.origin) return "Paneli şu an hazırlayamadım, biraz sonra yeniden dener misin?";
   const renew = ["yenile", "degistir", "sifirla"].includes(plain(args));
   const key = await panelKey(ctx.kv, { renew });
-  if (renew && ctx.pc) await ctx.pc.call("pushclear").catch(() => {});   // eski cihazlara bildirim gitmesin
+  if (renew && ctx.pc) {
+    await ctx.pc.call("pushclear").catch(() => {});   // eski cihazlara bildirim gitmesin
+    await ctx.pc.call("lreset").catch(() => {});      // yanlış deneme kilidi kalkar, yeni kod hemen girilir
+  }
   const link = `${ctx.origin}/panel#${key}`;
-  const login = ctx.pc ? await ctx.pc.call("lcode").catch(() => null) : null;
+  const code = ctx.pc ? await loginCode(key) : null;   // kodun yanlış denemelere karşı kilidi bilgisayar bağlantısında durur
   return [
-    renew ? "🛡 Panel bağlantısını yeniledim. Eski bağlantı ve uygulamadaki eski girişler artık açılmaz." : "🛡 <b>Jarvis paneli</b>",
+    renew ? "🛡 Panel bağlantısını ve giriş kodunu yeniledim. Eski bağlantı, eski kod ve cihazlardaki eski girişler artık açılmaz." : "🛡 <b>Jarvis paneli</b>",
     `<a href="${esc(link)}">Paneli aç</a>`,
+    ...(code ? [
+      "",
+      `🔑 Giriş kodu: <code>${code}</code>`,
+      "Telefonda da bilgisayarda da aynı kod. Her cihazda bir kez girersin; <code>/panel yenile</code> yazana kadar kod değişmez, giriş de yeniden sorulmaz.",
+    ] : []),
     "",
     "📱 <b>iPhone'a uygulama olarak kurmak için:</b>",
     "1. Bağlantıyı <b>Safari</b>'de aç (Telegram'ın içinde açılırsa sağ üstten \"Safari'de aç\").",
     "2. Alttaki paylaş düğmesine (kare ve yukarı ok) dokun, <b>Ana Ekrana Ekle</b>'yi seç.",
-    "3. Ana ekrandaki Jarvis simgesini aç." + (login ? ` Kod sorarsa: <code>${login.code}</code> (15 dakika geçerli)` : ""),
+    "3. Ana ekrandaki Jarvis simgesini aç." + (code ? " Kod sorarsa yukarıdaki kodu gir." : ""),
     "",
-    "Bu bağlantı sana özel, kimseyle paylaşma. Paylaştıysan: <code>/panel yenile</code>",
+    "💻 Bilgisayarda: bağlantıyı tarayıcıda aç" + (code ? "; kod sorarsa aynı kodu gir." : "."),
+    "",
+    "Bağlantı ve kod sana özel, kimseyle paylaşma. Paylaştıysan: <code>/panel yenile</code>",
   ].join("\n");
 }
 
@@ -306,7 +341,7 @@ export function closedPanel(path) {
 }
 
 async function authorized(request, kv) {
-  const key = /^Bearer (\S+)$/.exec(request.headers.get("Authorization") ?? "")?.[1];
+  const key = bearerKey(request);
   const real = await kv.get(PANEL_KEY);
   return Boolean(key && real && key === real);
 }
@@ -416,9 +451,19 @@ export async function handlePanel(request, ctx, src) {
   if (path === "/panel/login" && request.method === "POST") {
     if (!ctx.pc) return json({ error: "Giriş kodu bu kurulumda yok." }, 400);
     const body = await request.json().catch(() => ({}));
-    const r = await ctx.pc.call("lcheck", { code: String(body.code ?? "").slice(0, 20) });
-    if (!r.ok) return json({ error: r.expired ? "Kodun süresi dolmuş. Telegram'da /panel yazıp yeni kodu gir." : "Kod yanlış. Telegram'da /panel yazınca gelen kodu gir." }, 403);
-    return json({ key: await panelKey(ctx.kv) });
+    const key = await ctx.kv.get(PANEL_KEY);
+    if (!key) return json({ error: "Önce Telegram'da Jarvis'e /panel yaz, gelen kodu gir." }, 403);
+    const r = await ctx.pc.call("lcheck", { code: String(body.code ?? "").slice(0, 20), expect: await loginCode(key) });
+    if (r.locked) return json({ error: "Çok fazla yanlış deneme. 15 dakika sonra yeniden dene." }, 429);
+    if (!r.ok) return json({ error: "Kod yanlış. Telegram'da /panel yazınca gelen kodu gir." }, 403);
+    return withSession(json({ key }), key);
+  }
+  // Sayfanın hafızası silinmişse giriş çerezinden anahtar geri verilir (kod yeniden sorulmasın)
+  if (path === "/panel/session" && request.method === "GET") {
+    const key = cookieKey(request);
+    const real = await ctx.kv.get(PANEL_KEY);
+    if (!key || !real || key !== real) return json({ error: "giriş yok" }, 401);
+    return withSession(json({ key }), key);
   }
   if ((path === "/panel" || path === "/panel/") && request.method === "GET") {
     return new Response(PANEL_HTML, {
@@ -430,7 +475,7 @@ export async function handlePanel(request, ctx, src) {
   }
   if (path === "/panel/api" && request.method === "GET") {
     if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
-    return json(await buildPanel(ctx, src));
+    return withSession(json(await buildPanel(ctx, src)), bearerKey(request));   // giriş çerezinin süresi uzar
   }
   // Ortak sohbet geçmişi: her cihazdaki panel açılınca ve bir şey değişince buradan okur
   if (path === "/panel/chat" && (request.method === "GET" || request.method === "DELETE")) {
