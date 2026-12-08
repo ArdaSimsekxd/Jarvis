@@ -656,6 +656,20 @@ test("panel: konuşma modu sustuğunu anlar, cevabı okur, yeniden dinler; sessi
   assert.equal(v.sent.length, 3);
 });
 
+test("panel: bilgisayarda bölüm sağda yerinde var olur, sohbetin üstünden bir şey geçmez", async () => {
+  const { PANEL_HTML: page } = await import("../src/panel_page.js");
+  const wideCss = page.slice(page.indexOf("@media (min-width: 1100px)"));
+  assert.match(wideCss, /\.sheet \{ -webkit-clip-path: inset\(0 0 100% 0\); clip-path: inset\(0 0 100% 0\); opacity: 0;/, "kapalı bölüm göstergeye değil, kendi yerine kırpılır");
+  const morph = page.slice(page.indexOf("function morph("), page.indexOf("function go("));
+  assert.match(morph, /if \(wide\(\)\) \{[\s\S]*?core\.unmake\(r\)[\s\S]*?core\.make\(r, [\s\S]*?return;\s*\}/, "geniş ekranda çerçeve göstergeden uçmaz");
+  assert.match(page, /if \(wide\(\) && hit\.closest\("#sheet"\)\) core\.spark\(/, "bölümün içindeki tuşa akış soldaki Jarvis'ten gelmez");
+  // Çekirdeğin işlevleri aynı yerde durur: yeni bir yardımcı çizim döngüsünün (frame) adını alınca Jarvis hiç çizilmiyordu
+  const start = page.indexOf("var core = (function");
+  const names = [...page.slice(start, page.indexOf("})();", start)).matchAll(/\bfunction (\w+)\(/g)].map((m) => m[1]);
+  assert.ok(names.includes("frame") && names.includes("edges"));
+  assert.deepEqual(names.filter((n, i) => names.indexOf(n) !== i), [], "çekirdekte aynı adlı iki işlev var");
+});
+
 test("panel: kaydırma çubuğu görünmez (Windows'un gri çubuğu siyah zemine uymuyor)", async () => {
   const { PANEL_HTML } = await import("../src/panel_page.js");
   assert.match(PANEL_HTML, /\* \{ scrollbar-width: none; \}/);
