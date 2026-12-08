@@ -2,6 +2,7 @@
 // Yapay zekâ yalnızca "ne isteniyor" sorusunu cevaplar; işi yine sınanmış komutlar yapar.
 // Silme ve iptal gibi geri alınması zor işler önce onay ister.
 import { ask, askJson, looseJson } from "./ai.js";
+import { mentionedStop, stopCode } from "./bus.js";
 import { WEEKDAYS, WEEKDAY_KEYS, dateKey, esc, fmtDateTime, plain, trParts, trToMs } from "./logic.js";
 import { loadState } from "./fitness.js";
 import { loadMemory, matchNotes, noteCaption, noteData, noteLine, pickNotes } from "./memory.js";
@@ -80,6 +81,22 @@ export function rescueAction(message) {
   const s = plain(message);
   if (CHANGES.test(s)) return null;
   return RESCUE.find((r) => r.topic.test(s) && !r.not?.test(s) && (!r.ask || ASKS.test(s)))?.ad ?? null;
+}
+
+// Durak numarası geçen bir otobüs sorusu ("9. durak otobüslerini söyle", "9. duraktayım", "durak 7548 ne zaman gelir?")
+// planlayıcı onu anlamasa da otobüs işidir. Cümle otobüsten söz etmeli ya da kısa olmalı ("9. durak?"); bir şeyi değiştirme
+// isteği tahmin edilmez. Kısa bir onay ("evet") Jarvis'in az önceki sorusundan sonra geldiyse önceki mesajdaki durağa bakılır.
+// Dönen: durak numarası ya da null.
+const BUS_TALK = /(otobus|\bhat|gel|gec|ne zaman|dakika|\bdk\b|kalk|bekl|ta(yim|yiz)\b|da(yim|yiz)\b|\?)/;
+const YES = /^(evet|olur|tamam|tabi|tabii|aynen|bak|goster|lutfen)\b/;
+export function stopRescue(message, history = []) {
+  const s = plain(message);
+  if (CHANGES.test(s)) return null;
+  const code = mentionedStop(s);
+  if (code) return BUS_TALK.test(s) || s.split(/\s+/).length <= 4 ? code : null;
+  const last = history.at(-1);
+  if (s.split(/\s+/).length <= 3 && YES.test(s) && String(last?.a ?? "").trim().endsWith("?")) return mentionedStop(last?.u ?? "");
+  return null;
 }
 
 // Metinde iç işlem adı (ya da commands ise "/fitness" gibi bir komut) var mı? Dönen: { name, safe } ya da null
@@ -217,7 +234,7 @@ Yapabildiğin işlemler:
 - {"ad":"kargo","metin":""} kargoları ve son durumlarını gösterir ("kargom nerede?"). Yeni kargo eklemek için metin takip numarası, varsa firma (yurtici, aras, ptt, trendyol, hepsijet) ve kısa bir ad: "yurtici 123456789012 kulaklık". Silmek için "sil 2".
 - {"ad":"kisilik","metin":"ac"} Jarvis'in konuşma tarzı: "kapat" (espri yapma, efendim deme, düz konuş), "ac" (yeniden Jarvis gibi konuş).
 - {"ad":"nobetci_eczane","metin":""} Kayseri'de bu gece açık olan nöbetçi eczaneler ("açık eczane var mı?", "nöbetçi eczane nerede?"). Belli bir ilçe sorulduysa metin ilçe adı (ör. "talas"), bütün ilçeler için "hepsi"; yoksa boş (şehir merkezi).
-- {"ad":"otobus","metin":""} Kayseri'de şehir içi otobüsün durağa kaç dakikada geleceği ("okul durağına otobüs ne zaman gelir?", "7548'e hangi otobüsler geliyor?", "otobüs kaç dakikada gelir?"). metin kayıtlı durağın adı (ör. "okul") ya da durak numarası; söylenmediyse boş. Yakındaki durak sorulduysa "yakin".
+- {"ad":"otobus","metin":""} Kayseri'de şehir içi otobüsün durağa kaç dakikada geleceği ve o duraktan geçen hatlar ("okul durağına otobüs ne zaman gelir?", "7548'e hangi otobüsler geliyor?", "9. durak otobüslerini söyle", "9. duraktayım", "9 nolu durağa ne geliyor?", "otobüs kaç dakikada gelir?"). Kayseri'de her durağın tabelada yazan bir numarası vardır; "9. durak", "9 nolu durak", "durak 9" o numaradır ve metin yalnızca numaradır ("9"). Kullanıcı bir durakta olduğunu söylüyorsa o durağa gelen otobüsleri göster. metin kayıtlı durağın adı (ör. "okul") ya da durak numarası; söylenmediyse boş. Yakındaki durak sorulduysa "yakin".
 - {"ad":"tramvay","metin":""} Kayseri'de tramvayın durağa kaç dakikada geleceği ("İldem'e tramvay ne zaman gelir?", "Cumhuriyet Meydanı tramvay"). metin durağın adı (ör. "Cumhuriyet Meydanı"); söylenmediyse boş.
 - {"ad":"telefonu_bul","metin":""} kullanıcının telefonunu (iPhone) birkaç dakika sesli bildirimle çaldırır ("telefonumu bulamıyorum", "telefonumu çaldır"). Durdurmak için metin "dur".
 - {"ad":"jarvis_durumu"} Jarvis'in kendi durumu: Canvas ve mail kontrolü, sabah özeti ve akşam önizlemesi en son ne zaman çalıştı, yapay zekâ çalışıyor mu, bugünkü yapay zekâ kotasından ne kadar kaldı, eksik kurulum var mı ("sistem durumu", "her şey yolunda mı?", "bildirimler neden gelmiyor?", "Canvas kontrolü çalışıyor mu?"). Bilgisayarın durumu soruluyorsa bu değil, bilgisayar "durum"dur. Yalnızca kota soruluyorsa bu değil, kota'dır.
@@ -414,9 +431,10 @@ export function toSteps(actions, nowMs, message = "") {
     } else if (a.ad === "nobetci_eczane") {
       steps.push({ type: "private", label: "eczane", command: "eczane", args: (a.metin ?? "").trim().split(/\s+/)[0].replace(/['’].*$/, "").replace(/[^\p{L}]/gu, "") });
     } else if (a.ad === "otobus") {
+      // Numara ("9. durak", "9 nolu") yalnızca numara olarak gider; metin boşsa mesajdaki durak numarasına bakılır
       const stop = (a.metin ?? "").replace(/['’]\S*/g, "").replace(/[^\p{L}\d ]/gu, " ").split(/\s+/)
         .filter((w) => w && !/^(durak|durag)/.test(plain(w))).join(" ").slice(0, 30);
-      steps.push({ type: "private", label: "otobüs", command: "otobus", args: stop });
+      steps.push({ type: "private", label: "otobüs", command: "otobus", args: stopCode(stop) ?? (stop || mentionedStop(message) || "") });
     } else if (a.ad === "tramvay") {
       const stop = (a.metin ?? "").replace(/['’]\S*/g, "").replace(/[^\p{L}\d ]/gu, " ").split(/\s+/)
         .filter((w) => w && !/^(durak|durag|tramvay)/.test(plain(w))).join(" ").slice(0, 40);
@@ -621,6 +639,13 @@ export async function converse(input, ctx, run, { context = "", quiet = false, s
   }
 
   guardLeak(plan);
+  // Durak numarası geçen bir otobüs sorusu sohbete ya da internete gitmez ("9. durak" Kayseri Ulaşım'daki durak numarasıdır)
+  const offTrack = plan.actions.every((a) => a.ad === "internet_ara" && /dura[kg]/.test(plain(a.metin)));   // işlem yoksa da doğru
+  const stop = offTrack ? stopRescue(message, history) : null;
+  if (stop) {
+    console.error("planlayıcı durak numarasını otobüse bağlamadı, otobüse bakıldı");
+    plan = { ...plan, actions: [{ ad: "otobus", metin: stop }], reply: "", chat: false };
+  }
   // Hiçbir işlem seçilmedi ama mesaj açıkça bir okuma isteği: o iş yapılır, planlayıcıya yeniden sorulmaz
   const rescued = plan.actions.length ? null : rescueAction(message);
   if (rescued) {
