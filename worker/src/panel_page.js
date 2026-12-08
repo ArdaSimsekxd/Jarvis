@@ -299,6 +299,8 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
 .morph { position: fixed; left: 0; top: 0; width: 0; height: 0; z-index: 45; pointer-events: none; opacity: 0;
   border: 1px solid var(--ice-line); background: rgba(142, 205, 240, .035);
   transition: left var(--dur) var(--morph), top var(--dur) var(--morph), width var(--dur) var(--morph), height var(--dur) var(--morph), opacity .3s var(--ease) .42s; }
+/* Jarvis'ten kutulara uçan parçacıkların tuvali (tıklamaları engellemez) */
+.beams { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 44; pointer-events: none; }
 .morph::after { content: ""; position: absolute; inset: -2px;
   background: linear-gradient(var(--ice), var(--ice)) left top / 14px 2px no-repeat, linear-gradient(var(--ice), var(--ice)) left top / 2px 14px no-repeat,
     linear-gradient(var(--ice), var(--ice)) right top / 14px 2px no-repeat, linear-gradient(var(--ice), var(--ice)) right top / 2px 14px no-repeat,
@@ -642,6 +644,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
   <div class="bookhint">Sayfayı parmağınla çevir ya da kenarına dokun</div>
 </div>
 <div class="morph" id="morph" aria-hidden="true"></div>
+<canvas class="beams" id="beamCv" aria-hidden="true"></canvas>
 <div class="found hidden" id="found" role="status"><b>Bulundu</b><span>Bildirimler durdu.</span></div>
 
 <script>
@@ -723,7 +726,8 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
   // halkaları büyütür, düşünürken halkalar hızlanır ve iç yay döner, konuşurken parlar, bağlantı yokken söner.
   // Yalnızca görünürken çizer: telefonda Konuşma'dayken, bir bölüm açıkken ya da uygulama arka plandayken durur.
   var core = (function () {
-    var none = { text: function () {}, wake: function () {}, level: function () {}, burst: function () {}, pulse: function () {}, dragged: function () { return false; } };
+    var nop = function () {};
+    var none = { text: nop, wake: nop, level: nop, burst: nop, pulse: nop, look: nop, away: nop, reach: nop, absorb: nop, emit: nop, shown: function () { return false; }, dragged: function () { return false; } };
     var cv = $("coreCv"), host = $("core"), g = null;
     try { g = window.requestAnimationFrame && cv.getContext ? cv.getContext("2d") : null; } catch (e) { g = null; }
     if (!g) return none;
@@ -734,9 +738,11 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
     var sz = new Float32Array(CAP), al = new Float32Array(CAP), rn = new Float32Array(CAP);
     var gp = new Uint8Array(CAP), cl = new Uint8Array(CAP), bk = new Uint8Array(CAP), order = new Uint16Array(CAP);
     // Parça grupları ve dönme hızları (tur/saniye; eksi: ters yön)
-    var STILL = 0, TICKS = 1, SEG = 2, DOTS = 3, SCAN = 4, THINK = 5, BREATH = 6, TRACK = 7, TEXT = 8, DUST = 9;
-    var SPEED = [0, 1 / 180, -1 / 70, 1 / 110, 1 / 9, 1 / 0.9, 0, 0, 0, 1 / 40];
-    var rot = new Float32Array(10), gc = new Float32Array(10), gs = new Float32Array(10), gr = new Float32Array(10), ga = new Float32Array(10);
+    var STILL = 0, TICKS = 1, SEG = 2, DOTS = 3, SCAN = 4, THINK = 5, BREATH = 6, TRACK = 7, TEXT = 8, DUST = 9, DISC = 10, AIM = 11, G = 12;
+    var SPEED = [0, 1 / 180, -1 / 70, 1 / 110, 1 / 9, 1 / 0.9, 0, 0, 0, 1 / 40, 0, 0];
+    // Derinlik: Jarvis bir yere bakınca iç katmanlar dıştakilerden çok kayar (göz gibi; birim, tam bakışta)
+    var DEPTH = [1.5, 1, 2.5, 3, 5, 5, 6, 4, 9, 7, 6, 0];
+    var rot = new Float32Array(G), gc = new Float32Array(G), gs = new Float32Array(G), gr = new Float32Array(G), ga = new Float32Array(G);
     // Koordinatlar 400 birimlik bir kare içinde, merkez (200, 200); tuval her yandan 40 birim taşar
     function add(r, a, grp, c, size, alpha) {
       if (N >= CAP) return;
@@ -767,7 +773,11 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
     arc(118.5, 0, 1.25, 1.7, THINK, 0, 1.8, 1);
     arc(121.5, 0, 1.25, 1.7, THINK, 0, 1.8, 1);
     arc(104, 0, TAU, 2.5, BREATH, 0, 1.3, 0.5);
-    arc(98, 0, TAU, 2.6, STILL, 1, 1.1, 0.45);
+    arc(98, 0, TAU, 2.6, DISC, 1, 1.1, 0.45);
+    // Nişan işareti: dış halkanın üstünde, Jarvis'in baktığı ya da basılan kutuyu gösterir
+    arc(205, -0.17, 0.34, 1.5, AIM, 0, 1.6, 1);
+    arc(208.5, -0.1, 0.2, 1.5, AIM, 0, 1.6, 1);
+    add(199.5, 0, AIM, 0, 2.2, 1); add(202, -0.012, AIM, 0, 2, 1); add(202, 0.012, AIM, 0, 2, 1);
     for (k = 0; k < 120; k++) add(14 + Math.random() * 76, Math.random() * TAU, DUST, 0, 1, 0.22);
     var T0 = N, TN = CAP - N;   // kalan parçacıklar saatin rakamlarını çizer
     for (k = 0; k < TN; k++) add(Math.random() * 30, Math.random() * TAU, TEXT, 2, 1.35, 0);
@@ -806,27 +816,45 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
     // Fizik: her parçacık yerine bir yayla çekilir, imleç yakınındakileri iter (biraz da döndürür ve sürükler)
     var px = 0, py = 0, pOn = false, pvx = 0, pvy = 0, down = null, moved = false;
     var lvl = 0, lvlT = 0, think = 0, R = 50, K = 0.045, DAMP = 0.86;
+    // Bakış (gzx, gzy: -1..1) ve nişan: look 0 boşta gezinir, 1 imlece bakar, 2 bir kutuya kilitlenir
+    var gzx = 0, gzy = 0, tgx = 0, tgy = 0, look = 0, aimA = -Math.PI / 2, aimOn = 0, hold = 0, flash = 0;
+    function turn(d) { return d - TAU * Math.round(d / TAU); }
     function step(now) {
       var b = document.body.classList, off = b.contains("j-off"), thinking = b.contains("j-think"), speaking = b.contains("j-speak");
       var mult = off ? 0.3 : thinking ? 4 : 1, i, q;
       lvl += ((b.contains("j-listen") ? lvlT : 0) - lvl) * 0.25;
       think += ((thinking ? 1 : 0) - think) * 0.08;
-      for (q = 0; q < 10; q++) {
-        rot[q] += SPEED[q] * TAU / 60 * (q === THINK ? 1 : q === SCAN && thinking ? 2.5 : mult);
+      // Boştayken bakış yavaşça gezinir; imleç Jarvis'in üstündeyse karşıya (sana) bakar
+      var wx = tgx, wy = tgy;
+      if (pOn) { wx = 0; wy = 0; } else if (!look) { wx = 0.34 * Math.sin(now / 2300) + 0.12 * Math.sin(now / 870 + 1); wy = 0.28 * Math.sin(now / 3100 + 2) + 0.1 * Math.sin(now / 1270); }
+      gzx += (wx - gzx) * 0.07; gzy += (wy - gzy) * 0.07;
+      if (!look && !hold) aimA = Math.atan2(gzy, gzx);
+      if (hold) hold--;
+      aimOn += ((look === 2 || hold ? 1 : 0) - aimOn) * 0.09;
+      flash *= 0.93;
+      for (q = 0; q < G; q++) {
+        if (q === AIM) rot[q] += turn(aimA - rot[q]) * 0.14;
+        else rot[q] += SPEED[q] * TAU / 60 * (q === THINK ? 1 : q === SCAN && thinking ? 2.5 : mult);
+        // Bir kutuya bakarken tarayan ışık oraya kilitlenir
+        if (q === SCAN && !thinking && aimOn > 0.02) rot[q] += turn(aimA - 0.375 - rot[q]) * 0.12 * aimOn;
         gc[q] = Math.cos(rot[q]); gs[q] = Math.sin(rot[q]); gr[q] = 1; ga[q] = off ? 0.55 : 1;
       }
+      ga[AIM] *= 0.2 + 0.8 * aimOn;
       gr[TICKS] = 1 + lvl * 0.04; gr[SEG] = 1 + lvl * 0.07; gr[DOTS] = 1 + lvl * 0.05;
       gr[BREATH] = 1 + lvl * 0.32 + (speaking ? 0.03 * Math.sin(now / 90) : 0.02 * Math.sin(now / 573));
       ga[THINK] = think; ga[SCAN] *= 1 - think * 0.5;
       pvx *= 0.7; pvy *= 0.7;
       for (i = 0; i < N; i++) {
         var gq = gp[i], tx, ty;
+        var dep = DEPTH[gq];
         if (gq === TEXT) {
-          tx = 200 + hx[i]; ty = 200 + hy[i];
+          tx = 200 + hx[i] + gzx * dep; ty = 200 + hy[i] + gzy * dep;
           if (lvl > 0.02) { tx += Math.sin(now / 37 + rn[i] * 40) * lvl * 2.5; ty += Math.cos(now / 41 + rn[i] * 50) * lvl * 2.5; }
         } else {
           var m = gr[gq];
-          tx = 200 + (hx[i] * gc[gq] - hy[i] * gs[gq]) * m; ty = 200 + (hx[i] * gs[gq] + hy[i] * gc[gq]) * m;
+          // Baktığı kutunun yönünde halkalar hafifçe dışarı şişer
+          if (aimOn > 0.02 && gq !== DUST && gq !== AIM) { var c = Math.cos(ha[i] + rot[gq] - aimA); if (c > 0) { c = c * c; m += aimOn * 0.04 * c * c * c; } }
+          tx = 200 + (hx[i] * gc[gq] - hy[i] * gs[gq]) * m + gzx * dep; ty = 200 + (hx[i] * gs[gq] + hy[i] * gc[gq]) * m + gzy * dep;
         }
         var ax = (tx - x[i]) * K, ay = (ty - y[i]) * K;
         if (pOn) {
@@ -852,14 +880,16 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
       if (w !== cw) { cw = w; dpr = Math.min(2, window.devicePixelRatio || 1); cv.width = Math.round(w * dpr); cv.height = Math.round(w * dpr); disc = null; }
       if (!cw) return;
       var cls = document.body.classList, s = cw / 480 * dpr, i, a, key;
-      var bright = cls.contains("j-speak") ? 1.12 + 0.18 * Math.sin(now / 130) : 1;
+      var bright = (cls.contains("j-speak") ? 1.12 + 0.18 * Math.sin(now / 130) : 1) + flash;
       var sweep = rot[SCAN] + 0.75, secF = (Date.now() % 60000) / 60000;
       g.setTransform(1, 0, 0, 1, 0, 0);
       g.globalAlpha = 1;
       g.clearRect(0, 0, cv.width, cv.height);
       g.setTransform(s, 0, 0, s, 40 * s, 40 * s);
       if (!disc) { disc = g.createRadialGradient(200, 175, 8, 200, 200, 98); disc.addColorStop(0, "#121D25"); disc.addColorStop(1, "#07090B"); }
+      g.save(); g.translate(gzx * 6, gzy * 6);
       g.fillStyle = disc; g.beginPath(); g.arc(200, 200, 97, 0, TAU); g.fill();
+      g.restore();
       cnt.fill(0);
       for (i = 0; i < N; i++) {
         var q = gp[i];
@@ -926,8 +956,124 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
       }
       wake();
     }
+
+    // Jarvis'in ekrandaki merkezi ve yarıçapı (en çok yarım saniyede bir ölçülür)
+    var spot = null, spotAt = 0;
+    function center() {
+      var t = Date.now();
+      if (!spot || t - spotAt > 500) { var r = host.getBoundingClientRect(); spot = { x: r.left + r.width / 2, y: r.top + r.height / 2, r: r.width / 2 }; spotAt = t; }
+      return spot;
+    }
+    // Bir noktaya bakar: strong ise oraya kilitlenir (nişan işareti ve tarayan ışık o yönü gösterir)
+    function lookAt(cx, cy, strong) {
+      var c = center(), dx = cx - c.x, dy = cy - c.y, d = Math.sqrt(dx * dx + dy * dy) || 1, k = strong ? 1 : Math.min(1, d / 700);
+      tgx = dx / d * k; tgy = dy / d * k; aimA = Math.atan2(dy, dx); look = strong ? 2 : 1;
+      wake();
+    }
+    function mid(r) { return [r.left + r.width / 2, r.top + r.height / 2]; }
+
+    // ---------- akış: Jarvis'ten bir kutuya (ya da kutudan Jarvis'e) uçan parçacıklar ----------
+    // Sayfanın üstündeki saydam bir tuvale çizilir; yalnızca akış sürerken çalışır.
+    var bc = $("beamCv"), bg = null, beams = [], bRun = false, bLast = 0;
+    try { bg = bc.getContext("2d"); } catch (e) { bg = null; }
+    // a: başlangıç noktası listesi üreten işlev, b: varış; inward: Jarvis'e doğru (varınca Jarvis parlar)
+    function stream(from, to, n, inward) {
+      if (!bg) return;
+      var parts = [];
+      for (var k = 0; k < n; k++) {
+        var A = from(k), B = to(k), dx = B[0] - A[0], dy = B[1] - A[1], len = Math.sqrt(dx * dx + dy * dy) || 1;
+        var bend = (Math.random() - 0.5) * 0.5 * len;   // her parçacık kendi kavisiyle uçar
+        parts.push({ ax: A[0], ay: A[1], bx: B[0], by: B[1], cx: (A[0] + B[0]) / 2 - dy / len * bend, cy: (A[1] + B[1]) / 2 + dx / len * bend,
+          delay: Math.random() * 220, dur: 480 + Math.random() * 320 });
+      }
+      var end = 0;
+      parts.forEach(function (q) { end = Math.max(end, q.delay + q.dur); });
+      beams.push({ parts: parts, age: 0, end: end, hit: to(-1), inward: inward, done: false });
+      if (!bRun) { bRun = true; bLast = 0; window.requestAnimationFrame(beamFrame); }
+    }
+    function ease(t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
+    function at2(q, t) { var u = 1 - t; return [u * u * q.ax + 2 * u * t * q.cx + t * t * q.bx, u * u * q.ay + 2 * u * t * q.cy + t * t * q.by]; }
+    function beamFrame(now) {
+      var dt = bLast ? Math.min(50, now - bLast) : 16, w = window.innerWidth, h = window.innerHeight, d = Math.min(2, window.devicePixelRatio || 1);
+      bLast = now;
+      if (bc.width !== Math.round(w * d) || bc.height !== Math.round(h * d)) { bc.width = Math.round(w * d); bc.height = Math.round(h * d); }
+      bg.setTransform(d, 0, 0, d, 0, 0);
+      bg.clearRect(0, 0, w, h);
+      bg.strokeStyle = "#8ECDF0"; bg.fillStyle = "#E4EBEF"; bg.lineCap = "round";
+      beams.forEach(function (b) {
+        b.age += dt;
+        bg.beginPath();
+        var heads = [];
+        b.parts.forEach(function (q) {
+          var t = (b.age - q.delay) / q.dur;
+          if (t <= 0 || t >= 1.25) return;
+          var p1 = ease(Math.min(1, t)), p0 = ease(Math.max(0, Math.min(1, t) - 0.035)), A = at2(q, p0), B = at2(q, p1);
+          bg.moveTo(A[0], A[1]); bg.lineTo(B[0], B[1]);
+          if (t < 1) heads.push(B);
+        });
+        var fade = b.age > b.end ? Math.max(0, 1 - (b.age - b.end) / 260) : 1;
+        bg.globalAlpha = 0.6 * fade; bg.lineWidth = 1; bg.stroke();
+        bg.globalAlpha = fade;
+        heads.forEach(function (H) { bg.fillRect(H[0] - 1, H[1] - 1, 2, 2); });
+        // Varış: hedefte bir halka açılır (Jarvis'e varınca Jarvis parlar)
+        var since = b.age - b.end + 160;
+        if (since > 0 && since < 420) {
+          var k = since / 420;
+          bg.globalAlpha = 0.8 * (1 - k); bg.lineWidth = 1.2;
+          bg.beginPath(); bg.arc(b.hit[0], b.hit[1], 4 + k * (b.inward ? 26 : 20), 0, TAU); bg.stroke();
+          if (b.inward && !b.done) { b.done = true; flash = 0.6; burst(200, 200, 3); }
+        }
+        if (b.age > b.end + 420) b.gone = true;
+      });
+      bg.globalAlpha = 1;
+      beams = beams.filter(function (b) { return !b.gone; });
+      if (beams.length) window.requestAnimationFrame(beamFrame);
+      else { bRun = false; bg.setTransform(1, 0, 0, 1, 0, 0); bg.clearRect(0, 0, bc.width, bc.height); }
+    }
+    // Jarvis'in kenarından, hedefe dönük yarım daireden çıkan noktalar
+    function rim(tx, ty) {
+      return function () {
+        var c = center(), a = Math.atan2(ty - c.y, tx - c.x) + (Math.random() - 0.5) * 1.1, r = c.r * (0.55 + Math.random() * 0.4);
+        return [c.x + Math.cos(a) * r, c.y + Math.sin(a) * r];
+      };
+    }
+    // Uzanma: Jarvis'in o yöne bakan yüzü öne fırlar
+    function reachTo(tx, ty) {
+      lookAt(tx, ty, true);
+      hold = 80;
+      var ux = Math.cos(aimA), uy = Math.sin(aimA);
+      for (var i = 0; i < N; i++) {
+        var ex = x[i] - 200, ey = y[i] - 200, d = Math.sqrt(ex * ex + ey * ey) + 0.01, c = (ex * ux + ey * uy) / d;
+        if (c > 0.55) { var f = 7 * (c - 0.55) / 0.45 * (0.4 + rn[i]); vx[i] += ux * f; vy[i] += uy * f; }
+      }
+    }
     return {
-      text: text, wake: wake,
+      text: text, wake: wake, shown: visible,
+      // İmlece ya da üzerine gelinen kutuya bakar; away: yeniden kendi başına gezinir
+      look: function (cx, cy, strong) { if (strong || look !== 2) lookAt(cx, cy, strong); },
+      away: function () { look = 0; },
+      // Bir kutuya basılınca: o yöne uzanır ve kutuya parçacık akıtır (kutu küçükse daha az parçacık)
+      reach: function (box, big) {
+        if (!box || !(box.width > 0)) return;
+        var m = mid(box);
+        reachTo(m[0], m[1]);
+        stream(rim(m[0], m[1]), function () { return [box.left + box.width * (0.2 + Math.random() * 0.6), box.top + box.height * (0.25 + Math.random() * 0.5)]; }, big ? 56 : 26, false);
+      },
+      // Yazılan mesaj yazma çubuğundan Jarvis'e akar
+      absorb: function (box) {
+        if (!box || !(box.width > 0)) return;
+        var c = center(), m = mid(box);
+        lookAt(m[0], m[1], true); hold = 50;
+        stream(function () { return [box.left + Math.random() * box.width, box.top + Math.random() * box.height]; },
+          function (k) { return k < 0 ? [c.x, c.y] : [c.x + (Math.random() - 0.5) * c.r * 0.5, c.y + (Math.random() - 0.5) * c.r * 0.5]; }, 40, true);
+      },
+      // Jarvis'in cevabı Jarvis'ten yeni satıra akar
+      emit: function (box) {
+        if (!box || !(box.width > 0)) return;
+        var m = mid(box);
+        lookAt(m[0], m[1], true); hold = 70;
+        stream(rim(m[0], m[1]), function () { return [box.left + Math.random() * Math.min(box.width, 260), box.top + 6 + Math.random() * Math.min(box.height, 22)]; }, 40, false);
+      },
       level: function (v) { lvlT = v; },
       // Dokunuş: dokunulan yerden dalga (klavyeyle basılınca ortadan)
       burst: function (ev) { var p = ev && ev.detail && typeof ev.clientX === "number" ? at(ev) : [200, 200]; burst(p[0], p[1], 11); },
@@ -1700,6 +1846,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
     if (who === "me") stick = true;   // yeni soru sorunca her zaman en alta
     else if (!drawing && cls !== "wait") unread();
     keepBottom();
+    if (who === "bot" && !drawing && cls !== "wait" && core.shown()) core.emit(t.getBoundingClientRect());
     return m;
   }
   function remember(who, text) {
@@ -1849,6 +1996,25 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
     b.addEventListener("click", function () { if (view === b.getAttribute("data-go")) back(); else go(b.getAttribute("data-go"), true); });
   });
   $("back").addEventListener("click", back);
+
+  // ---------- Jarvis kutulara tepki verir: imlece ve üzerine gelinen kutuya bakar, basılan kutuya uzanıp parçacık akıtır ----------
+  // Basılırken Jarvis görünüyor muydu: telefonda bölüm açılınca Jarvis'in üstü kapanır, akış yine de çıkar
+  var coreSeen = null;
+  $("app").addEventListener("pointerdown", function () { coreSeen = core.shown(); }, true);
+  $("app").addEventListener("click", function (ev) {
+    var t = ev && ev.target, seen = coreSeen === null ? core.shown() : coreSeen;
+    coreSeen = null;
+    if (!seen || !t || !t.closest || t.closest("#core, #mic, .composer")) return;
+    var hit = t.closest(".cell, button, summary, a, .row");
+    if (hit) core.reach(hit.getBoundingClientRect(), hit.classList.contains("cell"));
+  });
+  Array.prototype.forEach.call(document.querySelectorAll(".cell"), function (c) {
+    c.addEventListener("pointerenter", function () { var r = c.getBoundingClientRect(); core.look(r.left + r.width / 2, r.top + r.height / 2, true); });
+    c.addEventListener("pointerleave", function () { core.away(); });
+  });
+  // Bilgisayarda bakışı imleci izler; imleç pencereden çıkınca kendi başına gezinir
+  document.addEventListener("pointermove", function (ev) { if (ev.pointerType === "mouse") core.look(ev.clientX, ev.clientY, false); });
+  document.documentElement.addEventListener("mouseleave", function () { core.away(); });
 
   // ---------- Jarvis'in hâlleri: üstteki küre ve durum yazısı birlikte tepki verir ----------
   // talk: Jarvis sesli konuşuyor (küre "speak" gibi parlar ama okuma bitene kadar sürer)
@@ -2223,6 +2389,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
     input.placeholder = "Jarvis'e yaz…";
     showChat();
     bubble("me", text); remember("me", text);
+    if (core.shown()) core.absorb($("chatInput").getBoundingClientRect());
     ask({ text: text });
   });
   // Otobüs ve Tramvay düğmeleri: o anki konumla en yakın durak. Konum yalnızca o soru için gönderilir, saklanmaz.
