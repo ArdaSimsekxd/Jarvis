@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  BASE, BUS_KEY, INDEX_KEY, busLocation, crawlBus, cmdOtobus, formatStop, groupByLine, learnLines, nearestStops, parseArrivals, parseMapStops,
-  parseStops, titleTr,
+  BASE, BUS_KEY, INDEX_KEY, busLocation, crawlBus, cmdOtobus, formatStop, groupByLine, learnLines, mentionedStop, nearestStops, parseArrivals,
+  parseMapStops, parseStops, stopCode, titleTr,
 } from "../src/bus.js";
 import { toSteps } from "../src/brain.js";
 import { handleMessage } from "../src/index.js";
@@ -39,7 +39,8 @@ function fakeKv(init = {}) {
   return { values, async get(k) { return values.get(k) ?? null; }, async put(k, v) { values.set(k, v); }, async delete(k) { values.delete(k); } };
 }
 
-function fakeCtx({ kv = fakeKv(), routes = {} } = {}) {
+// answers: verilirse planlayıcının (yapay zekâ) sırayla vereceği cevaplar
+function fakeCtx({ kv = fakeKv(), routes = {}, answers = null } = {}) {
   const calls = [], sent = [];
   const all = {
     [ARRIVE]: { status: 200, body: ARRIVALS },
@@ -50,6 +51,7 @@ function fakeCtx({ kv = fakeKv(), routes = {} } = {}) {
   return {
     now: NOW, kv, calls, sent, chatId: "1",
     send: async (t) => { sent.push(t); return true; },
+    ...(answers ? { ai: { chat: async () => answers.shift() } } : {}),
     webFetch: async (url, init = {}) => {
       calls.push({ url, init });
       const hit = Object.entries(all).find(([prefix]) => url.startsWith(prefix));
@@ -220,4 +222,40 @@ test("otobüs: arka plan taraması sıradaki hatları öğrenir, sonra duraklar�
   assert.deepEqual(r, { done: true });
   const [, quiet] = await run(0, { [ARRIVE]: arrivals });
   assert.equal(quiet.length, 0);
+});
+
+test("otobüs: durak numarası her biçimde anlaşılır", async () => {
+  for (const [text, code] of [["9", "9"], ["9.", "9"], ["9 nolu", "9"], ["9 numaralı durak", "9"], ["durak 9", "9"], ["7548'e", "7548"], ["009", "9"]]) {
+    assert.equal(stopCode(text), code, text);
+  }
+  for (const text of ["okul", "", "9 10", "AGÜ 1"]) assert.equal(stopCode(text), null, text);
+  for (const [text, code] of [
+    ["9. durak otobuslerininsoyle", "9"], ["9. duraktayim", "9"], ["9.durağa ne zaman gelir?", "9"], ["9 nolu durak", "9"], ["9 no'lu durağa", "9"],
+    ["12 numaralı durakta bekliyorum", "12"], ["Durak 7548'e otobüs?", "7548"], ["durak no: 467", "467"], ["7548 durağına hangi hatlar geliyor", "7548"],
+  ]) assert.equal(mentionedStop(text), code, text);
+  for (const text of ["3 durak sonra ineceğim", "durak 5 dakika uzakta", "saat 12.30 durakta buluşalım", "okul durağı", "durakta 10 dk bekledim"]) {
+    assert.equal(mentionedStop(text), null, text);
+  }
+  // Komut da "9." ya da "9 nolu" biçimini anlar
+  const ctx = fakeCtx();
+  assert.match(await cmdOtobus("9.", ctx), /^🚌 <b>Durak<\/b> \(9\)/);
+  assert.equal(ctx.calls.find((c) => c.url.startsWith(ARRIVE)).url, `${ARRIVE}9`);
+  assert.match(await cmdOtobus("9 nolu durak", fakeCtx()), /\(9\)[\s\S]*<b>448<\/b>/);
+});
+
+test("otobüs: \"9. durak\" sorusu planlayıcı anlamasa da o durağa bakar", async () => {
+  const stall = "9. duraktan geçen otobüslerin listesini hemen kontrol edeyim efendim. Hangi hatları merak ediyorsunuz?";
+  const ctx = fakeCtx({ answers: [
+    { islemler: [], cevap: stall },
+    { islemler: [], cevap: "Kayseri'de duraklar numarayla değil adla bilinir.", sohbet: "evet" },
+    { islemler: [{ ad: "internet_ara", metin: "Kayseri 9. durak otobüs hatları" }], cevap: "" },
+    { islemler: [{ ad: "otobus", metin: "9 nolu durak" }], cevap: "" },
+  ] });
+  for (const text of ["9. durak otobuslerininsoyle", "9. duraktayim", "9 numaralı durağa hangi otobüsler geçiyor", "9 nolu durak ne zaman gelir"]) {
+    await handleMessage({ chat: { id: "1" }, text }, ctx);
+    assert.match(ctx.sent.at(-1), /^🚌 <b>Durak<\/b> \(9\)[\s\S]*<b>448<\/b>/, text);
+  }
+  const asked = ctx.calls.filter((c) => c.url.startsWith(ARRIVE)).map((c) => c.url.slice(ARRIVE.length));
+  assert.deepEqual([...new Set(asked)], ["9"]);
+  assert.equal(ctx.calls.some((c) => !c.url.startsWith(BASE)), false, "internete bakılmaz");
 });

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { handleMessage } from "../src/index.js";
-import { AI_DOWN, HISTORY_KEY, PENDING_KEY, PLAN_SCHEMA, leakedAction, parsePlan, plannerPrompt, rescueAction, toSteps } from "../src/brain.js";
+import { AI_DOWN, HISTORY_KEY, PENDING_KEY, PLAN_SCHEMA, leakedAction, parsePlan, plannerPrompt, rescueAction, stopRescue, toSteps } from "../src/brain.js";
 import { STATE_KEY } from "../src/fitness.js";
 import { MAIL_KEY, formatMails, splitText, trToMs } from "../src/logic.js";
 
@@ -481,4 +481,22 @@ test("Jarvis kişiliği: varsayılan açık, kapatılabilir, komutlar değişmez
   assert.equal(await personaOn(kv), true);
   assert.deepEqual(toSteps([{ ad: "kisilik", metin: "kapat" }], NOW, "espri yapma artık"), [{ type: "run", command: "kisilik", args: "kapat" }]);
   assert.deepEqual(toSteps([{ ad: "kisilik", metin: "ac" }], NOW, "yine jarvis gibi konuş"), [{ type: "run", command: "kisilik", args: "ac" }]);
+});
+
+test("durak numarası geçen otobüs sorusu tahmin edilir; başka cümleler ve değişiklik istekleri değil", () => {
+  for (const text of ["9. durak otobuslerininsoyle", "9. duraktayim", "9 nolu durak", "durak 7548?", "9. durağa ne zaman gelir"]) {
+    assert.ok(stopRescue(text), text);
+  }
+  assert.equal(stopRescue("9. durak otobuslerininsoyle"), "9");
+  assert.equal(stopRescue("yarın akşam arkadaşlarla 9. durakta buluşup sinemaya gideceğiz"), null);
+  assert.equal(stopRescue("9. durağı okul diye kaydet"), null);
+  assert.equal(stopRescue("3 durak sonra ineceğim"), null);
+  // Jarvis'in sorusuna "evet": önceki mesajdaki durak
+  const asked = [{ u: "9. durak otobuslerininsoyle", a: "9. duraktan geçen otobüsleri öğrenmemi ister misiniz?" }];
+  assert.equal(stopRescue("evet", asked), "9");
+  assert.equal(stopRescue("tamam", [{ u: "9. durak otobüsleri", a: "(otobüs bilgisi gösterildi)" }]), null, "soru sorulmadıysa onay değil");
+  assert.equal(stopRescue("evet", []), null);
+  assert.match(plannerPrompt(NOW, []), /"9\. durak", "9 nolu durak", "durak 9" o numaradır ve metin yalnızca numaradır \("9"\)/);
+  assert.deepEqual(toSteps([{ ad: "otobus", metin: "9. durak" }, { ad: "otobus", metin: "9 nolu" }, { ad: "otobus", metin: "" }], NOW, "9. duraktayım").map((s) => s.args),
+    ["9", "9", "9"]);
 });

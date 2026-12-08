@@ -31,8 +31,32 @@ export const BUS_HELP = [
   "<code>/otobus ekle 7548 okul</code> durağı adıyla kaydet · <code>/otobus okul</code> o durak",
   "<code>/otobus</code> kayıtlı durakların hepsi · <code>/otobus sil okul</code> · <code>/otobus ara erkilet</code> durak arama",
   "Konumunu gönderirsen (Telegram'da 📎 → Konum, panelde 🚌) en yakın durağa gelen otobüsleri gösteririm.",
-  "Normal cümle de olur: \"okul durağına otobüs ne zaman gelir?\"",
+  "Normal cümle de olur: \"okul durağına otobüs ne zaman gelir?\", \"9. duraktayım\"",
 ].join("\n");
+
+// Durak numarası tek başına mı yazılmış: "9", "9.", "9 nolu", "9 numaralı durak", "durak 9", "7548'e" -> "9" / "7548".
+// Durak adı ("okul") ya da başka bir şeyse null.
+const CODE_FILLER = /^(durak\w*|durag\w*|no|nolu|numara\w*|otobus\w*|hat|hatlar\w*)$/;
+export function stopCode(text) {
+  const words = plain(text).replace(/['’]\S*/g, " ").replace(/[^\p{L}\d ]/gu, " ").split(/\s+/).filter((w) => w && !CODE_FILLER.test(w));
+  return words.length === 1 && /^\d{1,6}$/.test(words[0]) ? String(Number(words[0])) : null;
+}
+
+// Cümlede durak numarası geçiyor mu: "9. durak otobüslerini söyle", "9. duraktayım", "9 nolu durağa", "durak 9",
+// "7548 durağı". "3 durak sonra inerim" ya da "durak 5 dakika uzakta" gibi sayılar numara sayılmaz. Dönen: numara ya da null.
+const STOP_MENTION = [
+  /(?<![\d.,:])(\d{1,6}) ?(?:\.|no ?lu|numarali|no) ?(?:durak|durag)/,
+  /(?<![\d.,:])(\d{3,6}) (?:durak|durag)/,
+  /\bdurak (?:no|numarasi|numara)? ?:? ?(\d{1,6})(?![\d.,:])(?! ?(?:dk|dakika|saat|sn|saniye|km|metre|m\b|kisi|tane|kez|defa|durak))/,
+];
+export function mentionedStop(text) {
+  const s = plain(text).replace(/['’]/g, " ").replace(/\s+/g, " ");
+  for (const re of STOP_MENTION) {
+    const m = re.exec(s);
+    if (m) return String(Number(m[1]));
+  }
+  return null;
+}
 
 const getHeaders = () => { const { "Content-Type": _, ...h } = HEADERS; return h; };
 const arrivalsUrl = (id) => `${BASE}/OtobusTramvayHatlari/DurakDetay?DurakID=${encodeURIComponent(String(id))}`;
@@ -381,10 +405,8 @@ export async function cmdOtobus(args, ctx) {
   if (["konum", "yer", "yakin", "yakinimdaki", "yakindaki"].includes(first) || plain(raw) === "en yakin") {
     return `📍 Konumunu gönderirsen en yakın durağa gelen otobüsleri gösteririm: ${HOW_LOCATION}`;
   }
-  if (/^\d{1,6}$/.test(raw)) {
-    const id = String(Number(raw));
-    return arrivalsText(ctx, [stops.find((s) => s.id === id) ?? { id, label: "" }]);
-  }
+  const id = stopCode(raw);   // "9", "9.", "9 nolu durak"
+  if (id) return arrivalsText(ctx, [stops.find((s) => s.id === id) ?? { id, label: "" }]);
   if (raw) {
     const stop = findStop(stops, raw);
     if (stop) return arrivalsText(ctx, [stop]);
