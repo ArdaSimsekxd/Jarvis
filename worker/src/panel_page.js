@@ -1,247 +1,318 @@
 // Jarvis panelinin sayfası. Sayfa veri içermez: verileri adresin # kısmındaki gizli anahtarla /panel/api'den okur.
 // Bütün yazılar textContent ile basılır (mail konusu gibi dışarıdan gelen yazılar HTML olarak çalışmaz).
-// Tasarım: önce sohbet. Ekranın kendisi Jarvis'le konuşma; günün özeti (sıradaki ders, en yakın ödev, yaklaşan
-// randevu, yemek) Jarvis'in bugünkü ilk mesajı olarak kart hâlinde durur. Bölümler üstteki düğmelerden açılır:
-// telefonda sohbetin üstüne gelen bir sayfa, geniş ekranda sağda bir yan panel. Koyu mor-gri zemin, tek lavanta
-// vurgu, DM Sans. Üstteki küçük küre Jarvis'in kendisi: dinlerken, düşünürken ve konuşurken tepki verir.
+// Tasarım: bir cihazın ön paneli gibi (Teenage Engineering ve Nothing'in arayüzlerinden esinli). Siyah zemin, tek
+// sinyal rengi (buz mavisi), ince çizgili ızgara, keskin köşeler, IBM Plex Sans/Mono ve nokta vuruşlu rakamlar (Doto).
+// Ortada film Jarvis'inin yuvarlak çekirdeği durur: dönen halkalar, saniye yayı, ortada saat; dinlerken gerçek ses
+// düzeyiyle büyür, düşünürken hızlanır. Altında bölümleri açan gösterge hücreleri, konuşma ise bir kayıt defteri gibi
+// (balon yok). Telefonda Panel ve Konuşma iki görünüm; geniş ekranda yan yana, açılan bölüm sağda.
 const PAGE = String.raw`<!doctype html>
 <html lang="tr">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="robots" content="noindex">
-<meta name="theme-color" content="#141218">
+<meta name="theme-color" content="#07090b">
 <meta name="color-scheme" content="dark">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Jarvis">
 <title>Jarvis</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23141218'/%3E%3Ccircle cx='32' cy='32' r='20' fill='none' stroke='%233D3649' stroke-width='2.5'/%3E%3Cpath d='M32 12a20 20 0 0 1 20 20' fill='none' stroke='%23B9A4FF' stroke-width='3' stroke-linecap='round'/%3E%3Ccircle cx='32' cy='32' r='5' fill='%23B9A4FF'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2307090b'/%3E%3Ccircle cx='16' cy='16' r='11' fill='none' stroke='%236c7a83' stroke-width='2' stroke-dasharray='1 2.4'/%3E%3Cpath d='M16 5a11 11 0 0 1 11 11' fill='none' stroke='%238ecdf0' stroke-width='2.4' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%238ecdf0'/%3E%3C/svg%3E">
 <link rel="apple-touch-icon" href="/panel/icon-180.png">
 <link rel="manifest" href="/panel/manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Doto:wght@600..800&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@300;400;500;600&family=Michroma&display=swap" rel="stylesheet">
 <style>
 :root {
-  --bg: #141218; --surface: #201D27; --surface-2: #2A2633; --side: #17151C;
-  --line: #2F2A38; --line-2: #3D3649;
-  --text: #F2EFF7; --text-2: #A7A0B5; --text-3: #8C859A;
-  --acc: #B9A4FF; --acc-ink: #1A1523; --acc-dim: rgba(185, 164, 255, .14); --acc-line: rgba(185, 164, 255, .45);
-  --green: #6EE7A8; --red: #FF8A80; --amber: #FFC56B;
-  --sans: "DM Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --ease: cubic-bezier(.2, .7, .2, 1);
-  --col: 760px;
-  --pad: max(12px, calc((100% - var(--col)) / 2));
+  --bg: #07090B; --cell: #0B1014; --cell-2: #111921; --side: #090C0F;
+  --line: #182129; --line-2: #26323C;
+  --text: #E4EBEF; --text-2: #9AA8B1; --text-3: #6C7A83;
+  --ice: #8ECDF0; --ice-dim: rgba(142, 205, 240, .1); --ice-line: rgba(142, 205, 240, .42); --ice-ink: #05121A;
+  --amber: #E6AE4C; --red: #EF6B5C;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --dot: "Doto", "IBM Plex Mono", ui-monospace, monospace;
+  --wide: "Michroma", "Eurostile", "IBM Plex Sans", sans-serif;
+  --ease: cubic-bezier(.4, 0, .2, 1);
+  --col: 720px;
+  --pad: max(14px, calc((100% - var(--col)) / 2));
+  --lvl: 0;
 }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
 html, body { margin: 0; height: 100%; }
-body { overflow: hidden; background: var(--bg); color: var(--text); font: 400 16px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
-a { color: var(--acc); text-decoration: none; }
-a:hover { text-decoration: underline; text-underline-offset: 3px; }
-:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+body { overflow: hidden; background: var(--bg); color: var(--text); font: 400 15.5px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
+a { color: var(--ice); text-decoration: underline; text-decoration-color: var(--ice-line); text-underline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--ice); outline-offset: 2px; }
 .hidden { display: none !important; }
-svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto; }
+svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto; }
 @keyframes spin { to { transform: rotate(360deg); } }
-@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+@keyframes fade { from { opacity: 0; } }
+/* Küçük etiketler: cihaz ön panelindeki baskı yazıları gibi */
+.lab { font: 500 10.5px/1.3 var(--mono); letter-spacing: .13em; text-transform: uppercase; color: var(--text-3); }
 
-/* ---------- düğmeler ve kutular ---------- */
+/* ---------- tuşlar ve kutular: keskin köşe, ince çizgi, tek renk vurgu ---------- */
 button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; cursor: pointer;
-  font: 500 15px/1.2 var(--sans); color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 999px;
-  transition: border-color .15s var(--ease), background-color .15s var(--ease), color .15s var(--ease), box-shadow .15s var(--ease);
+  font: 500 12.5px/1.2 var(--mono); letter-spacing: .06em; color: var(--text); background: var(--cell); border: 1px solid var(--line-2); border-radius: 3px;
+  transition: background-color .12s var(--ease), border-color .12s var(--ease), color .12s var(--ease);
   touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
-button:hover { border-color: var(--acc-line); }
-button:active { background: var(--surface-2); }
-button:disabled { opacity: .45; cursor: default; }
-button.primary { background: var(--acc); border-color: var(--acc); color: var(--acc-ink); font-weight: 600; }
-.mini { min-height: 34px; padding: 0 12px; font-size: 13px; font-weight: 600; color: var(--acc); background: var(--acc-dim); border-color: transparent; white-space: nowrap; flex: 0 0 auto; }
-.mini.warn { color: var(--acc-ink); background: var(--red); }
-.mini.wide { display: flex; width: 100%; margin-top: 12px; min-height: 44px; }
-@media (pointer: coarse) { .mini { min-height: 38px; } }
-input[type=text], input[type=date] { min-width: 0; min-height: 48px; padding: 0 16px; font: 400 16px var(--sans); color: var(--text);
-  background: var(--surface); border: 1px solid var(--line); border-radius: 999px; outline: none; color-scheme: dark;
-  transition: border-color .15s var(--ease); }
+button:hover { border-color: var(--text-3); }
+button:active { background: var(--cell-2); }
+button:disabled { opacity: .4; cursor: default; }
+button.primary { background: var(--ice); border-color: var(--ice); color: var(--ice-ink); }
+.mini { min-height: 34px; padding: 0 11px; font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase; background: transparent; white-space: nowrap; flex: 0 0 auto; }
+.mini.warn { color: var(--red); border-color: var(--red); }
+.mini.wide { display: flex; width: 100%; margin-top: 14px; min-height: 44px; }
+@media (pointer: coarse) { .mini { min-height: 40px; } }
+input[type=text], input[type=date] { min-width: 0; min-height: 48px; padding: 0 14px; font: 400 16px var(--sans); color: var(--text);
+  background: var(--cell); border: 1px solid var(--line-2); border-radius: 3px; outline: none; color-scheme: dark; transition: border-color .12s var(--ease); }
 input::placeholder { color: var(--text-3); }
-input[type=text]:focus, input[type=date]:focus { border-color: var(--acc-line); }
-.dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); flex: 0 0 auto; }
-.dot.on { background: var(--green); }
+input[type=text]:focus, input[type=date]:focus { border-color: var(--ice-line); }
+.dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); flex: 0 0 auto; }
+.dot.on { background: var(--ice); box-shadow: 0 0 0 3px var(--ice-dim); }
 .dot.off { background: var(--red); }
 
-/* ---------- Jarvis: küçük küre (üst şeritte ve giriş ekranında) ---------- */
-.orb { width: 34px; height: 34px; overflow: visible; }
-.o-ring { fill: none; stroke: var(--line-2); stroke-width: 2; stroke-dasharray: 1.5 3.2; }
-.o-spin { transform-origin: 20px 20px; animation: spin 5s linear infinite; }
-.o-arc { fill: none; stroke: var(--acc); stroke-width: 2.4; stroke-linecap: round; }
-.o-core { fill: var(--acc); transform-origin: 20px 20px; animation: breathe 2.8s ease-in-out infinite alternate; }
-.o-ripple { fill: none; stroke: var(--acc); stroke-width: 1.5; opacity: 0; transform-origin: 20px 20px; }
+/* ---------- küçük Jarvis (üst şerit, giriş ekranı) ---------- */
+.jx { width: 26px; height: 26px; flex: 0 0 auto; overflow: visible; }
+.jx-r { fill: none; stroke: var(--text-3); stroke-width: 2.4; stroke-dasharray: 1 2.665; }
+.jx-a { fill: none; stroke: var(--ice); stroke-width: 2.4; stroke-linecap: round; }
+.jx-s { transform-origin: 16px 16px; animation: spin 4.5s linear infinite; }
+.jx-c { fill: var(--ice); transform-origin: 16px 16px; animation: breathe 2.8s ease-in-out infinite alternate; }
 @keyframes breathe { from { transform: scale(.8); opacity: .75; } to { transform: scale(1.08); opacity: 1; } }
-@keyframes ripple { from { transform: scale(1); opacity: .9; } to { transform: scale(2.1); opacity: 0; } }
-body.j-think .o-spin { animation-duration: .7s; }
-body.j-listen .o-ripple { animation: ripple 1.6s ease-out infinite; }
-body.j-listen .o-core { animation-duration: .45s; }
-body.j-speak .core { box-shadow: 0 0 0 3px var(--acc-dim); }
-body.j-talk .o-core { animation-duration: .6s; }
-body.j-off .o-arc { stroke: var(--text-3); }
-body.j-off .o-core { fill: var(--text-3); }
+body.j-think .jx-s { animation-duration: .8s; }
+body.j-listen .jx-c { animation-duration: .45s; }
+body.j-off .jx-a { stroke: var(--text-3); }
+body.j-off .jx-c { fill: var(--text-3); }
 
-/* ---------- uygulama: üst şerit, düğmeler, sohbet, yazma çubuğu ---------- */
+/* ---------- büyük Jarvis: dönen ölçek halkaları, tarayan ışık, saniye yayı, ortada saat ---------- */
+.core { position: relative; display: block; width: min(64vw, 272px); aspect-ratio: 1; min-height: 0; margin: 0 auto; padding: 0;
+  border: 0; border-radius: 50%; background: none; color: var(--text); }
+.core:hover { border: 0; }
+.core:active { background: none; }
+.core:focus-visible { outline-offset: 6px; }
+.halo, .sweep { position: absolute; border-radius: 50%; pointer-events: none; }
+.halo { inset: -6%; background: radial-gradient(closest-side, rgba(142, 205, 240, .1) 58%, rgba(142, 205, 240, 0) 100%); animation: halo 4.2s ease-in-out infinite alternate; }
+@keyframes halo { from { opacity: .45; transform: scale(.97); } to { opacity: 1; transform: scale(1.02); } }
+.sweep { inset: 10%; background: conic-gradient(rgba(142, 205, 240, .03) 0deg, rgba(142, 205, 240, 0) 8deg 280deg, rgba(142, 205, 240, .14) 360deg); animation: spin 7s linear infinite; }
+.coresvg { position: relative; display: block; width: 100%; height: 100%; overflow: visible; }
+.coresvg circle { fill: none; }
+.c-ticks, .c-seg, .c-dots, .c-scan, .c-think, .c-breath, .c-ripple, .c-level { transform-origin: 200px 200px; }
+.c-ticks { animation: spin 180s linear infinite; }
+.t-min { stroke: var(--line-2); stroke-width: 7; stroke-dasharray: 1.4 8.4437; }
+.t-maj { stroke: var(--text-2); stroke-width: 14; stroke-dasharray: 2.6 95.837; }
+.c-line { stroke: var(--line); stroke-width: 1; }
+.c-seg { animation: spin 70s linear infinite reverse; }
+.seg { stroke: var(--ice); stroke-opacity: .5; stroke-width: 3; stroke-dasharray: 170 22 64 22 36 22 250 22 96 22 150 22 80 27.31; }
+.c-dots { animation: spin 110s linear infinite; }
+.dots { stroke: var(--text-3); stroke-width: 2.2; stroke-linecap: round; stroke-dasharray: .01 12.818; }
+.c-track { stroke: var(--line); stroke-width: 1.2; }
+.c-sec { stroke: var(--ice); stroke-width: 2; stroke-dasharray: 841.95; stroke-dashoffset: 841.95; transition: stroke-dashoffset .3s linear; }
+.c-scan { animation: spin 9s linear infinite; }
+.scan { stroke: var(--ice); stroke-opacity: .85; stroke-width: 1.6; stroke-dasharray: 90 287 40 337; }
+.c-think { opacity: 0; animation: spin .9s linear infinite; transition: opacity .3s; }
+.think { stroke: var(--ice); stroke-width: 3.5; stroke-linecap: round; stroke-dasharray: 150 604; }
+.c-breath { stroke: var(--ice); stroke-opacity: .4; stroke-width: 1; animation: breath 3.6s ease-in-out infinite alternate; }
+@keyframes breath { from { transform: scale(1); opacity: .35; } to { transform: scale(1.04); opacity: 1; } }
+.c-ripple { stroke: var(--ice); stroke-width: 1.6; opacity: 0; }
+/* Dinlerken mikrofona gelen ses düzeyi (--lvl) halkayı büyütür */
+.c-level { stroke: var(--ice); stroke-width: 2; opacity: 0; transform: scale(calc(1 + var(--lvl) * .32)); transition: transform .09s linear, opacity .2s; }
+.c-disc { fill: url(#discG) !important; stroke: var(--line-2); stroke-width: 1; transition: stroke .3s; }
+.cface { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; pointer-events: none; }
+.cname { font: 400 11px var(--wide); letter-spacing: .42em; margin-right: -.42em; color: var(--text-2); }
+.clock { margin: 9px 0 8px; font: 700 clamp(36px, 11vw, 46px)/1 var(--dot); letter-spacing: .03em; color: var(--text); }
+.cstate { font: 500 10px var(--mono); letter-spacing: .22em; margin-right: -.22em; text-transform: uppercase; color: var(--ice); }
+body.j-think .c-think { opacity: 1; }
+body.j-think .halo, body.j-listen .halo { animation-duration: .9s; }
+body.j-listen .c-ripple { animation: ripple 1.8s ease-out infinite; }
+body.j-listen .c-ripple.r2 { animation-delay: .9s; }
+body.j-listen .c-level { opacity: .85; }
+@keyframes ripple { from { transform: scale(1); opacity: .8; } to { transform: scale(1.5); opacity: 0; } }
+body.j-speak .c-disc { stroke: var(--ice); }
+body.j-speak .c-breath { animation-duration: .6s; }
+body.j-off .cstate { color: var(--red); }
+body.j-off .c-scan, body.j-off .sweep { opacity: .3; }
+
+/* ---------- uygulama: üst şerit, görünüm seçici ---------- */
 #app { position: fixed; left: 0; right: 0; top: 0; height: 100vh; height: 100dvh; display: flex; flex-direction: column; }
-.top { flex: 0 0 auto; padding: calc(8px + env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 6px max(12px, env(safe-area-inset-left)); }
-.topin { max-width: var(--col); margin: 0 auto; display: flex; align-items: center; gap: 12px; }
-.core { position: relative; flex: 0 0 auto; width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: 50%; background: var(--surface); border-color: transparent; }
-.who { flex: 1 1 auto; min-width: 0; }
-.who h1 { margin: 0; font: 600 17px/22px var(--sans); }
-.state { display: flex; align-items: center; gap: 6px; font-size: 12.5px; line-height: 17px; color: var(--text-2); }
+.top { flex: 0 0 auto; padding: calc(6px + env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 6px max(10px, env(safe-area-inset-left)); border-bottom: 1px solid var(--line); }
+.topin { display: flex; align-items: center; gap: 10px; max-width: calc(var(--col) + 40px); margin: 0 auto; }
+.minicore { width: 44px; min-height: 44px; padding: 0; border: 0; background: none; border-radius: 50%; }
+.minicore:hover { border: 0; background: var(--cell); }
+.ident { flex: 1 1 auto; min-width: 0; }
+.brand { font: 400 12px/18px var(--wide); letter-spacing: .34em; color: var(--text); }
+.state { display: flex; align-items: center; gap: 7px; font: 500 10.5px/16px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--text-2); }
 .state span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-body.j-listen .state, body.j-think .state, body.j-talk .state { color: var(--acc); }
+body.j-listen .state, body.j-think .state, body.j-talk .state { color: var(--ice); }
 .sys { position: relative; flex: 0 0 auto; }
-.sys summary { list-style: none; cursor: pointer; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; color: var(--text); -webkit-tap-highlight-color: transparent; }
+.sys summary { list-style: none; cursor: pointer; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 3px; color: var(--text); -webkit-tap-highlight-color: transparent; }
 .sys summary::-webkit-details-marker { display: none; }
-.sys summary svg.i { width: 22px; height: 22px; }
-.sys[open] summary { background: var(--surface); }
-.syspanel { position: absolute; right: 0; top: calc(100% + 8px); z-index: 50; width: 264px; padding: 6px; display: grid; gap: 2px;
-  background: var(--surface); border: 1px solid var(--line-2); border-radius: 18px; box-shadow: 0 18px 50px rgba(0, 0, 0, .55); animation: rise .18s var(--ease); }
-.sysrow { display: flex; align-items: center; gap: 10px; padding: 9px 12px; font-size: 14px; color: var(--text-2); }
-.syspanel hr { border: 0; border-top: 1px solid var(--line); margin: 4px 6px; }
-.syspanel button { width: 100%; justify-content: flex-start; text-align: left; border-color: transparent; background: none; border-radius: 12px; font-size: 14.5px; }
-.syspanel button:hover { background: var(--surface-2); border-color: transparent; }
-.foot { margin: 4px 12px 6px; font-size: 12px; color: var(--text-3); }
+.sys[open] summary { background: var(--cell-2); }
+.syspanel { position: absolute; right: 0; top: calc(100% + 6px); z-index: 50; width: 268px; padding: 6px; display: grid; gap: 1px;
+  background: var(--cell); border: 1px solid var(--line-2); border-radius: 3px; box-shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 16px 40px rgba(0, 0, 0, .55); animation: fade .12s var(--ease); }
+.sysrow { display: flex; align-items: center; gap: 10px; padding: 8px 10px; font: 500 10.5px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--text-2); }
+.syspanel hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+.syspanel button { width: 100%; justify-content: flex-start; text-align: left; border-color: transparent; background: none; font: 400 14.5px var(--sans); letter-spacing: 0; }
+.syspanel button:hover { background: var(--cell-2); border-color: transparent; }
+.foot { margin: 6px 10px 4px; font: 400 11px/1.4 var(--mono); color: var(--text-3); }
 
-.stage { position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
-.chips { flex: 0 0 auto; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 4px var(--pad) 10px; }
-.chips::-webkit-scrollbar { display: none; }
-.chip { flex: 0 0 auto; min-height: 40px; padding: 0 14px 0 12px; gap: 7px; font-size: 14px; white-space: nowrap; }
-.chip svg.i { width: 17px; height: 17px; color: var(--acc); }
-.chip.on { background: var(--acc-dim); border-color: var(--acc-line); }
-.chip .dot:not(.on):not(.off) { display: none; }
-@media (pointer: coarse) { .chip { min-height: 44px; } }
-.badge { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--acc); color: var(--acc-ink); font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; }
-.badge:empty { display: none; }
-.badge.late { background: var(--red); }
+.modes { flex: 0 0 auto; display: flex; gap: 4px; padding: 0 max(6px, env(safe-area-inset-left)); border-bottom: 1px solid var(--line); }
+.modes button { position: relative; min-height: 42px; padding: 0 14px; border: 0; border-radius: 0; background: none; color: var(--text-3); font-size: 11px; letter-spacing: .16em; text-transform: uppercase; }
+.modes button:hover { color: var(--text); border: 0; }
+.modes button.on { color: var(--text); box-shadow: inset 0 -2px 0 var(--ice); }
+.modes button.unread::after { content: ""; position: absolute; top: 10px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--ice); }
 
-.feed { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 12px; padding: 6px var(--pad) 12px; }
-.feed::before { content: ""; flex: 1 0 0; }   /* kısa konuşmada mesajlar yazma çubuğunun üstünde durur */
-.msg { max-width: 82%; padding: 10px 14px; border-radius: 18px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15.5px; line-height: 1.45; }
-.msg.new { animation: rise .2s var(--ease); }
-.msg.me { align-self: flex-end; background: var(--acc); color: var(--acc-ink); border-bottom-right-radius: 6px; font-weight: 500; }
-.msg.me a { color: var(--acc-ink); text-decoration: underline; }
-.msg.bot { position: relative; align-self: flex-start; max-width: calc(90% - 36px); margin-left: 36px; background: var(--surface); border-top-left-radius: 6px; }
-/* Jarvis'in her cevabının yanında küçük küresi; beklerken döner */
-.msg.bot::before { content: ""; position: absolute; left: -36px; top: 0; width: 28px; height: 28px; border-radius: 50%;
-  background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='9' fill='none' stroke='%233D3649' stroke-width='2' stroke-dasharray='1.6 2.6'/%3E%3Cpath d='M12 3a9 9 0 0 1 9 9' fill='none' stroke='%23B9A4FF' stroke-width='2.4' stroke-linecap='round'/%3E%3Ccircle cx='12' cy='12' r='3' fill='%23B9A4FF'/%3E%3C/svg%3E") center / 18px no-repeat; }
-.msg.bot.wait { color: var(--text-2); }
-.msg.bot.wait::before { animation: spin 1s linear infinite; }
-.msg b, .msg strong { font-weight: 600; }
-.msg code { font: 13.5px ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: var(--acc); }
-.msg.me code { color: var(--acc-ink); }
-.day { align-self: center; padding: 2px 0; font-size: 12px; color: var(--text-3); }
+/* ---------- panel görünümü: Jarvis ve gösterge ızgarası ---------- */
+.stage { position: relative; flex: 1 1 auto; min-height: 0; }
+.home { position: absolute; inset: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 8px; }
+body[data-mode=konusma] .home { display: none; }
+.hero { padding: 18px 16px 20px; text-align: center; }
+.greet { margin: 14px 0 4px; font: 300 22px/1.25 var(--sans); letter-spacing: -.01em; }
+.date { font: 500 10.5px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--text-3); }
+/* Izgara: hücreler arasındaki 1 piksellik boşluktan alttaki çizgi rengi görünür */
+.deck { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 1px; max-width: calc(var(--col) + 2px); margin: 0 auto;
+  background: var(--line); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.cell { grid-column: span 2; display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; gap: 8px; min-width: 0; min-height: 96px;
+  padding: 12px 13px; text-align: left; border: 0; border-radius: 0; background: var(--bg); font: inherit; letter-spacing: 0; color: var(--text);
+  animation: boot .45s var(--ease) both; }
+.cell:hover { background: var(--cell); border: 0; }
+.cell:active, .cell.on { background: var(--cell-2); }
+.cell.on .lab { color: var(--ice); }
+.cell.w3 { grid-column: span 3; }
+.cell.w4 { grid-column: span 4; }
+@keyframes boot { from { opacity: 0; } 30% { opacity: .5; } 45% { opacity: .15; } }
+.cell:nth-child(2) { animation-delay: .05s; } .cell:nth-child(3) { animation-delay: .1s; } .cell:nth-child(4) { animation-delay: .15s; }
+.cell:nth-child(5) { animation-delay: .2s; } .cell:nth-child(6) { animation-delay: .25s; } .cell:nth-child(7) { animation-delay: .3s; }
+.cell:nth-child(8) { animation-delay: .35s; } .cell:nth-child(9) { animation-delay: .4s; }
+.big { max-width: 100%; font: 700 31px/1 var(--dot); letter-spacing: .03em; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: clip; }
+.big.word { font: 500 15px/1.3 var(--sans); letter-spacing: 0; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.big.dim { color: var(--text-3); }
+.big.now, .big.soon { color: var(--ice); }
+.big.late { color: var(--red); }
+.big.blip { animation: blip .5s steps(4) 1; }
+@keyframes blip { 0% { opacity: .15; } 50% { opacity: 1; } 75% { opacity: .4; } }
+.csub { max-width: 100%; font: 400 11px/1.35 var(--mono); color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.csub.late { color: var(--red); }
+.csub.soon { color: var(--amber); }
 
-/* ---------- günün özeti: Jarvis'in bugünkü ilk mesajı ---------- */
-.brief { display: flex; flex-direction: column; gap: 12px; }
-.brief .msg { white-space: normal; width: min(calc(100% - 36px), 440px); max-width: none; padding: 12px; }
-.bhi { margin: 0 2px 10px; }
-.bcard { background: var(--surface-2); border-radius: 14px; padding: 0 12px; }
-button.brow { display: flex; width: 100%; min-height: 58px; align-items: center; gap: 10px; padding: 9px 0; border: 0; border-radius: 0; background: none;
-  text-align: left; font-weight: 400; }
-button.brow + button.brow { border-top: 1px solid var(--line-2); }
-button.brow:hover { border-color: var(--line-2); background: none; }
-button.brow:hover .bt b { color: var(--acc); }
-.brow svg.i { width: 18px; height: 18px; color: var(--acc); }
-.bt { flex: 1 1 auto; min-width: 0; }
-.bt b { display: block; font-size: 14.5px; font-weight: 600; line-height: 19px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color .15s var(--ease); }
-.bs { display: block; font-size: 12.5px; line-height: 17px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bv { flex: 0 0 auto; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.bv.soon, .bv.now { color: var(--acc); }
-.bv.late { color: var(--red); }
+/* ---------- konuşma görünümü: kayıt defteri. Solda kim ve saat, sağda yazı ---------- */
+.log { position: absolute; inset: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; padding: 6px var(--pad) 14px; }
+body[data-mode=panel] .log { display: none; }
+.log::before { content: ""; flex: 1 0 0; }   /* kısa konuşmada satırlar yazma çubuğunun üstünde durur */
+.line { display: grid; grid-template-columns: 70px minmax(0, 1fr); column-gap: 12px; padding: 9px 0; }
+.line.me { margin-top: 8px; padding-top: 15px; border-top: 1px solid var(--line); }
+.day + .line.me { margin-top: 0; border-top: 0; padding-top: 9px; }
+.who { display: flex; flex-direction: column; gap: 1px; padding-top: 3px; font: 500 10.5px/1.45 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--text-3); }
+.line .who b { font-weight: 500; }
+.line.bot .who b { color: var(--ice); }
+.who time { letter-spacing: .04em; }
+.txt { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+.line.me .txt { color: var(--text-2); }
+.line.me .txt a { color: var(--text-2); }
+.txt b, .txt strong { font-weight: 600; }
+.txt code { font: 13.5px var(--mono); color: var(--ice); }
+.line.wait .txt { color: var(--text-2); }
+.line.wait .txt::after { content: ""; display: inline-block; width: .55em; height: 1.05em; margin-left: 4px; vertical-align: -.15em; background: var(--ice); animation: caret 1s steps(1) infinite; }
+@keyframes caret { 50% { opacity: 0; } }
+/* Jarvis'in yeni cevabı yukarıdan aşağı satır satır basılır */
+.line.new { animation: fade .15s var(--ease); }
+.line.bot.new .txt { animation: print .34s steps(7) both; }
+@keyframes print { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0 0 0 0); } }
+.day { display: flex; align-items: center; gap: 10px; margin: 16px 0 6px; font: 500 10.5px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--text-3); }
+.day::before, .day::after { content: ""; flex: 1 1 auto; height: 1px; background: var(--line); }
 
-#micState { flex: 0 0 auto; width: 100%; max-width: calc(var(--col) + 24px); margin: 0 auto; padding: 0 16px 6px; font-size: 13px; line-height: 1.4; color: var(--text-2); }
+/* ---------- alt şerit: durum satırı, Otobüs/Tramvay tuşları, yazma çubuğu, mikrofon ---------- */
+.dock { flex: 0 0 auto; border-top: 1px solid var(--line); padding: 8px max(12px, env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
+.dockin { max-width: var(--col); margin: 0 auto; display: grid; gap: 8px; }
+#micState { font: 500 11.5px/1.45 var(--mono); color: var(--text-2); }
+#micState::before { content: "› "; color: var(--ice); }
 #micState:empty { display: none; }
 /* Otobüs ve Tramvay: sohbetin parçası, yazma çubuğunun hemen üstünde hep görünür (bölüm açıkken de) */
-.near { flex: 0 0 auto; display: flex; gap: 8px; width: 100%; max-width: calc(var(--col) + 24px); margin: 0 auto;
-  padding: 2px max(12px, env(safe-area-inset-right)) 2px max(12px, env(safe-area-inset-left)); }
-.composer { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; width: 100%; max-width: calc(var(--col) + 24px); margin: 0 auto;
-  padding: 4px max(12px, env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
-.pill { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; height: 52px; padding: 0 4px 0 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 26px;
-  transition: border-color .15s var(--ease); }
-.pill:focus-within { border-color: var(--acc-line); }
-.pill input[type=text] { flex: 1 1 auto; min-height: 44px; border: 0; background: none; padding: 0 12px; }
-.send { flex: 0 0 auto; width: 44px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--acc); }
-.send:hover { background: var(--acc-dim); }
-.mic { flex: 0 0 auto; width: 52px; height: 52px; min-height: 52px; padding: 0; border-radius: 50%; background: var(--acc); border-color: var(--acc); color: var(--acc-ink);
+.near { display: flex; gap: 6px; }
+.key { min-height: 36px; padding: 0 12px 0 10px; gap: 7px; font-size: 10.5px; letter-spacing: .14em; text-transform: uppercase; color: var(--text-2); background: transparent; }
+.key svg.i { width: 15px; height: 15px; color: var(--ice); }
+@media (pointer: coarse) { .key { min-height: 40px; } }
+.composer { display: flex; align-items: center; gap: 8px; }
+.field { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; height: 52px; padding-right: 4px; background: var(--cell); border: 1px solid var(--line-2); border-radius: 3px; transition: border-color .12s var(--ease); }
+.field:focus-within { border-color: var(--ice-line); }
+.field input[type=text] { flex: 1 1 auto; min-height: 44px; border: 0; background: none; }
+.send { flex: 0 0 auto; width: 44px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--text-2); }
+.send:hover { color: var(--ice); background: none; }
+.mic { position: relative; flex: 0 0 auto; width: 52px; height: 52px; min-height: 52px; padding: 0; border-radius: 50%; background: var(--ice); border-color: var(--ice); color: var(--ice-ink);
   touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-.mic:hover { background: #CBBAFF; border-color: #CBBAFF; }
-.mic svg.i { width: 24px; height: 24px; stroke-width: 2; }
-.mic.rec { background: var(--red); border-color: var(--red); animation: rec 1.1s ease-in-out infinite; }
-@keyframes rec { 50% { box-shadow: 0 0 0 8px rgba(255, 138, 128, .2); } }
-body.talking .mic:not(.rec) { box-shadow: 0 0 0 4px var(--acc-dim); }
+.mic:hover { background: #A9DAF5; border-color: #A9DAF5; }
+.mic svg.i { width: 22px; height: 22px; stroke-width: 2; }
+/* Kayıt sırasında halka gerçek ses düzeyiyle büyür */
+.mic::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; border: 2px solid var(--red); opacity: 0; transform: scale(calc(1 + var(--lvl) * .35)); transition: transform .09s linear, opacity .15s; pointer-events: none; }
+.mic.rec { background: var(--red); border-color: var(--red); }
+.mic.rec::after { opacity: .7; }
+body.talking .mic:not(.rec) { box-shadow: 0 0 0 4px var(--ice-dim); }
 
-/* ---------- bölüm sayfası: telefonda sohbetin üstüne gelir, geniş ekranda sağda durur ---------- */
+/* ---------- bölüm sayfası: telefonda tam ekran, geniş ekranda sağda yan panel ---------- */
 .sheet { position: absolute; inset: 0; z-index: 30; display: none; overflow-y: auto; overscroll-behavior: contain; background: var(--bg); }
-body[data-view=sheet] .sheet { display: block; animation: rise .22s var(--ease); }
-.sheetbar { position: sticky; top: 0; z-index: 2; padding: 2px var(--pad) 2px; background: var(--bg); }
-.backbtn { position: relative; min-height: 44px; padding: 0 14px 0 6px; gap: 2px; border-color: transparent; background: none; color: var(--acc); font-weight: 600; }
-.backbtn:hover { border-color: transparent; background: var(--acc-dim); }
+body[data-view=sheet] .sheet { display: block; animation: slide .18s var(--ease); }
+@keyframes slide { from { opacity: 0; transform: translateX(10px); } }
+.sheetbar { position: sticky; top: 0; z-index: 2; padding: 2px max(6px, calc((100% - var(--col)) / 2 - 8px)); background: var(--bg); border-bottom: 1px solid var(--line); }
+.backbtn { position: relative; min-height: 44px; padding: 0 12px 0 6px; gap: 4px; border: 0; background: none; color: var(--text-2); font-size: 10.5px; letter-spacing: .16em; text-transform: uppercase; }
+.backbtn:hover { color: var(--text); border: 0; background: none; }
 .backbtn .bl-d { display: none; }
-.backbtn.unread::after { content: ""; position: absolute; top: 8px; right: 4px; width: 9px; height: 9px; border-radius: 50%; background: var(--acc); }
-.sheetin { padding: 2px max(16px, calc((100% - var(--col)) / 2)) 36px; }
+.backbtn.unread::after { content: ""; position: absolute; top: 12px; right: 2px; width: 6px; height: 6px; border-radius: 50%; background: var(--ice); }
+.sheetin { padding: 20px max(16px, calc((100% - var(--col)) / 2)) 40px; }
 .panel { display: none; min-width: 0; }
 .panel.active { display: block; }
-.panel h2 { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 4px 0 16px; min-height: 36px; font: 700 26px/1.2 var(--sans); letter-spacing: -.01em; }
-.count { display: inline-flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 500; letter-spacing: 0; color: var(--text-2); white-space: nowrap; }
-.list { list-style: none; margin: 0; padding: 0 14px; background: var(--surface); border-radius: 18px; }
-.row { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 12px; align-items: baseline; padding: 13px 0; border-top: 1px solid var(--line); }
-.row:first-child { border-top: 0; }
-.when { font-size: 13px; font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.panel h2 { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0 0 18px; font: 600 25px/1.2 var(--sans); letter-spacing: -.015em; }
+.count { display: inline-flex; align-items: center; gap: 10px; font: 500 10.5px var(--mono); letter-spacing: .13em; text-transform: uppercase; color: var(--text-3); white-space: nowrap; }
+.list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.row { display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 12px; align-items: baseline; padding: 13px 0; border-bottom: 1px solid var(--line); }
+.when { font: 500 11.5px var(--mono); color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .what { min-width: 0; overflow-wrap: anywhere; }
-.sub { display: block; margin-top: 2px; font-size: 13.5px; line-height: 1.45; color: var(--text-2); }
-.kind { display: block; margin-bottom: 2px; font-size: 11px; font-weight: 700; letter-spacing: .08em; color: var(--text-3); }
-.row.past { opacity: .45; }
-.row.now .when { color: var(--acc); }
+.sub { display: block; margin-top: 3px; font-size: 13.5px; line-height: 1.45; color: var(--text-2); }
+.kind { display: block; margin-bottom: 3px; font: 500 10px var(--mono); letter-spacing: .13em; color: var(--text-3); }
+.row.past { opacity: .42; }
+.row.now .when { color: var(--ice); }
 .row.late .when { color: var(--red); }
-.tag { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; letter-spacing: .04em; vertical-align: 2px; }
-.tag.late { background: rgba(255, 138, 128, .16); color: var(--red); }
-.tag.soon { background: rgba(255, 197, 107, .16); color: var(--amber); }
-.empty { padding: 16px; font-size: 15px; color: var(--text-2); background: var(--surface); border-radius: 18px; }
-.subhead { margin: 22px 4px 10px; font-size: 12px; font-weight: 700; letter-spacing: .08em; color: var(--text-3); }
-.toast { min-height: 20px; margin-top: 10px; font-size: 14px; color: var(--text-2); }
+.tag { display: inline-block; margin-left: 8px; padding: 1px 6px; border: 1px solid currentColor; border-radius: 2px; font: 600 9.5px/1.5 var(--mono); letter-spacing: .1em; vertical-align: 2px; }
+.tag.late { color: var(--red); }
+.tag.soon { color: var(--amber); }
+.empty { padding: 14px 0; color: var(--text-2); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.subhead { margin: 28px 0 10px; font: 500 10.5px var(--mono); letter-spacing: .14em; color: var(--text-3); }
+.toast { min-height: 18px; margin-top: 10px; font: 500 12px/1.45 var(--mono); color: var(--text-2); }
 .toast:empty { min-height: 0; margin: 0; }
-#menu li { padding: 12px 0; border-top: 1px solid var(--line); }
-#menu li:first-child { border-top: 0; }
+#menu li { padding: 12px 0; border-bottom: 1px solid var(--line); }
 
 /* Aklımda, hatırlatmalar, mailler */
-.akform { display: flex; gap: 8px; margin-bottom: 14px; }
+.akform { display: flex; gap: 8px; margin-bottom: 16px; }
 .akform input { flex: 1 1 auto; }
-#aklimda { padding: 0 14px; background: var(--surface); border-radius: 18px; }
-#aklimda .empty { padding: 16px 0; background: none; }
-.ak { display: flex; align-items: center; gap: 14px; min-height: 52px; padding: 6px 0; border-top: 1px solid var(--line); }
-.ak:first-child { border-top: 0; }
-.ak .tick { position: relative; flex: 0 0 auto; width: 26px; height: 26px; min-height: 26px; padding: 0; border-radius: 50%; border: 2px solid var(--line-2); background: none; font-size: 13px; color: transparent; }
-.ak .tick::after { content: ""; position: absolute; inset: -10px; }
-.ak .tick:hover { color: var(--acc); border-color: var(--acc-line); }
-.ak.done .tick { background: var(--acc); border-color: var(--acc); color: var(--acc-ink); }
-.ak .txt { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+#aklimda { border-top: 1px solid var(--line); }
+#aklimda .empty { border-top: 0; }
+.ak { display: flex; align-items: center; gap: 14px; min-height: 52px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.ak .tick { position: relative; flex: 0 0 auto; width: 22px; height: 22px; min-height: 22px; padding: 0; border-radius: 2px; border: 1px solid var(--text-3); background: none; font-size: 12px; color: transparent; }
+.ak .tick::after { content: ""; position: absolute; inset: -11px; }
+.ak .tick:hover { color: var(--ice); border-color: var(--ice); }
+.ak.done .tick { background: var(--ice); border-color: var(--ice); color: var(--ice-ink); }
+.ak .txt { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; white-space: normal; }
 .ak.done .txt { text-decoration: line-through; color: var(--text-3); }
-.ak .age { flex: 0 0 auto; font-size: 12px; color: var(--text-3); }
+.ak .age { flex: 0 0 auto; font: 400 11px var(--mono); color: var(--text-3); }
 .rem { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-.datebox { margin-bottom: 18px; }
+.datebox { margin-bottom: 20px; }
 .datebox .subhead { margin-top: 0; }
 .mail b { display: block; font-weight: 600; }
 .mailpre { margin-top: 6px; font-size: 14px; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .mail .mini { margin-top: 10px; }
-.mailtext { margin-top: 10px; padding: 12px 14px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.6;
-  background: var(--surface-2); border-radius: 12px; max-height: 60vh; overflow-y: auto; }
+.mailtext { margin-top: 10px; padding: 4px 0 4px 14px; border-left: 2px solid var(--ice-line); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.6; max-height: 60vh; overflow-y: auto; }
 
-/* bilgisayar */
-.pcbox { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; padding: 14px 16px; background: var(--surface); border-radius: 18px; }
-.actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.actions button { min-height: 54px; border-radius: 16px; }
+/* bilgisayar: tuş takımı */
+.pcbox { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; padding: 13px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); font: 500 12px var(--mono); letter-spacing: .1em; text-transform: uppercase; }
+.actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); }
+.actions button { min-height: 62px; border: 0; border-radius: 0; background: var(--bg); font-size: 11px; letter-spacing: .14em; text-transform: uppercase; }
+.actions button:hover { background: var(--cell); }
+.actions button:active { background: var(--cell-2); color: var(--ice); }
 
 /* anı defteri kartı */
-.anibox { display: flex; gap: 18px; align-items: center; margin-bottom: 14px; padding: 16px; background: var(--surface); border-radius: 18px; }
+.anibox { display: flex; gap: 18px; align-items: center; margin-bottom: 14px; padding: 16px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .anithumb { flex: 0 0 auto; width: 62px; height: 74px; padding: 4px 4px 12px; background: #ece6d8; transform: rotate(-3deg);
-  box-shadow: 0 8px 20px rgba(0, 0, 0, .55); display: grid; place-items: center; font: 700 26px "Caveat", cursive; color: #9a8a74; }
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .5), 0 8px 18px rgba(0, 0, 0, .45); display: grid; place-items: center; font: 700 26px "Caveat", cursive; color: #9a8a74; }
 .anithumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .anitext { min-width: 0; }
 .anibtns { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -255,31 +326,31 @@ body[data-view=sheet] .sheet { display: block; animation: rise .22s var(--ease);
 
 /* ---------- giriş ve "bulundu" ---------- */
 .gate { position: fixed; inset: 0; overflow-y: auto; display: grid; align-content: center; justify-items: center; gap: 8px; padding: 24px; text-align: center; }
-.gorb { width: 76px; height: 76px; margin-bottom: 18px; border-radius: 50%; background: var(--surface); display: grid; place-items: center; }
-.gorb .orb { width: 56px; height: 56px; }
-.gate h1 { margin: 0; font: 700 26px/1.2 var(--sans); }
-.gate p { margin: 6px 0 0; max-width: 380px; color: var(--text-2); }
-.gate form { display: flex; gap: 8px; width: 100%; max-width: 380px; margin-top: 18px; }
-.gate input { flex: 1 1 auto; text-align: center; font-weight: 600; letter-spacing: .18em; text-transform: uppercase; }
+.gorb .jx { width: 56px; height: 56px; }
+.gbrand { margin: 14px 0 18px; font: 400 13px var(--wide); letter-spacing: .42em; margin-right: -.42em; color: var(--text-2); }
+.gate h1 { margin: 0; font: 600 24px/1.2 var(--sans); letter-spacing: -.01em; }
+.gate p { margin: 6px 0 0; max-width: 360px; color: var(--text-2); }
+.gate form { display: flex; gap: 8px; width: 100%; max-width: 360px; margin-top: 18px; }
+.gate input { flex: 1 1 auto; text-align: center; font: 500 17px var(--mono); letter-spacing: .2em; text-transform: uppercase; }
 /* Bağlanırken: giriş kayıtlı, kod kutusu gizli */
 .gate .wait-only { display: none; }
 .gate.wait .wait-only { display: block; }
 .gate.wait .login-only { display: none; }
 .gate #gateRetry { margin-top: 18px; }
-.found { position: fixed; inset: 0; z-index: 90; display: grid; place-content: center; gap: 12px; padding: 24px; text-align: center; background: rgba(20, 18, 24, .96); }
-.found b { font: 700 30px var(--sans); color: var(--acc); }
-.found span { color: var(--text-2); }
+.found { position: fixed; inset: 0; z-index: 90; display: grid; place-content: center; gap: 12px; padding: 24px; text-align: center; background: rgba(7, 9, 11, .96); }
+.found b { font: 700 40px var(--dot); color: var(--ice); }
+.found span { font: 500 12px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--text-2); }
 
 /* ---------- Anı defteri: sayfaları çevrilen kâğıt defter ---------- */
 .bookwrap { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
   padding: calc(10px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom)); overflow: hidden;
-  background: radial-gradient(900px 700px at 50% 45%, #221d2b, var(--bg) 70%); }
+  background: radial-gradient(900px 700px at 50% 45%, #0f1a22, var(--bg) 70%); }
 .bookwrap.show { animation: bookin .35s var(--ease); }
 @keyframes bookin { from { opacity: 0; transform: scale(.97); } }
 .booktop, .bookbar { width: min(100%, 520px); display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .booktop { font-size: 12px; font-weight: 700; letter-spacing: .14em; color: var(--text-2); }
 .quick { display: flex; gap: 6px; }
-.bookbar input { flex: 1 1 auto; accent-color: #B9A4FF; }
+.bookbar input { flex: 1 1 auto; accent-color: #8ECDF0; }
 .bookbar .mini { min-width: 44px; min-height: 40px; font-size: 18px; }
 .bookhint { font-size: 12px; color: var(--text-3); }
 .stage2 { touch-action: none; -webkit-user-select: none; user-select: none; padding-left: 6px; }
@@ -304,7 +375,7 @@ body[data-view=sheet] .sheet { display: block; animation: rise .22s var(--ease);
 .polaroid .ph { width: 100%; aspect-ratio: 4 / 5; background: #e9e2d3 center / cover no-repeat; }
 .polaroid.wide .ph { aspect-ratio: 4 / 3; }
 .polaroid::before, .polaroid::after { content: ""; position: absolute; top: -10px; width: 70px; height: 22px; box-shadow: 0 1px 3px rgba(0, 0, 0, .12); }
-.polaroid::before { left: -14px; transform: rotate(-32deg); background: rgba(185, 164, 255, .45); }
+.polaroid::before { left: -14px; transform: rotate(-32deg); background: rgba(142, 205, 240, .45); }
 .polaroid::after { right: -14px; transform: rotate(30deg); background: rgba(255, 197, 107, .45); }
 .pcap { position: relative; max-height: 3.4em; overflow: hidden; overflow-wrap: anywhere; font: 500 25px/1.12 "Caveat", cursive; text-align: center; color: #2f2620; }
 .pnum { position: absolute; bottom: 10px; right: 16px; font: 500 18px "Caveat", cursive; color: #9a8570; }
@@ -312,46 +383,54 @@ body[data-view=sheet] .sheet { display: block; animation: rise .22s var(--ease);
 .pdel.warn { background: #fff; color: #c0392b; border-color: #c0392b; }
 .pend { justify-content: center; gap: 14px; text-align: center; }
 .pend .big2 { position: relative; font: 700 34px/1.1 "Caveat", cursive; color: #4b3a2e; }
-.pend button { position: relative; color: #4a3a86; border-color: rgba(74, 58, 134, .4); background: rgba(255, 255, 255, .55); }
-.cover { background: radial-gradient(120% 90% at 30% 20%, #2a2335, #120f17 70%); color: var(--acc); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; }
-.cover::before { content: ""; position: absolute; inset: 14px 14px 14px 22px; border: 1px solid rgba(185, 164, 255, .3); border-radius: 3px; pointer-events: none; }
+.pend button { position: relative; color: #2d5a78; border-color: rgba(45, 90, 120, .4); background: rgba(255, 255, 255, .55); }
+.cover { background: radial-gradient(120% 90% at 30% 20%, #16222b, #07090b 70%); color: var(--ice); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; }
+.cover::before { content: ""; position: absolute; inset: 14px 14px 14px 22px; border: 1px solid rgba(142, 205, 240, .3); border-radius: 3px; pointer-events: none; }
 .cover::after { background: linear-gradient(to right, rgba(0, 0, 0, .45), rgba(0, 0, 0, 0) 9%) !important; opacity: 1 !important; }
-.cover .crest { width: 84px; height: 84px; border-radius: 50%; border: 1px solid var(--acc-line); display: grid; place-items: center; font: 700 30px var(--sans); color: var(--text); }
+.cover .crest { width: 84px; height: 84px; border-radius: 50%; border: 1px solid var(--ice-line); display: grid; place-items: center; font: 700 30px var(--sans); color: var(--text); }
 .cover h3 { margin: 0; font: 700 17px var(--sans); letter-spacing: .26em; color: var(--text); }
-.cover p { margin: 0; font: 500 26px "Caveat", cursive; color: #ddd2ff; }
+.cover p { margin: 0; font: 500 26px "Caveat", cursive; color: #cfe8f5; }
 .cover .meta { font-size: 12px; font-weight: 600; letter-spacing: .1em; color: var(--text-2); }
 .pback { justify-content: center; }
 .pback .mark { position: relative; font: 700 56px var(--sans); color: rgba(75, 58, 46, .08); }
 
-/* ---------- geniş ekran: sohbet ortada, bölüm sayfası sağda yan panel ---------- */
-@media (min-width: 1000px) {
-  body[data-view=sheet] #app { right: 460px; }
-  .sheet { position: fixed; top: 0; right: 0; bottom: 0; left: auto; width: 460px; border-left: 1px solid var(--line); background: var(--side); }
-  body[data-view=sheet] .sheet { animation: none; }
-  .sheetbar { padding: calc(8px + env(safe-area-inset-top)) 14px 2px; background: var(--side); }
-  .sheetin { padding: 2px 20px 36px; }
+
+/* ---------- geniş ekran: solda Jarvis ve göstergeler, ortada konuşma, açılan bölüm sağda (1300 pikselden darda konuşmanın üstüne gelir) ---------- */
+@media (min-width: 1100px) {
+  .modes { display: none; }
+  #app { left: 360px; }
+  .home { position: fixed; top: 0; bottom: 0; left: 0; right: auto; width: 360px; display: block !important; padding-top: env(safe-area-inset-top);
+    border-right: 1px solid var(--line); background: var(--side); }
+  .hero { padding-top: 34px; }
+  .home .cell { background: var(--side); }
+  .home .cell:hover { background: var(--cell); }
+  .home .cell:active, .home .cell.on { background: var(--cell-2); }
+  .log { display: flex !important; }
+  .sheet { position: fixed; top: 0; right: 0; bottom: 0; left: auto; width: 420px; border-left: 1px solid var(--line-2); background: var(--side);
+    box-shadow: -20px 0 48px rgba(0, 0, 0, .5); }
+  .sheetbar { padding: calc(4px + env(safe-area-inset-top)) 12px 4px; background: var(--side); }
+  .sheetin { padding: 20px 22px 40px; }
   .backbtn .bl-m { display: none; }
   .backbtn .bl-d { display: inline; }
-  #app { left: 232px; }
-  .chips { position: fixed; top: 0; bottom: 0; left: 0; width: 232px; flex-direction: column; gap: 2px; overflow-x: hidden; overflow-y: auto;
-    padding: calc(20px + env(safe-area-inset-top)) 12px 16px; border-right: 1px solid var(--line); background: var(--side); }
-  .chips::before { content: "Bölümler"; padding: 0 12px 10px; font-size: 12px; font-weight: 700; letter-spacing: .08em; color: var(--text-3); }
-  .chips .chip { justify-content: flex-start; min-height: 44px; border-color: transparent; background: none; border-radius: 12px; }
-  .chips .chip:hover { background: var(--surface); border-color: transparent; }
-  .chips .chip.on { background: var(--acc-dim); border-color: transparent; }
-  .chips .chip .badge, .chips .chip .dot { margin-left: auto; }
 }
-/* "Hareketi azalt" açıkken geçişler ve açılma efektleri durur; Jarvis'in kendi yavaş dönüşleri sürer. */
+@media (min-width: 1300px) {
+  body[data-view=sheet] #app { right: 420px; }
+  .sheet { box-shadow: none; }
+  body[data-view=sheet] .sheet { animation: none; }
+}
+/* "Hareketi azalt" açıkken süs hareketleri durur; Jarvis'in dinleme, düşünme ve konuşma hâlleri (birer durum bildirdikleri için) sürer. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: .01ms !important; }
-  .msg.new, .sheet, .syspanel, .bookwrap.show, .mic.rec, body[data-view=sheet] .sheet { animation: none !important; }
+  .cell, .line.new, .line.bot.new .txt, .big.blip, .sheet, .syspanel, .bookwrap.show, body[data-view=sheet] .sheet { animation: none !important; }
+  .c-ticks, .c-seg, .c-dots, .c-scan, .sweep, .halo, .c-breath, .jx-s, .jx-c { animation: none !important; }
 }
 </style>
 </head>
-<body data-view="chat">
+<body data-view="chat" data-mode="panel">
 <div id="gate" class="gate hidden">
-  <div class="gorb"><svg class="orb" viewBox="0 0 40 40" aria-hidden="true"><circle class="o-ring" cx="20" cy="20" r="15"/><g class="o-spin"><path class="o-arc" d="M20 5a15 15 0 0 1 15 15"/></g><circle class="o-core" cx="20" cy="20" r="4.5"/></svg></div>
-  <h1 class="login-only">Jarvis'e giriş</h1>
+  <div class="gorb"><svg class="jx" viewBox="0 0 32 32" aria-hidden="true"><circle class="jx-r" cx="16" cy="16" r="14"/><g class="jx-s"><path class="jx-a" d="M16 4a12 12 0 0 1 12 12"/></g><circle class="jx-c" cx="16" cy="16" r="4.2"/></svg></div>
+  <div class="gbrand">JARVIS</div>
+  <h1 class="login-only">Giriş</h1>
   <h1 class="wait-only">Bağlanıyor</h1>
   <p id="gateText" class="login-only">Telegram'da Jarvis'e <b>/panel</b> yaz ve gelen kodu buraya gir.</p>
   <p class="wait-only">Jarvis'e şu an ulaşılamadı, kendiliğinden yeniden deniyorum. Girişin kayıtlı, kod gerekmez.</p>
@@ -366,10 +445,10 @@ body[data-view=sheet] .sheet { display: block; animation: rise .22s var(--ease);
 <div id="app" class="hidden">
   <header class="top">
     <div class="topin">
-      <button type="button" class="core" id="core" aria-label="Jarvis'le sesli konuş" title="Dokun ve konuş; Jarvis susunca cevaplar"><svg class="orb" viewBox="0 0 40 40" aria-hidden="true"><circle class="o-ripple" cx="20" cy="20" r="9"/><circle class="o-ring" cx="20" cy="20" r="15"/><g class="o-spin"><path class="o-arc" d="M20 5a15 15 0 0 1 15 15"/></g><circle class="o-core" cx="20" cy="20" r="4.5"/></svg></button>
-      <div class="who">
-        <h1>Jarvis</h1>
-        <div class="state" aria-live="polite"><span class="dot" id="dotLive"></span><span id="coreState">Bağlanıyor</span></div>
+      <button type="button" class="minicore" id="coreMini" aria-label="Jarvis'le sesli konuş" title="Dokun ve konuş"><svg class="jx" viewBox="0 0 32 32" aria-hidden="true"><circle class="jx-r" cx="16" cy="16" r="14"/><g class="jx-s"><path class="jx-a" d="M16 4a12 12 0 0 1 12 12"/></g><circle class="jx-c" cx="16" cy="16" r="4.2"/></svg></button>
+      <div class="ident">
+        <div class="brand">JARVIS</div>
+        <div class="state" aria-live="polite"><span class="dot" id="dotLive"></span><span id="liveText">Bağlanıyor</span></div>
       </div>
       <details class="sys" id="sys">
         <summary aria-label="Menü ve ayarlar"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h16"/><path d="M4 16h16"/></svg></summary>
@@ -387,29 +466,54 @@ body[data-view=sheet] .sheet { display: block; animation: rise .22s var(--ease);
       </details>
     </div>
   </header>
+  <nav class="modes" aria-label="Görünüm">
+    <button type="button" id="mPanel" class="on">Panel</button>
+    <button type="button" id="mTalk">Konuşma</button>
+  </nav>
 
   <div class="stage">
-    <nav class="chips" aria-label="Bölümler">
-      <button type="button" class="chip" data-go="s-bugun"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18"/><path d="M8 3v4"/><path d="M16 3v4"/></svg>Dersler</button>
-      <button type="button" class="chip" data-go="s-odev"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 14l2 2 4-4"/></svg>Ödevler<span class="badge" id="nOdev"></span></button>
-      <button type="button" class="chip" data-go="s-yakin"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5"/><path d="M9 2h6"/></svg>Yaklaşanlar</button>
-      <button type="button" class="chip" data-go="s-hatir"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/></svg>Hatırlatmalar<span class="badge" id="nHatir"></span></button>
-      <button type="button" class="chip" data-go="s-mail"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>Mailler</button>
-      <button type="button" class="chip" data-go="s-akl"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6h10"/><path d="M10 12h10"/><path d="M10 18h10"/><path d="M4 6l1.2 1.2L7 5"/><path d="M4 12l1.2 1.2L7 11"/><path d="M4 18l1.2 1.2L7 17"/></svg>Aklımda<span class="badge" id="nAkl"></span></button>
-      <button type="button" class="chip" data-go="s-yemek"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v18"/><path d="M4 3v5a3 3 0 0 0 6 0V3"/><path d="M17 21V3c-2.2 0-3.5 2.6-3.5 6.5S15 14 17 14"/></svg>Yemek</button>
-      <button type="button" class="chip" data-go="s-pc"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8"/><path d="M12 16v4"/></svg>Bilgisayar<span class="dot" id="nPc"></span></button>
-      <button type="button" class="chip" data-go="s-ani"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11"/></svg>Anı defteri</button>
-    </nav>
-
-    <main class="feed" id="chatlog" aria-live="polite">
-      <div class="brief hidden" id="brief">
-        <div class="day" id="briefDay">Bugün</div>
-        <div class="msg bot"><p class="bhi" id="briefHi">Günün özeti:</p><div class="bcard" id="briefRows"></div></div>
+    <section class="home" id="home" aria-label="Panel">
+      <div class="hero">
+        <button type="button" class="core" id="core" aria-label="Jarvis'le sesli konuş" title="Dokun ve konuş; Jarvis susunca cevaplar">
+          <span class="halo"></span><span class="sweep"></span>
+          <svg class="coresvg" viewBox="0 0 400 400" aria-hidden="true">
+            <defs><radialGradient id="discG" cx="50%" cy="42%" r="60%"><stop offset="0" stop-color="#111b22"/><stop offset="1" stop-color="#07090b"/></radialGradient></defs>
+            <g class="c-ticks"><circle class="t-min" cx="200" cy="200" r="188"/><circle class="t-maj" cx="200" cy="200" r="188"/></g>
+            <circle class="c-line" cx="200" cy="200" r="172"/>
+            <g class="c-seg"><circle class="seg" cx="200" cy="200" r="160"/></g>
+            <g class="c-dots"><circle class="dots" cx="200" cy="200" r="147"/></g>
+            <circle class="c-track" cx="200" cy="200" r="134"/>
+            <circle class="c-sec" id="secArc" cx="200" cy="200" r="134" transform="rotate(-90 200 200)"/>
+            <g class="c-scan"><circle class="scan" cx="200" cy="200" r="120"/></g>
+            <g class="c-think"><circle class="think" cx="200" cy="200" r="120"/></g>
+            <circle class="c-ripple" cx="200" cy="200" r="104"/>
+            <circle class="c-ripple r2" cx="200" cy="200" r="104"/>
+            <circle class="c-level" cx="200" cy="200" r="104"/>
+            <circle class="c-breath" cx="200" cy="200" r="104"/>
+            <circle class="c-disc" cx="200" cy="200" r="98"/>
+          </svg>
+          <span class="cface"><span class="cname">JARVIS</span><span class="clock" id="clock">--:--</span><span class="cstate" id="coreState">Hazır</span></span>
+        </button>
+        <p class="greet" id="greet">Sistemler hazırlanıyor</p>
+        <div class="date" id="date"></div>
       </div>
-    </main>
+      <div class="deck" id="deck">
+        <button type="button" class="cell w4" data-go="s-bugun"><span class="lab" id="kDersLab">Sıradaki ders</span><span class="big dim" id="kDers">--:--</span><span class="csub" id="kDersSub"></span></button>
+        <button type="button" class="cell" data-go="s-odev"><span class="lab">Ödev</span><span class="big dim" id="kOdev">-</span><span class="csub" id="kOdevSub"></span></button>
+        <button type="button" class="cell w3" data-go="s-yakin"><span class="lab">Yaklaşan</span><span class="big word" id="kYakin">-</span><span class="csub" id="kYakinSub"></span></button>
+        <button type="button" class="cell w3" data-go="s-yemek"><span class="lab">Yemekhane</span><span class="big word" id="kYemek">-</span><span class="csub" id="kYemekSub"></span></button>
+        <button type="button" class="cell" data-go="s-hatir"><span class="lab">Hatırlatma</span><span class="big dim" id="kHatir">-</span><span class="csub" id="kHatirSub"></span></button>
+        <button type="button" class="cell" data-go="s-mail"><span class="lab">Bugün mail</span><span class="big dim" id="kMail">-</span><span class="csub" id="kMailSub"></span></button>
+        <button type="button" class="cell" data-go="s-akl"><span class="lab">Aklımda</span><span class="big dim" id="kAkl">-</span><span class="csub" id="kAklSub"></span></button>
+        <button type="button" class="cell w3" data-go="s-pc"><span class="lab">Bilgisayar</span><span class="big word" id="kPc">-</span><span class="csub" id="kPcSub"></span></button>
+        <button type="button" class="cell w3" data-go="s-ani"><span class="lab">Anı defteri</span><span class="big word" id="kAni">-</span><span class="csub" id="kAniSub"></span></button>
+      </div>
+    </section>
+
+    <main class="log" id="chatlog" aria-live="polite"></main>
 
     <section class="sheet" id="sheet" aria-label="Bölüm">
-      <div class="sheetbar"><button type="button" class="backbtn" id="back" aria-label="Sohbete dön"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg><span class="bl-m">Sohbet</span><span class="bl-d">Kapat</span></button></div>
+      <div class="sheetbar"><button type="button" class="backbtn" id="back" aria-label="Bölümü kapat"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg><span class="bl-m">Geri</span><span class="bl-d">Kapat</span></button></div>
       <div class="sheetin">
         <section class="panel" id="s-bugun"><h2>Dersler <span class="count" id="cLessons"></span></h2><div id="lessons"></div></section>
         <section class="panel" id="s-odev"><h2>Ödevler <span class="count" id="cHomework"></span></h2><div id="homework"></div></section>
@@ -456,18 +560,22 @@ body[data-view=sheet] .sheet { display: block; animation: rise .22s var(--ease);
     </section>
   </div>
 
-  <div id="micState" aria-live="polite"></div>
-  <div class="near" aria-label="Yakınımdaki duraklar">
-    <button type="button" class="chip" id="bus" title="Yakınımdaki durağa gelen otobüsler (konumunu bir kez kullanır)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="15" rx="3"/><path d="M5 11h14"/><path d="M8 18v3"/><path d="M16 18v3"/></svg>Otobüs</button>
-    <button type="button" class="chip" id="tram" title="Yakınımdaki tramvay durağı (konumunu bir kez kullanır)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 2h8"/><path d="M12 2v4"/><rect x="6" y="6" width="12" height="12" rx="3"/><path d="M6 12h12"/><path d="M9 18l-2 3"/><path d="M15 18l2 3"/></svg>Tramvay</button>
-  </div>
-  <form class="composer" id="chatForm" autocomplete="off">
-    <div class="pill">
-      <input type="text" id="chatInput" placeholder="Jarvis'e yaz…" maxlength="1000" aria-label="Jarvis'e mesaj" enterkeyhint="send">
-      <button type="submit" class="send" aria-label="Gönder"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5"/><path d="M5.5 11.5L12 5l6.5 6.5"/></svg></button>
+  <div class="dock">
+    <div class="dockin">
+      <div id="micState" aria-live="polite"></div>
+      <div class="near" aria-label="Yakınımdaki duraklar">
+        <button type="button" class="key" id="bus" title="Yakınımdaki durağa gelen otobüsler (konumunu bir kez kullanır)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="15" rx="3"/><path d="M5 11h14"/><path d="M8 18v3"/><path d="M16 18v3"/></svg>Otobüs</button>
+        <button type="button" class="key" id="tram" title="Yakınımdaki tramvay durağı (konumunu bir kez kullanır)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 2h8"/><path d="M12 2v4"/><rect x="6" y="6" width="12" height="12" rx="3"/><path d="M6 12h12"/><path d="M9 18l-2 3"/><path d="M15 18l2 3"/></svg>Tramvay</button>
+      </div>
+      <form class="composer" id="chatForm" autocomplete="off">
+        <div class="field">
+          <input type="text" id="chatInput" placeholder="Jarvis'e yaz…" maxlength="1000" aria-label="Jarvis'e mesaj" enterkeyhint="send">
+          <button type="submit" class="send" aria-label="Gönder"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></svg></button>
+        </div>
+        <button type="button" id="mic" class="mic" aria-label="Basılı tut ve konuş" title="Basılı tut ve konuş (ya da dokun, konuş, Jarvis susunca cevaplar)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M18.5 11a6.5 6.5 0 0 1-13 0"/><path d="M12 17.5V21"/></svg></button>
+      </form>
     </div>
-    <button type="button" id="mic" class="mic" aria-label="Basılı tut ve konuş" title="Basılı tut ve konuş (ya da dokun, konuş, Jarvis susunca cevaplar)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M18.5 11a6.5 6.5 0 0 1-13 0"/><path d="M12 17.5V21"/></svg></button>
-  </form>
+  </div>
 </div>
 <div class="bookwrap hidden" id="book" role="dialog" aria-modal="true" aria-label="Anı defteri">
   <div class="booktop"><span id="bookPos">ANI DEFTERİ</span><span class="quick"><button type="button" class="mini" id="bookSound" aria-label="Sayfa sesi">Ses açık</button><button type="button" class="mini" id="bookClose">Kapat</button></span></div>
@@ -476,6 +584,7 @@ body[data-view=sheet] .sheet { display: block; animation: rise .22s var(--ease);
   <div class="bookhint">Sayfayı parmağınla çevir ya da kenarına dokun</div>
 </div>
 <div class="found hidden" id="found" role="status"><b>Bulundu</b><span>Bildirimler durdu.</span></div>
+
 <script>
 (function () {
   "use strict";
@@ -545,67 +654,86 @@ body[data-view=sheet] .sheet { display: block; animation: rise .22s var(--ease);
     return li;
   }
   // Geniş ekranda bölüm sayfası sohbetin yanında durur; telefonda sohbetin üstünü kapatır
-  function wide() { return Boolean(window.matchMedia && window.matchMedia("(min-width: 1000px)").matches); }
+  function wide() { return Boolean(window.matchMedia && window.matchMedia("(min-width: 1100px)").matches); }
   var view = "chat";
 
-  // ---------- üstteki düğmelerde sayılar ----------
-  function badge(id, n, tone) {
-    var b = $(id);
-    b.textContent = n ? String(n) : "";
-    b.className = "badge" + (tone ? " " + tone : "");
+  // ---------- panel: Jarvis'in altındaki gösterge ızgarası. Her hücre kendi bölümünü açar ----------
+  // Değer değişince rakam bir kez titreşir (ekran tazelenmesi gibi); değişmeyen değer kıpırdamaz.
+  var lastData = null, KINDS = { tarih: "Tarih", hatirlatma: "Hatırlatma", fitness: "Fitness" };
+  function put(id, text, cls) {
+    var n = $(id), t = String(text), was = n.textContent;
+    n.textContent = t;
+    n.className = cls + (was && was !== t && was !== "-" && was !== "--:--" ? " blip" : "");
   }
-  function counts(data) {
-    var hw = data.homework || [], late = hw.filter(function (h) { return h.overdue; }).length;
-    badge("nOdev", hw.length, late ? "late" : "");
-    badge("nHatir", (data.reminders || []).length);
-    badge("nAkl", (data.aklimda || []).length);
+  function sub(id, text, tone) { var n = $(id); n.textContent = text || ""; n.className = "csub" + (tone ? " " + tone : ""); }
+  function deckPc(pc) {
+    var on = Boolean(pc && pc.online), paired = Boolean(pc && pc.paired);
+    put("kPc", !paired ? "Bağlı değil" : on ? "Açık" : "Kapalı", "big word" + (on ? " now" : paired ? "" : " dim"));
+    sub("kPcSub", !paired ? "Telegram'da /pc bağla" : on ? "Kilitle, uyut, ses" : "Uykuda ya da kapalı");
   }
-
-  // ---------- günün özeti: Jarvis'in bugünkü ilk mesajı, her satırı kendi bölümünü açar ----------
-  var brief = $("brief"), lastData = null, KINDS = { tarih: "Tarih", hatirlatma: "Hatırlatma", fitness: "Fitness" };
-  function briefRow(to, title, sub, value, tone) {
-    var b = el("button", "brow");
-    b.type = "button";
-    var icon = document.querySelector(".chip[data-go=\"" + to + "\"] svg");
-    if (icon && icon.cloneNode) b.appendChild(icon.cloneNode(true));
-    var t = el("span", "bt");
-    t.appendChild(el("b", null, title));
-    if (sub) t.appendChild(el("span", "bs", sub));
-    b.appendChild(t);
-    if (value) b.appendChild(el("span", "bv" + (tone ? " " + tone : ""), value));
-    b.addEventListener("click", function () { go(to, true); });
-    return b;
-  }
-  function renderBrief(data) {
+  function renderDeck(data) {
     if (data) lastData = data; else data = lastData;
     if (!data) return;
-    var now = Date.now(), box = $("briefRows");
-    box.textContent = "";
-    $("briefDay").textContent = "Bugün · " + fDate.format(new Date(now));
-    $("briefHi").textContent = (data.greeting || "Merhaba efendim") + ". Günün özeti:";
+    var now = Date.now();
+    $("greet").textContent = data.greeting || "Merhaba efendim";
+    $("date").textContent = fDate.format(new Date(now));
 
+    // Ders: şu anki, sıradaki ya da bir sonraki günün ilki
     var L = data.lessons || {}, today = L.today || [];
     var cur = today.filter(function (x) { return x.startMs <= now && now < x.endMs; })[0];
     var nxt = today.filter(function (x) { return x.startMs > now; })[0];
     var tom = L.next && L.next.lessons && L.next.lessons[0];
     var place = function (x) { return x.code + (x.room ? " · " + x.room : ""); };
-    if (cur) box.appendChild(briefRow("s-bugun", place(cur), "Şu an · " + cur.end + "'e kadar", "Şimdi", "now"));
-    else if (nxt) box.appendChild(briefRow("s-bugun", place(nxt), short(nxt.startMs) + " sonra", nxt.start, nxt.startMs - now < 36e5 ? "soon" : ""));
-    else if (tom) box.appendChild(briefRow("s-bugun", place(tom), "Bugün ders kalmadı · " + L.next.label, tom.start));
-    else box.appendChild(briefRow("s-bugun", "Bugün ders yok", "", ""));
+    if (cur) {
+      $("kDersLab").textContent = "Şu an derste · bitiş";
+      put("kDers", cur.end, "big now");
+      sub("kDersSub", place(cur) + " · " + short(cur.endMs) + " kaldı");
+    } else if (nxt) {
+      $("kDersLab").textContent = "Sıradaki ders";
+      put("kDers", nxt.start, "big" + (nxt.startMs - now < 36e5 ? " soon" : ""));
+      sub("kDersSub", place(nxt) + " · " + short(nxt.startMs) + " sonra");
+    } else if (tom) {
+      $("kDersLab").textContent = L.next.label + " · ilk ders";
+      put("kDers", tom.start, "big");
+      sub("kDersSub", place(tom));
+    } else {
+      $("kDersLab").textContent = "Ders";
+      put("kDers", "--:--", "big dim");
+      sub("kDersSub", "Bugün ders yok");
+    }
 
     var hw = data.homework || [], late = hw.filter(function (h) { return h.overdue; }).length;
     var first = hw.filter(function (h) { return !h.overdue; })[0];
-    if (first) box.appendChild(briefRow("s-odev", first.name, first.course + (late ? " · " + late + " ödev gecikti" : ""), short(first.due), first.due - now < 864e5 ? "soon" : ""));
-    else if (late) box.appendChild(briefRow("s-odev", late + " ödev gecikti", hw[0].name, "Gecikti", "late"));
-    else box.appendChild(briefRow("s-odev", data.canvas ? "Bekleyen ödev yok" : "Canvas'a şu an ulaşılamadı", "", ""));
+    put("kOdev", String(hw.length), "big" + (late ? " late" : hw.length ? "" : " dim"));
+    if (late) sub("kOdevSub", late + " gecikti", "late");
+    else if (first) sub("kOdevSub", "En yakın " + short(first.due), first.due - now < 864e5 ? "soon" : "");
+    else sub("kOdevSub", data.canvas ? "Bekleyen yok" : "Canvas'a ulaşılamadı");
 
     var up = (data.upcoming || [])[0];
-    if (up) box.appendChild(briefRow("s-yakin", up.text, KINDS[up.kind] || "Yaklaşan", dayLabel(up.at) + (up.allDay ? "" : " " + fTime.format(new Date(up.at)))));
+    put("kYakin", up ? up.text : "Boş", "big word" + (up ? "" : " dim"));
+    sub("kYakinSub", up ? dayLabel(up.at) + (up.allDay ? "" : " " + fTime.format(new Date(up.at))) + " · " + (KINDS[up.kind] || "Kayıt") : "Tarih ya da randevu yok");
 
     var menu = data.menu || [];
-    if (menu.length) box.appendChild(briefRow("s-yemek", menu.slice(0, 2).join(", "), "Yemekhane", ""));
-    brief.classList.remove("hidden");
+    put("kYemek", menu.length ? menu.slice(0, 2).join(", ") : "Menü yok", "big word" + (menu.length ? "" : " dim"));
+    sub("kYemekSub", menu.length > 2 ? "+" + (menu.length - 2) + " çeşit daha" : menu.length ? "Bugün" : "");
+
+    var rems = data.reminders || [], dates = data.dates || [];
+    put("kHatir", String(rems.length), "big" + (rems.length ? "" : " dim"));
+    sub("kHatirSub", rems[0] ? dayLabel(rems[0].at) + " " + fTime.format(new Date(rems[0].at)) : dates.length ? dates.length + " tarih bekliyor" : "Bekleyen yok", !rems[0] && dates.length ? "soon" : "");
+
+    var mails = data.mails || [], fresh = mails.filter(function (m) { return isToday(m.at); }).length;
+    put("kMail", String(fresh), "big" + (fresh ? "" : " dim"));
+    sub("kMailSub", mails[0] && mails[0].at ? "Son: " + ago(mails[0].at) : "Mail bilgisi yok");
+
+    var ak = data.aklimda || [];
+    put("kAkl", String(ak.length), "big" + (ak.length ? "" : " dim"));
+    sub("kAklSub", ak[0] ? ak[0].text : "Liste boş");
+
+    deckPc(data.pc);
+
+    var a = data.ani || {};
+    put("kAni", a.today ? "Bugün tamam" : "Bugün boş", "big word" + (a.today ? " now" : ""));
+    sub("kAniSub", a.streak >= 2 ? a.streak + " gün üst üste" : a.count ? a.count + " sayfa" : "İlk sayfayı aç");
   }
 
   function renderLessons(data) {
@@ -1183,7 +1311,7 @@ body[data-view=sheet] .sheet { display: block; animation: rise .22s var(--ease);
     pcOnline = Boolean(pc && pc.online);
     $("pcDot").className = "dot " + (pcOnline ? "on" : "off");
     $("dotPc").className = "dot " + (pcOnline ? "on" : "off");
-    $("nPc").className = "dot" + (pc && pc.paired ? (pcOnline ? " on" : " off") : "");
+    deckPc(pc);
     $("pcText").textContent = !pc || !pc.paired ? "Bağlı değil (Telegram'da /pc bağla)" : pcOnline ? "Çevrimiçi" : "Kapalı ya da uykuda";
     Array.prototype.forEach.call(document.querySelectorAll(".actions button"), function (b) { b.disabled = !pcOnline; });
     refreshState();
@@ -1193,8 +1321,7 @@ body[data-view=sheet] .sheet { display: block; animation: rise .22s var(--ease);
     $("dotCanvas").className = "dot " + (data.canvas ? "on" : "off");
     renderLessons(data);
     renderHomework(data); renderUpcoming(data); renderReminders(data); renderAklimda(data); renderAni(data); renderMails(data); renderMenu(data); renderPc(data);
-    counts(data);
-    renderBrief(data);
+    renderDeck(data);
     $("foot").textContent = "Son güncelleme " + fTime.format(new Date()) + " · 3 dakikada bir yenilenir";
   }
 
@@ -1277,12 +1404,21 @@ body[data-view=sheet] .sheet { display: block; animation: rise .22s var(--ease);
   if (window.ResizeObserver) new ResizeObserver(keepBottom).observe($("chatlog"));
   if (window.MutationObserver) new MutationObserver(keepBottom).observe($("chatlog"), { childList: true, subtree: true });
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(keepBottom);
-  var drawing = false;   // geçmiş yeniden çizilirken mesajlar kayarak girmez, yalnızca yenileri
-  function bubble(who, html, cls) {
-    var m = el("div", "msg " + who + (cls ? " " + cls : "") + (drawing ? "" : " new"));
-    if (who === "bot") m.appendChild(rich(html)); else m.textContent = html;
+  var drawing = false;   // geçmiş yeniden çizilirken satırlar kayarak girmez, yalnızca yenileri
+  // Konuşma bir kayıt defteri gibi: solda kim ve saat, sağda yazı. at verilmezse şimdiki saat yazılır, 0 ise saat yazılmaz.
+  function bubble(who, html, cls, at) {
+    var m = el("div", "line " + who + (cls ? " " + cls : "") + (drawing ? "" : " new"));
+    var w = el("div", "who"), when = at === undefined ? Date.now() : at;
+    w.appendChild(el("b", null, who === "bot" ? "Jarvis" : "Sen"));
+    if (when) w.appendChild(el("time", null, fTime.format(new Date(when))));
+    var t = el("div", "txt");
+    if (who === "bot") t.appendChild(rich(html)); else t.textContent = html;
+    m.appendChild(w);
+    m.appendChild(t);
+    m.txt = t;
     $("chatlog").appendChild(m);
     if (who === "me") stick = true;   // yeni soru sorunca her zaman en alta
+    else if (!drawing && cls !== "wait") unread();
     keepBottom();
     return m;
   }
@@ -1291,18 +1427,22 @@ body[data-view=sheet] .sheet { display: block; animation: rise .22s var(--ease);
     history = history.slice(-60);
     try { localStorage.setItem(CHAT, JSON.stringify(history)); } catch (e) {}
   }
-  // Günün özeti bugünkü ilk mesajın önüne konur: bugün henüz konuşulmadıysa en altta, açılışta ilk görülen şey olur
+  // Günler arasına tarih çizgisi girer
   function drawChat() {
     stick = true;
-    var log = $("chatlog"), at = history.length;
+    var log = $("chatlog"), day = "";
     log.textContent = "";
-    for (var i = 0; i < history.length; i++) if (isToday(history[i].at)) { at = i; break; }
     drawing = true;
-    if (at > 0) log.appendChild(el("div", "day", "Önceki konuşmalar"));
-    history.forEach(function (h, i) { if (i === at) log.appendChild(brief); bubble(h.w, h.t); });
-    if (at === history.length) log.appendChild(brief);
-    drawing = false;
+    history.forEach(function (h) {
+      var k = h.at ? fKey.format(new Date(h.at)) : "";
+      if (k && k !== day) {
+        day = k;
+        log.appendChild(el("div", "day", (isToday(h.at) ? "Bugün · " : "") + fDate.format(new Date(h.at))));
+      }
+      bubble(h.w, h.t, "", h.at || 0);
+    });
     if (!history.length) bubble("bot", "Ne yapmamı istersin efendim? Örnek: <i>bu hafta beni ne bekliyor?</i>, <i>yarın 15:00'te kütüphaneyi hatırlat</i>, <i>bilgisayarı kilitle</i>");
+    drawing = false;
   }
   drawChat();
 
@@ -1343,7 +1483,7 @@ body[data-view=sheet] .sheet { display: block; animation: rise .22s var(--ease);
     view = v;
     document.body.setAttribute("data-view", v === "chat" ? "chat" : "sheet");
     Array.prototype.forEach.call(document.querySelectorAll(".panel"), function (p) { p.classList.toggle("active", p.id === v); });
-    Array.prototype.forEach.call(document.querySelectorAll(".chip[data-go]"), function (c) { c.classList.toggle("on", c.getAttribute("data-go") === v); });
+    Array.prototype.forEach.call(document.querySelectorAll(".cell[data-go]"), function (c) { c.classList.toggle("on", c.getAttribute("data-go") === v); });
     if ($("sys").open) $("sys").open = false;
     if (v === "chat") { $("back").classList.remove("unread"); keepBottom(); } else $("sheet").scrollTop = 0;
     if (push) {
@@ -1357,8 +1497,26 @@ body[data-view=sheet] .sheet { display: block; animation: rise .22s var(--ease);
     var st = window.history.state;
     if (st && st.v && st.v !== "chat") window.history.back(); else go("chat", false);
   }
-  // Soru sorulunca cevap görünsün: telefonda açık bölüm kapanır (geniş ekranda yan panel açık kalır)
-  function showChat() { if (view !== "chat" && !wide()) back(); }
+  // Telefonda iki görünüm: Panel (Jarvis ve göstergeler) ve Konuşma. Geniş ekranda ikisi yan yana durur.
+  var mode = "panel";
+  function setMode(m) {
+    if (m === mode) return;
+    mode = m;
+    document.body.setAttribute("data-mode", m);
+    $("mPanel").classList.toggle("on", m === "panel");
+    $("mTalk").classList.toggle("on", m === "konusma");
+    if (m === "konusma") { $("mTalk").classList.remove("unread"); stick = true; keepBottom(); }
+  }
+  // Görünmeyen yere yeni cevap gelince: Konuşma sekmesinde ya da açık bölümün geri tuşunda nokta yanar
+  function unread() {
+    if (wide()) return;
+    if (mode !== "konusma") $("mTalk").classList.add("unread");
+    if (view !== "chat") $("back").classList.add("unread");
+  }
+  // Soru sorulunca cevap görünsün: telefonda açık bölüm kapanır ve Konuşma'ya geçilir (geniş ekranda yan panel açık kalır)
+  function showChat() { if (view !== "chat" && !wide()) back(); setMode("konusma"); }
+  $("mPanel").addEventListener("click", function () { if (view !== "chat") back(); setMode("panel"); });
+  $("mTalk").addEventListener("click", showChat);
   window.addEventListener("popstate", function (ev) { go(ev.state && ev.state.v ? ev.state.v : "chat", false); });
   Array.prototype.forEach.call(document.querySelectorAll("[data-go]"), function (b) {
     b.addEventListener("click", function () { if (view === b.getAttribute("data-go")) back(); else go(b.getAttribute("data-go"), true); });
@@ -1368,9 +1526,10 @@ body[data-view=sheet] .sheet { display: block; animation: rise .22s var(--ease);
   // ---------- Jarvis'in hâlleri: üstteki küre ve durum yazısı birlikte tepki verir ----------
   // talk: Jarvis sesli konuşuyor (küre "speak" gibi parlar ama okuma bitene kadar sürer)
   var J_LABEL = { listen: "Dinliyorum…", think: "Düşünüyorum…", speak: "Yanıtladı", talk: "Konuşuyor…" }, jTimer = null, isLive = false;
+  var J_WORD = { listen: "Dinliyorum", think: "Düşünüyorum", speak: "Yanıtladı", talk: "Konuşuyor" };
   function stateText() {
     var t = document.body.classList.contains("j-off") ? "Bağlantı yok" : isLive ? "Canlı" : "Bağlı";
-    if (pcState && pcState.paired) t += " · bilgisayar " + (pcState.online ? "açık" : "kapalı");
+    if (pcState && pcState.paired) t += " · PC " + (pcState.online ? "açık" : "kapalı");
     return t;
   }
   function jarvis(s) {
@@ -1378,7 +1537,8 @@ body[data-view=sheet] .sheet { display: block; animation: rise .22s var(--ease);
     document.body.classList.remove("j-listen", "j-think", "j-speak", "j-talk");
     if (s === "talk") document.body.classList.add("j-speak", "j-talk");
     else if (s !== "idle") document.body.classList.add("j-" + s);
-    $("coreState").textContent = s === "idle" ? stateText() : J_LABEL[s];
+    $("liveText").textContent = s === "idle" ? stateText() : J_LABEL[s];
+    $("coreState").textContent = s === "idle" ? (document.body.classList.contains("j-off") ? "Bağlantı yok" : "Hazır") : J_WORD[s];
     if (s === "speak") jTimer = setTimeout(function () { jarvis(pending ? "think" : "idle"); }, 2400);
   }
   function refreshState() { if (!/\bj-(listen|think|speak)\b/.test(document.body.className)) jarvis("idle"); }
@@ -1401,12 +1561,13 @@ body[data-view=sheet] .sheet { display: block; animation: rise .22s var(--ease);
           .map(function (h) { return { w: h.w, t: h.t, at: Number(h.at) || 0 }; }).slice(-60);
         var same = log.length === history.length && log.every(function (h, i) { return h.w === history[i].w && h.t === history[i].t; });
         if (same) return;
+        var seen = history.length ? Number(history[history.length - 1].at) || 0 : 0;
         history = log;
         try { localStorage.setItem(CHAT, JSON.stringify(history)); } catch (e) {}
         drawChat();
-        // Başka cihazdan yeni cevap geldiyse ve telefonda bir bölüm açıksa geri düğmesinde nokta yanar
+        // Başka cihazdan yeni cevap geldiyse ve telefonda görünmüyorsa nokta yanar (ilk açılıştaki eski konuşma sayılmaz)
         var last = history[history.length - 1];
-        if (last && last.w === "bot" && view !== "chat" && !wide()) $("back").classList.add("unread");
+        if (seen && last && last.w === "bot" && last.at > seen) unread();
       })
       .catch(function () {});
   }
@@ -1482,6 +1643,7 @@ body[data-view=sheet] .sheet { display: block; animation: rise .22s var(--ease);
         if (rec !== me) return;
         var data = e.inputBuffer.getChannelData(0);
         me.chunks.push(new Float32Array(data));
+        meter(level(data));
         if (!me.auto) return;
         var heard = vad(me, data, e.inputBuffer.duration * 1000);
         if (heard === "send") stopRec(true);
@@ -1499,9 +1661,12 @@ body[data-view=sheet] .sheet { display: block; animation: rise .22s var(--ease);
       micState("Mikrofon izni yok. iPhone'da Ayarlar > Safari > Mikrofon'dan izin ver, sonra yeniden dene.");
     });
   }
+  // Mikrofona gelen sesin düzeyi: mikrofon tuşunun halkası ve Jarvis'in çevresindeki halka gerçek sesle büyür
+  function meter(v) { try { document.documentElement.style.setProperty("--lvl", Math.min(1, v * 14).toFixed(2)); } catch (e) {} }
   function cleanup() {
     var r = rec;
     rec = null;
+    meter(0);
     $("mic").classList.remove("rec");
     if (document.body.classList.contains("j-listen")) jarvis("idle");
     if (!r) return null;
@@ -1522,7 +1687,7 @@ body[data-view=sheet] .sheet { display: block; animation: rise .22s var(--ease);
   }
   function sendVoice(body) {
     var c = convo;
-    showChat();
+    if (!c) showChat();
     var mine = bubble("me", "🎙 …"), waiting = bubble("bot", "Dinledim, düşünüyorum…", "wait");
     voiceBusy = true;
     pending++;
@@ -1531,7 +1696,7 @@ body[data-view=sheet] .sheet { display: block; animation: rise .22s var(--ease);
       .then(function (res) { if (res.status === 401) throw new Error("yetki"); return res.json(); })
       .then(function (res) {
         waiting.remove();
-        if (res.text) { mine.textContent = "🎙 " + res.text; remember("me", "🎙 " + res.text); } else mine.remove();
+        if (res.text) { mine.txt.textContent = "🎙 " + res.text; remember("me", "🎙 " + res.text); } else mine.remove();
         (res.replies && res.replies.length ? res.replies : [res.error || "Tamam."]).forEach(function (h) { bubble("bot", h); remember("bot", h); });
         var live = c && convo === c;   // konuşma sürüyor mu (bu arada mikrofona dokunulup kapatılmadıysa)
         if (live && !res.text) { endConvo("Seni duyamadım; konuşmayı kapattım."); return; }
@@ -1603,6 +1768,7 @@ body[data-view=sheet] .sheet { display: block; animation: rise .22s var(--ease);
   $("mic").addEventListener("pointercancel", function () { if (rec && !rec.auto) stopRec(false); });
   $("mic").addEventListener("contextmenu", function (ev) { ev.preventDefault(); });
   $("core").addEventListener("click", coreTap);
+  $("coreMini").addEventListener("click", coreTap);
   // Uygulamadan çıkınca konuşma kapanır (mikrofon arka planda açık kalmasın)
   document.addEventListener("visibilitychange", function () { if (document.hidden && (convo || rec)) { endConvo(""); if (rec) stopRec(false); } });
 
@@ -1919,8 +2085,17 @@ body[data-view=sheet] .sheet { display: block; animation: rise .22s var(--ease);
   document.addEventListener("visibilitychange", function () { if (!document.hidden) { load(); live(); } });
   window.addEventListener("online", function () { retryWait = 2000; load(); live(); });
   try { window.history.replaceState({ v: "chat" }, ""); } catch (e) {}
-  // Özet kartındaki kalan süreler dakikada bir güncellenir (veri yeniden istenmez)
-  setInterval(function () { if (!document.hidden) renderBrief(); }, 60000);
+  // Jarvis'in ortasındaki saat ve çevresindeki saniye yayı
+  var fSec = new Intl.DateTimeFormat("tr-TR", { timeZone: TZ, second: "2-digit" }), SEC_LEN = 841.95;   // yayın çevresi: 2π·134
+  function tick() {
+    var d = new Date(), sec = Number(fSec.format(d)) || 0;
+    $("clock").textContent = fTime.format(d);
+    $("secArc").style.strokeDashoffset = String(SEC_LEN * (1 - sec / 60));
+  }
+  tick();
+  setInterval(function () { if (!document.hidden) tick(); }, 1000);
+  // Göstergelerdeki kalan süreler dakikada bir güncellenir (veri yeniden istenmez)
+  setInterval(function () { if (!document.hidden) renderDeck(); }, 60000);
   setInterval(function () { if (!document.hidden) load(); }, 180000);
   load();
   live();
