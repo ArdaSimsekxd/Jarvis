@@ -61,6 +61,36 @@ export function speakable(html) {
     .trim();
 }
 
+// Panelde okunacak cevap: kısaltıldıysa sonuna "Ayrıntısı ekranda." eklenir
+export function sayText(replies) {
+  const { text, cut } = spoken(replies);
+  return cut ? `${text}\nAyrıntısı ekranda.` : text;
+}
+
+// Panelin sesi: Google Cloud Text-to-Speech'in Chirp 3 HD Türkçe sesleri (ayda 1 milyon harf ücretsiz). Anahtar
+// (GOOGLE_TTS_KEY) yoksa panel telefonun kendi sesiyle okur. İlki varsayılandır; erkek sesler önde.
+export const CLOUD_VOICES = ["Charon", "Iapetus", "Orus", "Algenib", "Schedar", "Rasalgethi", "Kore", "Aoede"];
+const TTS_URL = "https://texttospeech.googleapis.com/v1/text:synthesize";
+
+// Yazıyı MP3'e çevirir; base64 döner. Anahtar adreste değil başlıkta gider (kayıtlara düşmesin).
+export async function cloudSpeech(fetchFn, key, text, voice) {
+  const name = CLOUD_VOICES.includes(voice) ? voice : CLOUD_VOICES[0];
+  const res = await fetchFn(TTS_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Goog-Api-Key": key },
+    body: JSON.stringify({
+      input: { text: String(text).slice(0, MAX_SPOKEN + 40) },
+      voice: { languageCode: "tr-TR", name: `tr-TR-Chirp3-HD-${name}` },
+      audioConfig: { audioEncoding: "MP3" },
+    }),
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!res.ok) throw new Error(`ses üretilemedi (${res.status})`);
+  const audio = (await res.json())?.audioContent;
+  if (!audio) throw new Error("ses boş geldi");
+  return audio;
+}
+
 // Cevapların sesli okunacak hâli: { text, cut }. Uzunsa satır sınırında kısaltılır (cut: true).
 export function spoken(replies, max = MAX_SPOKEN) {
   const text = (Array.isArray(replies) ? replies : [replies])

@@ -8,6 +8,7 @@ import { dateSuggestions, htmlText, remindNote } from "./dates.js";
 import { fitnessBookings, loadState } from "./fitness.js";
 import { PANEL_HTML, PANEL_VERSION } from "./panel_page.js";
 import { ICON_180, ICON_512 } from "./app_icons.js";
+import { CLOUD_VOICES, MAX_SPOKEN, sayText } from "./ses.js";
 
 export const PANEL_KEY = "panel:key";
 // Panel (telefondaki uygulama ve bilgisayardaki sayfa) wrangler.toml'daki PANEL = "kapali" satırıyla kapatılır;
@@ -244,6 +245,7 @@ export async function buildPanel(ctx, src) {
     ...data,
     mails: mergeMailCards(data.mails, canvas.ann),
     pc: pc ? { paired: Boolean(pc.paired), online: Boolean(pc.online) } : null,
+    voices: ctx.tts ? CLOUD_VOICES : [],   // Google sesleri (anahtar varsa); yoksa panel telefonun sesini kullanır
   };
 }
 
@@ -576,26 +578,51 @@ export async function handlePanel(request, ctx, src) {
     const location = Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { latitude: lat, longitude: lon } : null;
     if (!text && !location) return json({ replies: [] });
     try {
-      return json({ replies: await src.chat(text, location, ["bus", "tram"].includes(body.only) ? body.only : null) });
+      const replies = await src.chat(text, location, ["bus", "tram"].includes(body.only) ? body.only : null);
+      // Mikrofonla söylenip gönderilen mesaj: cevabın sesli okunacak hâli de döner
+      return json(body.sesli === true ? { replies, say: sayText(replies) } : { replies });
     } catch (err) {
       console.error("uygulama sohbeti cevaplanamadı", err?.message);
       return json({ replies: ["Şu an cevap veremedim, biraz sonra yeniden dener misin?"] });
     }
   }
   // Sesli komut: panel kaydı WAV olarak gönderir; yazıya çevrilir ve sohbet gibi cevaplanır. Kayıt saklanmaz, loglanmaz.
+  // ?yazi=1 (mikrofon düğmesi): yalnızca yazıya çevrilir, hiçbir şey çalıştırılmaz; yazıyı kullanıcı görüp kendisi gönderir.
   if (path === "/panel/voice" && request.method === "POST") {
     if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
-    if (!src.voice) return json({ text: "", replies: ["Sesli komut bu kurulumda açık değil."] });
+    const only = new URL(request.url).searchParams.get("yazi") === "1";
+    const off = "Sesli komut bu kurulumda açık değil.";
+    if (only ? !src.transcribe : !src.voice) return json(only ? { text: "", error: off } : { text: "", replies: [off] });
     if (Number(request.headers.get("Content-Length") ?? 0) > MAX_PANEL_AUDIO) return json({ error: "Kayıt çok uzun (en fazla 1 dakika)." }, 413);
     const bytes = new Uint8Array(await request.arrayBuffer());
     if (bytes.length > MAX_PANEL_AUDIO) return json({ error: "Kayıt çok uzun (en fazla 1 dakika)." }, 413);
     if (!isWav(bytes)) return json({ error: "Ses kaydı okunamadı." }, 400);
+    const deaf = "Ses kaydında bir şey duyamadım. Biraz daha yakından konuşup tekrar dener misin?";
+    const failed = "Sesi yazıya çeviremedim. Birazdan tekrar dener misin ya da yazarak gönderir misin?";
     try {
+      if (only) {
+        const text = await src.transcribe(bytes);
+        return json(text ? { text } : { text: "", error: deaf });
+      }
       const r = await src.voice(bytes);
-      return json(r.text ? r : { text: "", replies: ["Ses kaydında bir şey duyamadım. Biraz daha yakından konuşup tekrar dener misin?"] });
+      return json(r.text ? r : { text: "", replies: [deaf] });
     } catch (err) {
       console.error("panel sesi çevrilemedi", err?.message);
-      return json({ text: "", replies: ["Sesi yazıya çeviremedim. Birazdan tekrar dener misin ya da yazarak gönderir misin?"] });
+      return json(only ? { text: "", error: failed } : { text: "", replies: [failed] });
+    }
+  }
+  // Cevabı Google'ın Türkçe sesiyle okutmak için MP3 (base64). Yazı ve ses saklanmaz, loglanmaz.
+  if (path === "/panel/say" && request.method === "POST") {
+    if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
+    if (!ctx.tts) return json({ error: "Google sesi bu kurulumda açık değil." }, 404);
+    const body = await request.json().catch(() => ({}));
+    const text = String(body.text ?? "").trim().slice(0, MAX_SPOKEN + 40);
+    if (!text) return json({ error: "Okunacak yazı yok." }, 400);
+    try {
+      return json({ audio: await ctx.tts(text, String(body.voice ?? "")) });
+    } catch (err) {
+      console.error("panel sesi üretilemedi", err?.message);
+      return json({ error: "Ses üretilemedi." }, 502);
     }
   }
   if (path === "/panel/push" && (request.method === "POST" || request.method === "DELETE")) {

@@ -46,7 +46,7 @@ npx --yes wrangler@4 deploy
 jq -n --arg TELEGRAM_BOT_TOKEN "$TELEGRAM_BOT_TOKEN" --arg TELEGRAM_CHAT_ID "$TELEGRAM_CHAT_ID" --arg WEBHOOK_SECRET "$WEBHOOK_SECRET" \
   --arg GH_TOKEN "${DISPATCH_TOKEN:-}" --arg CANVAS_TOKEN "${CANVAS_TOKEN:-}" --arg CANVAS_BASE_URL "${CANVAS_BASE_URL:-}" \
   --arg SCHEDULE "${DERS_PROGRAMI:-}" --arg BOOKED_USERNAME "${BOOKED_USERNAME:-}" --arg BOOKED_PASSWORD "${BOOKED_PASSWORD:-}" \
-  --arg TAVILY_API_KEY "${TAVILY_API_KEY:-}" --arg TRACK17_KEY "${TRACK17_KEY:-}" \
+  --arg TAVILY_API_KEY "${TAVILY_API_KEY:-}" --arg TRACK17_KEY "${TRACK17_KEY:-}" --arg GOOGLE_TTS_KEY "${GOOGLE_TTS_KEY:-}" \
   '$ARGS.named | with_entries(select(.value != ""))' > "$RUNNER_TEMP/secrets.json"
 npx --yes wrangler@4 secret bulk "$RUNNER_TEMP/secrets.json"
 rm -f "$RUNNER_TEMP/secrets.json"

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { MAX_SPOKEN, cleanTranscript, goodbyeReply, isGoodbye, speakable, speechHint, spoken } from "../src/ses.js";
+import { CLOUD_VOICES, MAX_SPOKEN, cleanTranscript, cloudSpeech, goodbyeReply, isGoodbye, sayText, speakable, speechHint, spoken } from "../src/ses.js";
 import { PANEL_KEY } from "../src/panel.js";
 import { PERSONA_KEY } from "../src/brain.js";
 import { parseSchedule } from "../src/logic.js";
@@ -95,7 +95,7 @@ function wavBytes(samples = 1600) {
   b.set([..."WAVE"].map((c) => c.charCodeAt(0)), 8);
   return b;
 }
-const voice = (env) => worker.fetch(new Request("https://j.example/panel/voice", {
+const voice = (env, query = "") => worker.fetch(new Request(`https://j.example/panel/voice${query}`, {
   method: "POST", headers: { Authorization: "Bearer panel-anahtar", "Content-Type": "audio/wav" }, body: wavBytes(),
 }), env, { waitUntil() {} });
 
@@ -114,4 +114,44 @@ test("ses: panelde 'teşekkürler' yapay zekâya gitmeden konuşmayı kapatır; 
   assert.match(cmd.replies[0], /^🧹 Yeni sohbet/);
   assert.match(cmd.say, /^Yeni sohbet: önceki konuşmayı unuttum\./);
   assert.equal("end" in cmd, false);
+});
+
+test("ses: mikrofon düğmesinin kaydı yalnızca yazıya çevrilir, hiçbir şey çalıştırılmaz", async () => {
+  const ai = fakeAi(" /yeni ");
+  const kv = fakeKv({ [PANEL_KEY]: "panel-anahtar" });
+  const res = await (await voice({ KV: kv, AI: ai, SCHEDULE: "Pazar 08:00-09:45 PHYS101 B101" }, "?yazi=1")).json();
+  assert.deepEqual(res, { text: "/yeni" });
+  assert.equal(ai.calls.length, 1, "yalnızca yazıya çevirme");
+  assert.match(ai.calls[0].input.initial_prompt, /PHYS101/);
+  assert.deepEqual([...kv.values.keys()], [PANEL_KEY], "komut çalışmadı, hiçbir şey yazılmadı");
+  const deaf = await (await voice({ KV: kv, AI: fakeAi("Altyazı M.K.") }, "?yazi=1")).json();
+  assert.equal(deaf.text, "");
+  assert.match(deaf.error, /bir şey duyamadım/);
+});
+
+test("ses: cevabın okunacak hâli kısaltıldıysa 'Ayrıntısı ekranda.' eklenir", () => {
+  assert.equal(sayText(["📚 <b>Yarın</b> 2 ders"]), "Yarın 2 ders");
+  const lines = Array.from({ length: 40 }, (_, i) => `${i + 1}. satırda yeterince uzun bir cümle var`);
+  assert.match(sayText([lines.join("\n")]), /cümle var\nAyrıntısı ekranda\.$/);
+});
+
+test("ses: Google'ın Türkçe Chirp 3 HD sesi; anahtar başlıkta gider, bilinmeyen ses varsayılana döner", async () => {
+  const calls = [];
+  const ok = async (url, init) => { calls.push({ url, init }); return new Response(JSON.stringify({ audioContent: "TVAz" })); };
+  assert.equal(await cloudSpeech(ok, "gizli-anahtar", "Yarın 2 ders.", "Orus"), "TVAz");
+  const { url, init } = calls[0];
+  assert.equal(url, "https://texttospeech.googleapis.com/v1/text:synthesize");
+  assert.ok(!url.includes("gizli-anahtar"), "anahtar adreste değil");
+  assert.equal(init.headers["X-Goog-Api-Key"], "gizli-anahtar");
+  assert.deepEqual(JSON.parse(init.body), {
+    input: { text: "Yarın 2 ders." },
+    voice: { languageCode: "tr-TR", name: "tr-TR-Chirp3-HD-Orus" },
+    audioConfig: { audioEncoding: "MP3" },
+  });
+  await cloudSpeech(ok, "k", "Merhaba", "<script>");
+  assert.equal(JSON.parse(calls[1].init.body).voice.name, `tr-TR-Chirp3-HD-${CLOUD_VOICES[0]}`);
+  await cloudSpeech(ok, "k", "x".repeat(5000), "Kore");
+  assert.ok(JSON.parse(calls[2].init.body).input.text.length <= MAX_SPOKEN + 40, "uzun yazı kısaltılır");
+  await assert.rejects(cloudSpeech(async () => new Response("{}", { status: 403 }), "k", "a", "Kore"), /403/);
+  await assert.rejects(cloudSpeech(async () => new Response("{}"), "k", "a", "Kore"), /boş/);
 });
