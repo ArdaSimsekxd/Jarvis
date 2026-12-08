@@ -1,6 +1,6 @@
 // "Aklımda" listesi: saati olmayan, unutulmaması gereken işler (süt al, hocaya mail at, kitabı iade et).
 // Hatırlatmadan farkı saat istememesi; hafızadan farkı bilgi değil yapılacak iş olması. Bitince listeden düşer.
-import { esc, plain } from "./logic.js";
+import { esc, listNumber, plain } from "./logic.js";
 
 export const AKLIMDA_KEY = "aklimda";
 export const MAX_ITEMS = 50;
@@ -42,7 +42,8 @@ export async function addItem(kv, text, nowMs, id) {
 export function findItem(items, word) {
   const w = plain(word).replace(/^#/, "");
   if (!w) return null;
-  if (/^\d{1,2}$/.test(w)) return items[Number(w) - 1] ?? null;
+  const n = listNumber(w);   // "2", "2.", "ikinci", "2. madde"
+  if (n) return items[n - 1] ?? null;
   const byId = items.find((i) => i.id === w);
   if (byId) return byId;
   const hits = items.filter((i) => plain(i.text).includes(w));

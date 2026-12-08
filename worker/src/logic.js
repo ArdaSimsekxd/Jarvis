@@ -19,6 +19,30 @@ export function plain(text) {
     .replace(/ü/g, "u").replace(/ö/g, "o").replace(/ç/g, "c").trim();
 }
 
+// Listedeki sıra: "2", "2.", "#2", "2'yi", "2. madde", "ikinci", "ikincisini", "ilk" -> 2 (ilk 1). Başka bir şeyse null.
+// Yapay zekâ ve kullanıcı numarayı bu biçimlerin hepsiyle yazar; yalnızca "2" beklemek "bulamadım" dedirtir.
+const ORDINALS = ["birinci", "ikinci", "ucuncu", "dorduncu", "besinci", "altinci", "yedinci", "sekizinci", "dokuzuncu", "onuncu"];
+const LIST_WORDS = /^(madde|numara|nolu|no|sira|mail|kargo|hatirlatma|plan|takip|dosya|not)\p{L}*$/u;
+export function listNumber(text) {
+  const words = plain(text).replace(/['’]\p{L}*/gu, "").replace(/[#.)]/g, " ").split(/\s+/).filter(Boolean);
+  if (!words.length || words.length > 2 || (words[1] && !LIST_WORDS.test(words[1]))) return null;
+  const w = words[0];
+  if (/^\d{1,2}$/.test(w)) return Number(w) || null;
+  if (/^ilk(i|ini)?$/.test(w)) return 1;
+  const i = ORDINALS.findIndex((o) => w.startsWith(o) && w.length - o.length <= 4);
+  return i >= 0 ? i + 1 : null;
+}
+
+// Türkçe hâl ekleri (plain yazıyla): "okul-a", "okul-daki", "ildem-e", "meydani-na", "selimiye-den", "hastanesi-ne".
+// Ad ekle yazılınca da bulunsun diye: stems("okuldaki") -> ["okuldaki", "okul"] (uzundan kısaya, kök en az 2 harf).
+const CASE_SUFFIX = /^(y?[aeiu]|n?[iu]n|y?l[ae]|n?[dt][ae](ki|n)?|[iu]?n[ae]|[iu]?n[dt][ae](ki|n)?|s[iu])$/;
+export function stems(word) {
+  const w = plain(word);
+  const out = [w];
+  for (let i = w.length - 1; i >= 2; i -= 1) if (CASE_SUFFIX.test(w.slice(i))) out.push(w.slice(0, i));
+  return out;
+}
+
 // Türkiye saatine göre takvim parçaları
 export function trParts(ms) {
   const d = new Date(ms + TR_OFFSET_MS);

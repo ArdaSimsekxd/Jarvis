@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { handleMessage } from "../src/index.js";
-import { AI_DOWN, HISTORY_KEY, PENDING_KEY, PLAN_SCHEMA, leakedAction, parsePlan, plannerPrompt, rescueAction, stopRescue, toSteps } from "../src/brain.js";
+import {
+  AI_DOWN, HISTORY_KEY, PENDING_KEY, PLAN_SCHEMA, leakedAction, mailNumber, parsePlan, plannerPrompt, rescueAction, stopRescue, toSteps,
+} from "../src/brain.js";
 import { STATE_KEY } from "../src/fitness.js";
-import { MAIL_KEY, formatMails, splitText, trToMs } from "../src/logic.js";
+import { MAIL_KEY, formatMails, listNumber, splitText, stems, trToMs } from "../src/logic.js";
 
 const NOW = trToMs(2026, 11, 14, 11, 10);   // Cumartesi 14.11.2026 11:10
 
@@ -239,7 +241,7 @@ test("işi yapmadan 'zaten gösterildi' ya da 'kontrol edeyim' derse bir kez dah
     plan([], { cevap: "Hangi günün yemeğini göstereyim?" }),
     plan([], { cevap: "Rica ederim!" }),
   ]);
-  await handleMessage(msg("hatırlatmalarımı tekrar göster"), ctx);
+  await handleMessage(msg("onları tekrar göster"), ctx);   // kelimeden anlaşılmayan bir istek: planlayıcıya yeniden sorulur
   assert.match(ctx.sent.at(-1), /hatırlatma/i);
   assert.doesNotMatch(ctx.sent.at(-1), /zaten/);
   const retry = ctx.asked[1].messages;
@@ -275,16 +277,92 @@ test("kota sorusu: planlayıcı işlem seçmese de kota gösterilir, yeniden sor
 });
 
 test("okuma isteği mesajdaki kelimeden anlaşılır; değiştirme istekleri tahmin edilmez", () => {
-  assert.equal(rescueAction("Kota ne durumda"), "kota");
-  assert.equal(rescueAction("KOTAM?"), "kota");
-  assert.equal(rescueAction("Fitness listemi göster."), "fitness_liste");
-  assert.equal(rescueAction("fitness randevum var mı?"), "fitness_liste");
-  assert.equal(rescueAction("Aklımda neler var?"), "aklimda_liste");
-  assert.equal(rescueAction("fitness randevumu iptal et"), null);
-  assert.equal(rescueAction("aklımdakilere süt ekle"), null);
-  assert.equal(rescueAction("fitness bugün çok yorucuydu"), null);
-  assert.equal(rescueAction("nasılsın?"), null);
-  assert.equal(rescueAction("internet kotam ne kadar kaldı?"), null, "yapay zekâ kotası değil");
+  const ad = (text, history) => rescueAction(text, NOW, history)?.ad ?? null;
+  const cases = {
+    kota: ["Kota ne durumda", "KOTAM?"],
+    fitness_liste: ["Fitness listemi göster.", "fitness randevum var mı?"],
+    aklimda_liste: ["Aklımda neler var?"],
+    jarvis_durumu: ["sistem durumu nasıl", "her şey yolunda mı?"],
+    hatirlatmalar: ["hatırlatmalarımı göster", "hatırlatmalarım neler"],
+    odevler: ["ödevlerim neler?", "bu hafta ödevim var mı", "geciken ödevim var mı"],
+    tarihler: ["yaklaşan sınavlarım ne zaman?", "son başvuru tarihleri neler"],
+    kargo: ["kargom nerede?", "kargolarım ne durumda"],
+    nobetci_eczane: ["nöbetçi eczane var mı?", "açık eczane nerede"],
+    deprem: ["deprem mi oldu?", "az önce sallandı mı", "son depremleri göster"],
+    yemek: ["yemekte ne var?", "yarın yemekhanede ne var", "bugünkü menü ne"],
+    dersler: ["bugün dersim var mı?", "yarın ilk dersim kaçta", "ders programımı göster"],
+    mailler: ["son mailleri göster", "yeni mail var mı", "3. maili oku"],
+    tramvay: ["ildem tramvay ne zaman gelir"],
+  };
+  for (const [want, texts] of Object.entries(cases)) for (const text of texts) assert.equal(ad(text), want, text);
+  for (const text of [
+    "fitness randevumu iptal et", "aklımdakilere süt ekle", "fitness bugün çok yorucuydu", "nasılsın?", "internet kotam ne kadar kaldı?",
+    "türev nedir?", "ödevime yardım eder misin", "ödevimi bitirdim", "sınava nasıl çalışayım", "sınav notum açıklandı mı", "kargo ekle 123456789012",
+    "deprem çantası nasıl hazırlanır", "istanbulda deprem riski nedir", "deprem uyarısını kapat", "yemek tarifi önerir misin",
+    "matematik dersinde türev nedir", "hocaya mail atacağım", "mail yazar mısın hocaya", "tramvay bugün çalışıyor mu", "telefonumu bulamıyorum",
+    "cuma yemekte ne var", "haftaya derslerim neler", "evet",
+  ]) assert.equal(ad(text), null, text);
+
+  // Gün, ilçe, mail numarası ve durak adı da mesajdan alınır
+  assert.deepEqual(rescueAction("yarın yemekhanede ne var", NOW), { ad: "yemek", tarih: "2026-11-15" });
+  assert.deepEqual(rescueAction("bugün dersim var mı", NOW), { ad: "dersler", tarih: "2026-11-14" });
+  assert.deepEqual(rescueAction("talasta nöbetçi eczane hangisi", NOW), { ad: "nobetci_eczane", metin: "Talas" });
+  assert.deepEqual(rescueAction("bütün nöbetçi eczaneleri göster", NOW), { ad: "nobetci_eczane", metin: "hepsi" });
+  assert.deepEqual(rescueAction("üçüncü maili aç", NOW), { ad: "mailler", metin: "oku", sayi: "3" });
+  assert.deepEqual(rescueAction("son maili oku", NOW), { ad: "mailler", metin: "oku", sayi: "1" });
+  assert.deepEqual(rescueAction("cumhuriyet meydanına tramvay kaç dakikada gelir", NOW), { ad: "tramvay", metin: "cumhuriyet meydanina" });
+
+  // Jarvis bir şeye bakmayı teklif ettiyse kısa "evet" o işi yapar; teklif yoksa ya da veri gösterildiyse yapmaz
+  assert.equal(ad("evet", [{ u: "ödevlerim neler", a: "Ödevlerine bakmamı ister misin efendim?" }]), "odevler");
+  assert.equal(ad("olur", [{ u: "kargom nerede", a: "İstersen kargolarına bakayım mı?" }]), "kargo");
+  assert.equal(ad("evet", [{ u: "ödevlerim neler", a: "(ödevler bilgisi gösterildi)" }]), null);
+  assert.equal(ad("evet", [{ u: "ödevlerim neler", a: "Başka bir arzunuz var mı efendim?" }]), null);
+});
+
+test("sıra numarası her biçimde anlaşılır: '2.', 'ikinci', '2. madde'", () => {
+  for (const [text, n] of [["2", 2], ["2.", 2], ["#2", 2], ["2'yi", 2], ["2. madde", 2], ["2. hatırlatma", 2], ["ikinci", 2], ["ikincisini", 2],
+    ["üçüncü", 3], ["ilk", 1], ["ilkini", 1], ["onuncu", 10]]) assert.equal(listNumber(text), n, text);
+  for (const text of ["", "süt", "2 litre süt", "123456789012", "ikiz", "2 kitap"]) assert.equal(listNumber(text), null, text);
+  assert.equal(stems("okuldaki")[0], "okuldaki");
+  assert.ok(stems("okuldaki").includes("okul"));
+  assert.ok(stems("okula").includes("okul"));
+  assert.ok(stems("cumhuriyetmeydanina").includes("cumhuriyetmeydani"));
+  assert.ok(stems("selimiyeden").includes("selimiye"));
+  assert.equal(mailNumber("3. maili oku"), 3);
+  assert.equal(mailNumber("üçüncü maili aç"), 3);
+  assert.equal(mailNumber("son maili oku"), 1);
+  assert.equal(mailNumber("maili oku"), null);
+
+  const args = (a, message = "") => toSteps([a], NOW, message).map((s) => s.args);
+  assert.deepEqual(args({ ad: "mailler", metin: "oku" }, "3. maili oku"), ["oku 3"]);
+  assert.deepEqual(args({ ad: "mailler", metin: "oku 3" }), ["oku 3"]);
+  assert.deepEqual(args({ ad: "mailler", metin: "oku", sayi: "üçüncü" }), ["oku 3"]);
+  assert.deepEqual(args({ ad: "mailler", metin: "oku" }, "maili oku"), ["oku 1"]);
+  assert.deepEqual(args({ ad: "kargo", metin: "sil 2." }), ["sil 2"]);
+  assert.deepEqual(args({ ad: "kargo", metin: "2. kargoyu sil" }), ["sil 2"]);
+  assert.deepEqual(args({ ad: "kargo", metin: "kulaklık kargosunu çıkar" }), ["sil kulaklik"]);
+  assert.deepEqual(args({ ad: "takip", metin: "sil 2." }), ["sil 2"]);
+  assert.deepEqual(args({ ad: "takip", metin: "2. planı sil" }), ["sil 2"]);
+});
+
+test("numarayla silme: '2. maddeyi bitirdim', 'ikinci hatırlatmayı sil', '2. kargoyu sil'", async () => {
+  const ctx = fakeCtx([
+    plan([{ ad: "aklimda_bitti", metin: "2." }]),
+    plan([{ ad: "hatirlatma_sil", metin: "ikinci" }]),
+    plan([{ ad: "kargo", metin: "2. kargoyu sil" }]),
+  ]);
+  for (const c of ["/aklimda süt al", "/aklimda kitabı iade et", "/hatirlat yarın 09:00 hocaya mail", "/hatirlat yarın 10:00 kütüphane",
+    "/kargo 123456789012 kulaklık", "/kargo 987654321098 kitap"]) await handleMessage(msg(c), ctx);
+
+  await handleMessage(msg("2. maddeyi bitirdim"), ctx);
+  assert.match(ctx.sent.at(-1), /<s>kitabı iade et<\/s>/);
+  await handleMessage(msg("ikinci hatırlatmayı sil"), ctx);
+  assert.match(ctx.sent.at(-1), /Hatırlatmayı sil: .*10:00 kütüphane/);
+  await handleMessage(msg("evet"), ctx);
+  await handleMessage(msg("2. kargoyu sil"), ctx);
+  assert.match(ctx.sent.at(-1), /Kargoyu takipten çıkar: listedeki 2\. kargo/);
+  await handleMessage(msg("evet"), ctx);
+  assert.match(ctx.sent.at(-1), /Listeden çıkarıldı: .*kitap/);
 });
 
 test("geçmişteki sızmış cevap planlayıcıya gitmez; sıradan kelime ve adresler sızıntı sayılmaz", () => {

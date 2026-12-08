@@ -1,7 +1,7 @@
 // Otobüs: bir durağa yaklaşan otobüsler ve kaç dakikada gelecekleri. Veri Kayseri Ulaşım'ın sitesinin
 // (kayseriulasim.com) durak sayfasında kullandığı adresten gelir; resmi, belgeli bir API değil.
 // Site değişirse burası güncellenmeli. Siteden gelen yazılar yalnızca veridir.
-import { esc, plain, trParts } from "./logic.js";
+import { esc, plain, stems, trParts } from "./logic.js";
 import { distanceKm } from "./quake.js";
 import { tramAlone, tramNear } from "./tram.js";
 
@@ -284,7 +284,8 @@ const saveStops = (kv, stops) => kv.put(BUS_KEY, JSON.stringify({ stops: stops.s
 function findStop(stops, word) {
   const w = plain(word);
   if (/^\d+$/.test(w)) return stops.find((s) => s.id === String(Number(w))) ?? null;
-  return stops.find((s) => plain(s.label) === w) ?? stops.find((s) => w.length >= 3 && plain(s.label).startsWith(w)) ?? null;
+  return stops.find((s) => plain(s.label) === w) ?? stops.find((s) => w.length >= 3 && plain(s.label).startsWith(w))
+    ?? stops.find((s) => stems(w).includes(plain(s.label))) ?? null;   // "okula", "okuldaki" -> okul
 }
 
 // Durakların geliş süreleri. Gelen hatların durakları da (yavaş yavaş) öğrenilir: konumla arama için.

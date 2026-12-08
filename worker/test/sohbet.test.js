@@ -110,6 +110,10 @@ test("sohbet: planlayıcı işi yapmadan söz verirse 'anlayamadım' yerine Jarv
 test("sohbet: Jarvis fikrini söyleyen bir konuşma arkadaşı gibi konuşur, sonuçlara da yorum katar", () => {
   const prompt = chatPrompt(NOW, "", "");
   assert.match(prompt, /konuşma arkadaşısın/);
+  // Yapabildiklerinin hepsini bilir: "sistemimde yüklü değil" gibi bir uydurma yapmaz
+  for (const what of ["otobüsleri ve tramvayı", "nöbetçi eczane", "son depremlere", "kargolara", "bilgisayarı kilitlemek", "telefonu çaldırmak",
+    "hafızaya not", "son başvuru tarihlerine", "anı defterini", "\"9. durak\" 9 numaralı duraktır"]) assert.ok(prompt.includes(what), what);
+  assert.match(prompt, /"sistemimde yüklü değil" ya da "bunu yapamam" deme/);
   assert.match(prompt, /Bir komut botu değilsin/);
   assert.match(prompt, /mesajın altındaki duyguya ve ihtiyaca da karşılık ver/);
   assert.match(prompt, /kendi görüşünü açıkça söyle/);

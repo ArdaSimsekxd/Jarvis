@@ -122,6 +122,8 @@ test("otobüs: kaydet, adla sor, sil", async () => {
   assert.match(await cmdOtobus("ekle 7548 okul", ctx), /okul durağını kaydettim: 7548 \(Erkilet Bulv\. AGÜ 1\)\.\nSormak için: <code>\/otobus okul<\/code>/);
   assert.deepEqual(JSON.parse(ctx.kv.values.get(BUS_KEY)).stops, [{ id: "7548", label: "okul", name: "Erkilet Bulv. AGÜ 1" }]);
   assert.match(await cmdOtobus("okul", ctx), /^🚌 <b>okul durağı<\/b> \(7548\)/);
+  assert.match(await cmdOtobus("okula", ctx), /^🚌 <b>okul durağı<\/b> \(7548\)/, "ekle yazılmış ad");
+  assert.match(await cmdOtobus("okuldaki", ctx), /^🚌 <b>okul durağı<\/b> \(7548\)/);
   assert.match(await cmdOtobus("", ctx), /okul durağı/);
   assert.match(await cmdOtobus("ev", ctx), /"ev" adında kayıtlı durak yok/);
   assert.match(await cmdOtobus("ekle", ctx), /Durak numarasını yazar mısın/);

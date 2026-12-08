@@ -78,6 +78,12 @@ test("tramvay: komut, durak arama ve tek seferlik durak listesi", async () => {
   assert.match(await cmdTramvay("duraklar", ctx), /Tramvay durakları<\/b> · 5\nCumhuriyet Meydanı, DSI-Yeni Sanayi, İldem1/);
   assert.equal(ctx.calls.filter((c) => c.url.startsWith(MAP)).length, 6, "durak listesi bir kez alınır");
   assert.deepEqual(findTramStops(idx, "DSİ yeni").map((s) => s.name), ["DSI-Yeni Sanayi"]);
+  // Ekle yazılmış adlar da bulunur
+  assert.deepEqual(findTramStops(idx, "Cumhuriyet Meydanına").map((s) => s.name), ["Cumhuriyet Meydanı"]);
+  assert.deepEqual(findTramStops(idx, "cumhuriyet meydanindan").map((s) => s.name), ["Cumhuriyet Meydanı"]);
+  assert.ok(findTramStops(idx, "ildeme").every((s) => /^İldem/.test(s.name)));
+  assert.ok(findTramStops(idx, "ildeme").length > 0);
+  assert.deepEqual(findTramStops(idx, "kumsmalla"), []);
   assert.equal(tramArrivalsUrl(ILDEM5), ARR + ILDEM5);
 });
 

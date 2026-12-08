@@ -2,7 +2,7 @@
 // planlayıcı (aynı çağrıda, ek kota harcamadan) sorulacak soruyu ve günü yazar; Jarvis o gün akşam 19:00'da sorar.
 // Aynı mesajda, günlerdir Aklımda'da bekleyen işleri de bir kez hatırlatır. Sorulan takip listeden düşer.
 import { loadItems } from "./aklimda.js";
-import { WEEKDAYS, dateKey, esc, plain, trParts, trToMs } from "./logic.js";
+import { WEEKDAYS, dateKey, esc, listNumber, plain, trParts, trToMs } from "./logic.js";
 
 export const TAKIP_KEY = "takip";
 export const TAKIP_HOUR = 19;            // akşam turu: bu saatten sonraki ilk turda (gece yarısına kadar)
@@ -123,9 +123,9 @@ export async function cmdTakip(args, ctx) {
     await saveTakip(ctx.kv, { ...s, off: false });
     return "👁 Takip açık: söylediğin planları zamanı gelince akşam 19:00'da sorarım. Liste: <code>/takip</code>";
   }
-  const del = /^sil\s+(\d+)$/.exec(a);
-  if (del) {
-    const n = Number(del[1]);
+  const del = /^sil\s+(.+)$/.exec(a);
+  if (del && listNumber(del[1])) {
+    const n = listNumber(del[1]);
     if (n < 1 || n > s.items.length) return s.items.length ? `1 ile ${s.items.length} arasında bir numara yaz. Liste: /takip` : "Silinecek takip yok.";
     const [gone] = s.items.splice(n - 1, 1);
     await saveTakip(ctx.kv, s);
