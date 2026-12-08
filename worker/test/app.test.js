@@ -4,7 +4,7 @@ import { b64url, encryptPayload, fromB64url, makeVapidKeys, trustedEndpoint, vap
 import { PcHub } from "../src/pc.js";
 import { readFileSync } from "node:fs";
 import { PANEL_CLOSED, PANEL_KEY, SERVICE_WORKER, cmdBul, cmdPanel, handlePanel, loginCode, panelClosed, plainText, reminderItems } from "../src/panel.js";
-import worker, { appPusher } from "../src/index.js";
+import worker, { appPusher, relayInbox } from "../src/index.js";
 
 const enc = new TextEncoder();
 
@@ -284,4 +284,40 @@ test("wrangler.toml'daki PANEL satırı yalnızca \"kapali\" olabilir (yazım ha
   const toml = readFileSync(new URL("../wrangler.toml", import.meta.url), "utf8");
   const line = /^PANEL\s*=\s*"([^"]*)"/m.exec(toml);
   if (line) assert.equal(panelClosed({ PANEL: line[1] }), true, `PANEL = "${line[1]}"`);
+});
+
+test("Canvas bildirimleri panele geçer: sohbete Jarvis'in satırı olarak yazılır, bildirim olur, aynısı iki kez gelmez", async () => {
+  const NOW = Date.UTC(2026, 11, 8, 19, 31);
+  const state = fakeState();
+  const hub = new PcHub(state, {});
+  const app = fakeWs(["app"]);
+  state.sockets.push(app);
+  let hubCalls = 0;
+  const PC = { idFromName: (n) => n, get: () => ({ fetch: async (url, init) => { hubCalls += 1; return hub.fetch(new Request(url, init)); } }) };
+  const grade = '📊 [EE452-S1] <b>Not girildi:</b> Midterm → 55/100\n<a href="https://canvas.example/courses/1/grades">Canvas\'ta aç</a>';
+  const hw = "📝 [EE452-S1] <b>Yeni ödev:</b> Midterm\nTeslim: teslim tarihi yok";
+  const kv = fakeKv({ "panel:inbox": JSON.stringify([{ at: NOW - 60000, t: hw }, { at: NOW - 59999, t: grade }]) });
+  const pushed = [];
+  const push = async (text) => { pushed.push(text); return true; };
+
+  assert.equal(await relayInbox({ PC, KV: kv }, push, NOW), 2);
+  assert.deepEqual(pushed, [hw, "📊 [EE452-S1] <b>Not girildi:</b> Midterm → 55/100"], "bildirimde bağlantı yok");
+  const log = (await call(hub, "chatget")).log;
+  assert.deepEqual(log.map((x) => [x.w, x.t]), [["bot", hw], ["bot", grade]], "sohbette bağlantısıyla durur");
+  assert.deepEqual(JSON.parse(app.sent.at(-1)), { tip: "yenile" }, "açık panel hemen yenilenir");
+
+  // 2 dakika sonra kuyruk aynı: bir şey geçmez; yeni gelen yalnızca kendisi geçer
+  assert.equal(await relayInbox({ PC, KV: kv }, push, NOW + 120000), 0);
+  assert.equal(pushed.length, 2);
+  await kv.put("panel:inbox", JSON.stringify([{ at: NOW - 60000, t: hw }, { at: NOW - 59999, t: grade }, { at: NOW + 500000, t: "📢 Duyuru" }]));
+  assert.equal(await relayInbox({ PC, KV: kv }, push, NOW + 600000), 1);
+  assert.deepEqual(pushed.at(-1), "📢 Duyuru");
+
+  // 15 dakikadan eski kuyruk, bozuk kuyruk ve kapalı panel PcHub'ı hiç çağırmaz
+  const before = hubCalls;
+  assert.equal(await relayInbox({ PC, KV: kv }, push, NOW + 3600000), 0);
+  assert.equal(await relayInbox({ PC, KV: fakeKv({ "panel:inbox": "{bozuk" }) }, push, NOW), 0);
+  assert.equal(await relayInbox({ PC, KV: kv, PANEL: "kapali" }, push, NOW + 600000), 0);
+  assert.equal(await relayInbox({ KV: kv }, push, NOW + 600000), 0);
+  assert.equal(hubCalls, before);
 });

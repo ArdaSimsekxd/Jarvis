@@ -363,6 +363,7 @@ export function formatGrades(courses, assignmentsByCourse) {
 // Son mailler: mail ajanı (GitHub'da çalışır) gördüğü mailleri kısa hâlleriyle bu anahtara yazar.
 // Aynı ad Python tarafında da var: jarvis/recent_mail.py (KEY).
 export const MAIL_KEY = "mail:recent";
+export const INBOX_KEY = "panel:inbox";   // Canvas bildirimlerinin panele kuyruğu (jarvis/panel_inbox.py KEY ile aynı)
 const MAIL_LIST = 8;           // liste görünümünde gösterilen mail sayısı
 const MAIL_FULL = 2;           // en fazla bu kadar mail tam metniyle gösterilir
 const MAIL_PREVIEW = 160;

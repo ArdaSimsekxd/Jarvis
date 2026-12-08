@@ -14,7 +14,9 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
+from jarvis import panel_inbox
 from jarvis.channels import telegram
+from jarvis.recent_mail import BotStore
 from jarvis.richtext import to_telegram
 from jarvis.state import State
 
@@ -431,7 +433,22 @@ def main():
         print("Sessiz saatler: Canvas kontrolü sabaha bırakıldı")
         return
     canvas = Canvas(os.environ["CANVAS_BASE_URL"], os.environ["CANVAS_TOKEN"])
-    sent = run(canvas, telegram.send, State("canvas"), send_file=telegram.send_document)
+    # Telegram'a gidenler panele de gider (CLOUDFLARE_API_TOKEN varsa): telefondaki uygulamada bildirim olur
+    token = os.environ.get("CLOUDFLARE_API_TOKEN")
+    shown = []
+
+    def send(text):
+        telegram.send(text)
+        shown.append(text)
+
+    def send_file(name, data, caption=""):
+        telegram.send_document(name, data, caption)
+        shown.append(caption)
+
+    try:
+        sent = run(canvas, send, State("canvas"), send_file=send_file)
+    finally:
+        panel_inbox.relay(BotStore(token) if token else None, shown)
     print(f"{sent} bildirim gönderildi")
 
 

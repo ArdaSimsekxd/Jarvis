@@ -1,6 +1,6 @@
 // Jarvis botu: Telegram'dan gelen komutlara ve normal cümlelere cevap verir, hatırlatmaları zamanında gönderir.
 import {
-  HELP, MAIL_KEY, dateKey, dueJobs, esc, firstWord, fmtDateTime, formatGrades, formatMails, formatMenu, formatPending,
+  HELP, INBOX_KEY, MAIL_KEY, dateKey, dueJobs, esc, firstWord, fmtDateTime, formatGrades, formatMails, formatMenu, formatPending,
   formatSchedule, fmtDate, isQuiet, parseCommand, parseDay, parseReminder, parseSchedule,
 } from "./logic.js";
 import { cmdFitness, runFitness } from "./fitness.js";
@@ -594,6 +594,23 @@ export async function runSchedule(ctx) {
   return started;
 }
 
+// Canvas ajanının (GitHub'da çalışır) Telegram'a gönderdiği bildirimler: jarvis/panel_inbox.py bunları KV'ye kuyruk
+// olarak yazar; burada yenileri panelin sohbetine düşer ve bildirim olarak gider (bağlantılar atılır). Son 15 dakikadan
+// eski kuyruk okunmaz: o zamana kadar geçmiştir, PcHub boşuna çağrılmaz.
+const INBOX_FRESH_MS = 15 * 60 * 1000;
+export async function relayInbox(env, push, now = Date.now()) {
+  if (!env.PC || panelClosed(env)) return 0;
+  let items = [];
+  try {
+    items = JSON.parse((await env.KV.get(INBOX_KEY)) ?? "[]");
+  } catch { /* bozuk kuyruk: yok sayılır */ }
+  const fresh = (Array.isArray(items) ? items : []).filter((x) => Number(x?.at) > now - INBOX_FRESH_MS);
+  if (!fresh.length) return 0;
+  const { added = [] } = await pcCall(env, "inbox", { items: fresh });
+  for (const text of added) await push(text.replace(/<a\b[^>]*>[\s\S]*?<\/a>/gi, "").trim());
+  return added.length;
+}
+
 // Açık Jarvis uygulamalarına "bir şey değişti" der (ekran hemen yenilenir).
 async function notifyApp(env) {
   if (env.PC && !panelClosed(env)) await pcCall(env, "notify").catch(() => {});
@@ -824,6 +841,7 @@ export default {
       checkWeather(c).catch((err) => console.error("hava uyarısı çalışmadı", err?.message)),
       think(c, (text) => rememberOwn(c, text)).catch((err) => console.error("inisiyatif çalışmadı", err?.message)),
       sendFollowups(c, (text) => rememberOwn(c, text)).catch((err) => console.error("takip çalışmadı", err?.message)),
+      relayInbox(env, push, c.now).catch((err) => console.error("bildirimler panele geçmedi", err?.message)),
     ]).then(() => (said ? notifyApp(env) : undefined)));
   },
 };
