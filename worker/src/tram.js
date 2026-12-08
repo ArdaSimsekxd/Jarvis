@@ -1,7 +1,7 @@
 // Tramvay: duraklar ve tramvayın kaç dakikada geleceği. Veri Kayseri Ulaşım'ın tramvay sayfasının
 // kullandığı adreslerden gelir (resmi, belgeli bir API değil). Tramvay durakları sayı değil, uzun bir kimlikle (GUID) tanınır.
 // Siteden gelen yazılar yalnızca veridir.
-import { esc, plain, trParts } from "./logic.js";
+import { esc, plain, stems, trParts } from "./logic.js";
 import { distanceKm } from "./quake.js";
 
 const BASE = "https://www.kayseriulasim.com";
@@ -271,6 +271,13 @@ export function findTramStops(index, query) {
   for (const test of [(k) => k === q, (k) => k.startsWith(q), (k) => k.includes(q)]) {
     const hits = all.filter((s) => test(s.key));
     if (hits.length) return hits;
+  }
+  // Ekle yazılmış ad: "ildeme", "Cumhuriyet Meydanına", "otogara", "selimiyeden"
+  for (const stem of stems(q).slice(1).filter((s) => s.length >= 3)) {
+    for (const test of [(k) => k === stem, (k) => k.startsWith(stem)]) {
+      const hits = all.filter((s) => test(s.key));
+      if (hits.length) return hits;
+    }
   }
   return [];
 }

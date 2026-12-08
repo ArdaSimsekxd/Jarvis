@@ -3,9 +3,10 @@
 // Silme ve iptal gibi geri alınması zor işler önce onay ister.
 import { ask, askJson, looseJson } from "./ai.js";
 import { mentionedStop, stopCode } from "./bus.js";
-import { WEEKDAYS, WEEKDAY_KEYS, dateKey, esc, fmtDateTime, plain, trParts, trToMs } from "./logic.js";
+import { WEEKDAYS, WEEKDAY_KEYS, dateKey, esc, fmtDateTime, listNumber, plain, stems, trParts, trToMs } from "./logic.js";
 import { loadState } from "./fitness.js";
 import { loadMemory, matchNotes, noteCaption, noteData, noteLine, pickNotes } from "./memory.js";
+import { DISTRICTS } from "./pharmacy.js";
 import { CHAT_TURNS, NO_COMMANDS, chatAnswer, chatParts, speakResults } from "./sohbet.js";
 import { addFollowup } from "./takip.js";
 
@@ -68,19 +69,78 @@ export const stalls = (text) => STALL.test(plain(text));
 const RETRY_NOTE = "(Sistem notu, kullanıcıdan değil) Bir işi yapacağını ya da zaten yaptığını söyledin ama islemler boş kaldı, bu yüzden kullanıcı hiçbir şey görmedi. Kullanıcının istediği yukarıdaki işlemlerden biriyle yapılabiliyorsa onu şimdi islemler'e yaz; daha önce gösterilmiş olsa bile yeniden göster, kullanıcı her istediğinde görmeli. Yalnızca gerçekten eksik bir bilgi varsa cevap'ta kısa bir soru sor. Yalnızca JSON yaz.";
 
 // Planlayıcı açık bir okuma isteğini hiçbir işleme bağlayamazsa (cevabı boş, söz veren ya da verisiz bir sohbet cevabı)
-// mesajdaki kelimelere bakılır: "kota ne durumda?", "fitness listemi göster", "aklımda neler var?". Yalnızca parametresiz
-// okuma işleri; ekleme, silme ve iptal tahminle yapılmaz. ask: konu kelimesinin yanında bir "göster/ne var" sorusu da gerekir.
+// mesajdaki kelimelere bakılır: "kota ne durumda?", "fitness listemi göster", "ödevlerim neler?", "kargom nerede?".
+// Yalnızca okuma işleri; ekleme, silme ve iptal tahminle yapılmaz. ask: konu kelimesinin yanında bir soru da gerekir;
+// not: konu aynı ama istek başka ("ödevime yardım et", "deprem çantası nasıl hazırlanır"). day: gün bugün ya da yarın
+// olmalı; başka bir gün söylendiyse ("cuma", "haftaya") tahmin edilmez.
 const ASKS = /(goster|listele|\bliste|\bneler\b|\bne var\b|\bvar mi\b|ne durumda|\bnedir\b|ne kadar|\bkac\b)/;
 const CHANGES = /\b(ekle|sil|iptal|kaldir|bitir|bitti|kaydet|ayarla)/;   // bir şeyi değiştirmek isteniyorsa tahmin edilmez
 const RESCUE = [
   { ad: "kota", topic: /\bkota/, not: /(internet|mobil|\bgb\b|\bmb\b|ders|erasmus|kontenjan)/ },   // başka kotalar değil
-  { ad: "fitness_liste", topic: /\bfitness|\bspor salon/, ask: true },
-  { ad: "aklimda_liste", topic: /\baklimda/, ask: true },
+  { ad: "fitness_liste", topic: /\bfitness|\bspor salon/, ask: ASKS },
+  { ad: "aklimda_liste", topic: /\baklimda/, ask: ASKS },
+  { ad: "jarvis_durumu", topic: /(sistem durum|jarvis(in)? durum|her sey yolunda mi|bildirimler (neden|niye) gelmiyor)/ },
+  { ad: "hatirlatmalar", topic: /\bhatirlatma(lar|m)/, ask: ASKS },
+  { ad: "odevler", topic: /\bodev/, ask: /(goster|listele|\bliste|\bneler\b|\bne var\b|var mi|\bkac\b|ne zaman|kaldi|hangi|yaklasan|gecik)/,
+    not: /(yardim|nasil|coz|anlat|\byaz|yap(ar|abilir)|ornek|konu|hakkinda|fikir)/ },
+  { ad: "tarihler", topic: /(\bsinav(lar|im)|son basvuru|yaklasan (tarih|etkinlik|sinav)|onemli tarih)/,
+    ask: /(goster|listele|\bliste|\bneler\b|ne zaman|var mi|\bkac|hangi|tarih)/, not: /(calis|hazirlan|nasil|\bnot|sonuc|gec(ti|er)|kaygi|stres|kork)/ },
+  { ad: "kargo", topic: /\bkargo/, ask: /(nerede|nerde|ne durumda|geldi mi|ne zaman|goster|\bliste|durum|var mi|\bneler\b)/ },
+  { ad: "nobetci_eczane", topic: /\beczane/, ask: /(nobetci|acik|nerede|nerde|var mi|hangi|goster|\bliste)/ },
+  { ad: "deprem", topic: /(deprem|sallandi|sallaniyor|sarsinti)/, ask: /(\bmi\b|\bmu\b|oldu|\bson\b|nerede|nerde|\bkac\b|buyuklu|\bneler\b|goster|\bliste)/,
+    not: /(esik|ayar|bildirim|uyari|kapat|\bac\b|canta|nasil|risk|nedir|neden|sigorta|hazirl|\bfay)/ },
+  { ad: "yemek", topic: /(yemek(hane|te|ler)|\bmenu)/, ask: /(ne var|\bneler\b|ne cik|goster|\bnedir\b|\bne\b|nasil|guzel mi|var mi)/,
+    not: /(tarif|yapal|yapsam|yiyel|yesem|siparis|nerede|disar|restoran|pisir|oner)/, day: true },
+  { ad: "dersler", topic: /(\bders(im|ler|lerim|imiz|in)?\b|ders program)/, ask: /(var mi|kacta|ne zaman|\bneler\b|hangi|goster|\bne\b|program|bitiyor|basliyor|nerede)/,
+    not: /(calis|anlat|konu|ogren|odev|nedir|soru|sinav|\bnot|hoca|ozet|coz|nasil)/, day: true },
+  { ad: "tramvay", topic: /\btramvay/, ask: /(ne zaman|\bkac\b|geliyor|gelir|gelecek|gecer|geciyor|kalk)/ },
+  { ad: "mailler", topic: /(\be-?mail|\bmail|\beposta|posta kutu)/, ask: /(goster|listele|\bliste|\bneler\b|var mi|geldi mi|\bson\b|yeni|\boku|\bac\b|tamami|devami|kimden)/,
+    not: /(\byaz|gonder|\bat\b|atacag|atay|attim|atsam|cevapla|yanitla)/ },
 ];
-export function rescueAction(message) {
+const TRAM_FILLER = /^(tramvay\p{L}*|durak\p{L}*|durag\p{L}*|ne|zaman|kac|dakika\p{L}*|dk|gel\p{L}*|gec\p{L}*|kalk\p{L}*|mi|mu|sonra|icin|de|da|var|hangi|ilk|siradaki|simdi|bir|sonraki)$/u;
+const OTHER_DAY = /(pazartesi|\bsali|carsamba|persembe|\bcuma|pazar|hafta|obur|ertesi|gelecek|onumuzdeki|\bayin|yarindan|\d)/;
+// Jarvis'in "bakayım mı?", "ister misin?" gibi bir teklifi: ardından gelen kısa "evet" o işi ister
+const OFFER = /(bak|goster|kontrol|ogren|listel|getir|ister mi|bulay|okuy)/;
+const YES = /^(evet|olur|tamam|tabi|tabii|aynen|bak|goster|lutfen)\b/;
+const offered = (turn) => { const a = plain(turn?.a ?? "").trim(); return a.endsWith("?") && OFFER.test(a); };
+const shortYes = (s) => s.split(/\s+/).length <= 3 && YES.test(s);
+
+// Dönen: planlayıcının yazacağı biçimde bir işlem ({ ad, tarih?, metin?, sayi? }) ya da null.
+export function rescueAction(message, nowMs = Date.now(), history = []) {
   const s = plain(message);
   if (CHANGES.test(s)) return null;
-  return RESCUE.find((r) => r.topic.test(s) && !r.not?.test(s) && (!r.ask || ASKS.test(s)))?.ad ?? null;
+  const hit = RESCUE.find((r) => r.topic.test(s) && !r.not?.test(s) && (!r.ask || r.ask.test(s)));
+  if (hit) {
+    const action = { ad: hit.ad };
+    if (hit.day) {
+      if (OTHER_DAY.test(s)) return null;
+      const p = trParts(nowMs);
+      action.tarih = dateKey(trToMs(p.y, p.m, p.d) + (/\byarin/.test(s) ? DAY : 0));
+    }
+    if (hit.ad === "nobetci_eczane") {
+      const words = s.split(/[^\p{L}]+/u).filter(Boolean);
+      const district = DISTRICTS.find((d) => words.some((w) => stems(w).includes(plain(d))));
+      action.metin = /\b(hepsi|tum|butun)\b/.test(s) ? "hepsi" : district ?? "";
+    }
+    if (hit.ad === "mailler" && /(\boku|\bac\b|tamami|devami|icerig)/.test(s)) Object.assign(action, { metin: "oku", sayi: String(mailNumber(s) ?? 1) });
+    if (hit.ad === "tramvay") {
+      // Durağın adı soru kelimeleri atılınca kalandır ("ildem tramvay ne zaman gelir" -> "ildem"); ad yoksa tahmin edilmez
+      action.metin = s.split(/[^\p{L}\d]+/u).filter((w) => w && !TRAM_FILLER.test(w)).join(" ");
+      if (!action.metin) return null;
+    }
+    return action;
+  }
+  const last = history.at(-1);
+  return shortYes(s) && offered(last) ? rescueAction(last.u, nowMs) : null;
+}
+
+// Mesajda okunacak mailin sırası: "3. maili oku", "3 numaralı mail", "üçüncü maili aç", "son maili" (en yeni 1). Yoksa null.
+export function mailNumber(message) {
+  const s = plain(message).replace(/['’]/g, " ");
+  const m = /(?<![\d.:])(\d{1,2}) ?(?:\.|nolu|numarali|no)? ?(?:e-?)?mail/.exec(s);
+  if (m) return Number(m[1]) || null;
+  const w = /(\p{L}+) (?:e-?)?mail/u.exec(s)?.[1];
+  return w === "son" ? 1 : w ? listNumber(w) : null;
 }
 
 // Durak numarası geçen bir otobüs sorusu ("9. durak otobüslerini söyle", "9. duraktayım", "durak 7548 ne zaman gelir?")
@@ -88,14 +148,13 @@ export function rescueAction(message) {
 // isteği tahmin edilmez. Kısa bir onay ("evet") Jarvis'in az önceki sorusundan sonra geldiyse önceki mesajdaki durağa bakılır.
 // Dönen: durak numarası ya da null.
 const BUS_TALK = /(otobus|\bhat|gel|gec|ne zaman|dakika|\bdk\b|kalk|bekl|ta(yim|yiz)\b|da(yim|yiz)\b|\?)/;
-const YES = /^(evet|olur|tamam|tabi|tabii|aynen|bak|goster|lutfen)\b/;
 export function stopRescue(message, history = []) {
   const s = plain(message);
   if (CHANGES.test(s)) return null;
   const code = mentionedStop(s);
   if (code) return BUS_TALK.test(s) || s.split(/\s+/).length <= 4 ? code : null;
   const last = history.at(-1);
-  if (s.split(/\s+/).length <= 3 && YES.test(s) && String(last?.a ?? "").trim().endsWith("?")) return mentionedStop(last?.u ?? "");
+  if (shortYes(s) && offered(last)) return mentionedStop(last?.u ?? "");
   return null;
 }
 
@@ -362,12 +421,15 @@ export function toSteps(actions, nowMs, message = "") {
     } else if (["odevler", "notlar", "hatirlatmalar", "tarihler"].includes(a.ad)) {
       steps.push({ type: "run", read: true, command: a.ad, args: "" });
     } else if (a.ad === "mailler") {
-      const n = Number.parseInt(a.sayi, 10);
+      const n = Number.parseInt(a.sayi, 10) || listNumber(a.sayi ?? "");
       const word = (a.metin ?? "").replace(/\s+/g, " ").trim();
       const count = Number.isInteger(n) && n > 0 ? Math.min(n, 15) : null;
-      // bir mailin tamamı: sohbet diliyle anlatılmaz, yazıldığı gibi gösterilir
-      if (plain(word) === "oku") steps.push({ type: "run", read: true, verbatim: true, command: "mailler", args: `oku ${count ?? 1}` });
-      else steps.push({ type: "run", read: true, command: "mailler", args: count ? String(count) : /^\d+$/.test(word) ? "" : word });
+      // bir mailin tamamı: sohbet diliyle anlatılmaz, yazıldığı gibi gösterilir. Numara sayi'da, metinde ("oku 3")
+      // ya da mesajın kendisinde ("3. maili oku", "üçüncü maili aç") olabilir; hiçbiri yoksa en yeni mail.
+      if (/^oku\b/.test(plain(word))) {
+        const which = count ?? listNumber(plain(word).slice(4)) ?? mailNumber(message) ?? 1;
+        steps.push({ type: "run", read: true, verbatim: true, command: "mailler", args: `oku ${Math.min(which, 15)}` });
+      } else steps.push({ type: "run", read: true, command: "mailler", args: count ? String(count) : /^\d+$/.test(word) ? "" : word });
     } else if (a.ad === "fitness_liste") {
       steps.push({ type: "run", read: true, command: "fitness", args: "" });
     } else if (a.ad === "hatirlatma_ekle") {
@@ -426,8 +488,14 @@ export function toSteps(actions, nowMs, message = "") {
       steps.push(change ? { type: "run", command: "deprem", args } : { type: "private", label: "deprem", command: "deprem", args: "" });
     } else if (a.ad === "kargo") {
       const args = (a.metin ?? "").replace(/\s+/g, " ").trim();
-      if (/^sil\b/i.test(args)) steps.push({ type: "confirm", command: "kargo", args, label: `Kargoyu takipten çıkar (${args.slice(4)})` });
-      else steps.push({ type: "private", label: "kargo", command: "kargo", args });
+      // "sil 2", "sil 2.", "2. kargoyu sil", "ikinciyi çıkar" -> "sil 2"
+      const drop = /\b(sil|cikar|kaldir)\b/.exec(plain(args));
+      if (drop) {
+        const rest = plain(args).replace(drop[0], " ").replace(/\bkargo\p{L}*/u, " ").replace(/\s+/g, " ").trim();
+        const n = listNumber(rest);
+        const what = n ? String(n) : rest;   // takip numarası ya da kargonun adı
+        steps.push({ type: "confirm", command: "kargo", args: `sil ${what}`, label: `Kargoyu takipten çıkar: ${n ? `listedeki ${n}. kargo` : what}` });
+      } else steps.push({ type: "private", label: "kargo", command: "kargo", args });
     } else if (a.ad === "nobetci_eczane") {
       steps.push({ type: "private", label: "eczane", command: "eczane", args: (a.metin ?? "").trim().split(/\s+/)[0].replace(/['’].*$/, "").replace(/[^\p{L}]/gu, "") });
     } else if (a.ad === "otobus") {
@@ -462,8 +530,10 @@ export function toSteps(actions, nowMs, message = "") {
       const m = plain(a.metin ?? "");
       steps.push({ type: "run", command: "inisiyatif", args: ["kapat", "ac", "simdi"].includes(m) ? m : "" });
     } else if (a.ad === "takip") {
-      const m = plain(a.metin ?? "").replace(/\s+/g, " ");
-      steps.push({ type: "run", command: "takip", args: /^sil \d+$/.test(m) || ["kapat", "ac"].includes(m) ? m : "" });
+      // "sil 2", "sil 2.", "2. planı sil" -> "sil 2"
+      const m = plain(a.metin ?? "").replace(/\s+/g, " ").trim();
+      const del = /\bsil\b/.test(m) ? listNumber(m.replace(/\bsil\b/, " ").replace(/\bplan\p{L}*/u, " ")) : null;
+      steps.push({ type: "run", command: "takip", args: del ? `sil ${del}` : ["kapat", "ac"].includes(m) ? m : "" });
     } else if (a.ad === "sohbet_sifirla") {
       steps.push({ type: "run", command: "yeni", args: "" });
     } else if (a.ad === "aklimda_bitti") {
@@ -511,7 +581,8 @@ async function askConfirm(ctx, pending) {
 async function findReminder(ctx, needle) {
   const want = plain(needle);
   const all = await ctx.reminders();
-  const hits = want ? all.filter((r) => plain(r.text).includes(want)) : [];
+  const n = listNumber(want);   // "2. hatırlatmayı sil": listedeki sıra
+  const hits = n && all[n - 1] ? [all[n - 1]] : want ? all.filter((r) => plain(r.text).includes(want)) : [];
   if (hits.length !== 1) {
     if (!all.length) return { say: "Silinecek hatırlatma yok." };
     const list = (hits.length ? hits : all).slice(0, 5).map((r) => `• ${esc(fmtDateTime(r.at))} ${esc(r.text)}`).join("\n");
@@ -647,10 +718,10 @@ export async function converse(input, ctx, run, { context = "", quiet = false, s
     plan = { ...plan, actions: [{ ad: "otobus", metin: stop }], reply: "", chat: false };
   }
   // Hiçbir işlem seçilmedi ama mesaj açıkça bir okuma isteği: o iş yapılır, planlayıcıya yeniden sorulmaz
-  const rescued = plan.actions.length ? null : rescueAction(message);
+  const rescued = plan.actions.length ? null : rescueAction(message, ctx.now, history);
   if (rescued) {
-    console.error("planlayıcı işlem seçmedi, mesajdaki kelimeden yapıldı", rescued);
-    plan = { ...plan, actions: [{ ad: rescued }], reply: "", chat: false };
+    console.error("planlayıcı işlem seçmedi, mesajdaki kelimeden yapıldı", rescued.ad);
+    plan = { ...plan, actions: [rescued], reply: "", chat: false };
   }
   // İşi yapmadan "zaten gösterildi" ya da "kontrol edeyim" dediyse planlayıcıya bir kez daha, işlemi yazması söylenerek sorulur.
   if (!plan.actions.length && !plan.chat && stalls(plan.reply)) {
