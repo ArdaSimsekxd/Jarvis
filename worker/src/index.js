@@ -22,7 +22,7 @@ import { MAX_ANI_BYTES, aniCaption, cmdAni, loadAni, saveAni, savedText } from "
 import { cmdDurum, lastRun } from "./durum.js";
 import { checkWeather, cmdHava } from "./hava.js";
 import { cmdKestirme, cmdSiri, handleAsk, handleKestirme } from "./kestirme.js";
-import { cleanTranscript, goodbyeReply, isGoodbye, speechHint, spoken } from "./ses.js";
+import { cleanTranscript, cloudSpeech, goodbyeReply, isGoodbye, sayText, speechHint } from "./ses.js";
 import { cmdInisiyatif, think } from "./inisiyatif.js";
 import { cmdTakip, sendFollowups } from "./takip.js";
 
@@ -237,9 +237,7 @@ async function appVoice(env, c, bytes, ctx) {
     return { text, replies: [esc(bye)], say: bye, end: true };
   }
   const replies = await appChat(env, c, text, ctx, null, `🎙 ${text}`);
-  const { text: say, cut } = spoken(replies);
-  return { text, replies, say: cut ? `${say}
-Ayrıntısı ekranda.` : say };
+  return { text, replies, say: sayText(replies) };
 }
 
 // Fotoğrafı yapay zekâya okutur: { desc, text }. Asıl model hata verirse yedek modelle bir kez daha dener.
@@ -712,6 +710,8 @@ function context(env, now = Date.now(), origin = null) {
     webFetch: (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(10000) }),
     // Kargo takibi (17TRACK). Anahtar yalnızca Cloudflare'deki gizli alanda durur.
     cargoKey: env.TRACK17_KEY || null,
+    // Panelin sesi (Google Chirp 3 HD Türkçe). Anahtar yoksa panel telefonun kendi sesiyle okur.
+    tts: env.GOOGLE_TTS_KEY ? (text, voice) => cloudSpeech(fetch, env.GOOGLE_TTS_KEY, text, voice) : null,
     // Bilgisayar bağlantısı (Windows'taki Jarvis programı)
     pc: env.PC ? {
       call: (op, body) => pcCall(env, op, body),
@@ -760,6 +760,8 @@ export default {
         menu: () => c.fetchMenu(),
         chat: (text, location, only) => appChat(env, c, text, ctx, location, null, only),
         voice: env.AI ? (bytes) => appVoice(env, c, bytes, ctx) : null,
+        // Mikrofon düğmesi: yalnızca yazıya çevirir; yazı gönderilmeden önce kullanıcı görür ve düzeltir
+        transcribe: env.AI ? (bytes) => transcribeAudio(env, bytes, speechHint(c.schedule)) : null,
         chatLog: env.PC ? async () => (await pcCall(env, "chatget")).log ?? [] : null,
         chatClear: env.PC ? () => pcCall(env, "chatclear") : null,
         dropReminder: async (key) => {
