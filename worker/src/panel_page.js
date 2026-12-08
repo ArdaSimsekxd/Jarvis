@@ -1,242 +1,242 @@
 // Jarvis panelinin sayfası. Sayfa veri içermez: verileri adresin # kısmındaki gizli anahtarla /panel/api'den okur.
 // Bütün yazılar textContent ile basılır (mail konusu gibi dışarıdan gelen yazılar HTML olarak çalışmaz).
-// Tasarım: film HUD'u. Kömür siyahı zemin, tek buz mavisi vurgu, saç teli çizgiler. Ana menünün ortasında büyük,
-// hareketli Jarvis çekirdeği ve altında sohbet; aşağıda bölümlerin listesi, her bölüm ayrı bir sayfada açılır.
-// Jarvis'in küçük simgesi üst şeritte, sohbet düğmesinde ve her cevabın yanında durur; dinlerken, düşünürken
-// ve cevap verirken hepsi birlikte tepki verir. Başlıklar Michroma (Eurostile geleneği), metin IBM Plex.
+// Tasarım: önce sohbet. Ekranın kendisi Jarvis'le konuşma; günün özeti (sıradaki ders, en yakın ödev, yaklaşan
+// randevu, yemek) Jarvis'in bugünkü ilk mesajı olarak kart hâlinde durur. Bölümler üstteki düğmelerden açılır:
+// telefonda sohbetin üstüne gelen bir sayfa, geniş ekranda sağda bir yan panel. Koyu mor-gri zemin, tek lavanta
+// vurgu, DM Sans. Üstteki küçük küre Jarvis'in kendisi: dinlerken, düşünürken ve konuşurken tepki verir.
 const PAGE = String.raw`<!doctype html>
 <html lang="tr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="robots" content="noindex">
-<meta name="theme-color" content="#07090b">
+<meta name="theme-color" content="#141218">
 <meta name="color-scheme" content="dark">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Jarvis">
 <title>Jarvis</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2307090b'/%3E%3Ccircle cx='32' cy='32' r='20' fill='none' stroke='%23324049' stroke-width='2.5'/%3E%3Cpath d='M32 12a20 20 0 0 1 20 20' fill='none' stroke='%238ecdf0' stroke-width='3' stroke-linecap='round'/%3E%3Ccircle cx='32' cy='32' r='3.5' fill='%23e4ebef'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23141218'/%3E%3Ccircle cx='32' cy='32' r='20' fill='none' stroke='%233D3649' stroke-width='2.5'/%3E%3Cpath d='M32 12a20 20 0 0 1 20 20' fill='none' stroke='%23B9A4FF' stroke-width='3' stroke-linecap='round'/%3E%3Ccircle cx='32' cy='32' r='5' fill='%23B9A4FF'/%3E%3C/svg%3E">
 <link rel="apple-touch-icon" href="/panel/icon-180.png">
 <link rel="manifest" href="/panel/manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@300;400;500;600&family=Michroma&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
 :root {
-  --bg: #07090b; --surface: #0c1013; --surface-2: #121820;
-  --line: rgba(170, 205, 225, .12); --line-2: rgba(170, 205, 225, .24);
-  --text: #e4ebef; --text-2: #9aa8b1; --text-3: #707e87;
-  --ice: #8ecdf0; --ice-dim: rgba(142, 205, 240, .12); --ice-line: rgba(142, 205, 240, .38);
-  --amber: #e6ae4c; --red: #ef6b5c; --green: #7fd1a7;
-  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  --wide: "Michroma", "Eurostile", "IBM Plex Sans", sans-serif;
-  --r: 6px;
+  --bg: #141218; --surface: #201D27; --surface-2: #2A2633; --side: #17151C;
+  --line: #2F2A38; --line-2: #3D3649;
+  --text: #F2EFF7; --text-2: #A7A0B5; --text-3: #8C859A;
+  --acc: #B9A4FF; --acc-ink: #1A1523; --acc-dim: rgba(185, 164, 255, .14); --acc-line: rgba(185, 164, 255, .45);
+  --green: #6EE7A8; --red: #FF8A80; --amber: #FFC56B;
+  --sans: "DM Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
   --ease: cubic-bezier(.2, .7, .2, 1);
+  --col: 760px;
+  --pad: max(12px, calc((100% - var(--col)) / 2));
 }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
-html, body { margin: 0; }
-body {
-  min-height: 100vh; min-height: 100dvh; color: var(--text); font: 400 16px/1.5 var(--sans); -webkit-font-smoothing: antialiased;
-  background: radial-gradient(120% 60% at 50% 18%, #0d141a 0%, var(--bg) 60%) fixed, var(--bg);
-  padding: 0 0 calc(40px + env(safe-area-inset-bottom));
-}
-body[data-view=page] { padding-bottom: calc(168px + env(safe-area-inset-bottom)); }
-a { color: var(--ice); text-decoration: none; }
+html, body { margin: 0; height: 100%; }
+body { overflow: hidden; background: var(--bg); color: var(--text); font: 400 16px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
+a { color: var(--acc); text-decoration: none; }
 a:hover { text-decoration: underline; text-underline-offset: 3px; }
-:focus-visible { outline: 2px solid var(--ice); outline-offset: 2px; }
-.wrap { max-width: 1156px; margin: 0 auto; padding-left: max(18px, env(safe-area-inset-left)); padding-right: max(18px, env(safe-area-inset-right)); }
+:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
 .hidden { display: none !important; }
-svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto; }
+svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto; }
 @keyframes spin { to { transform: rotate(360deg); } }
-@keyframes breathe { from { transform: scale(.82); opacity: .75; } to { transform: scale(1.08); opacity: 1; } }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
 
-/* ---------- Jarvis'in küçük simgesi: her yerde ---------- */
-.jx { width: 26px; height: 26px; flex: 0 0 auto; overflow: visible; }
-.jx-r { fill: none; stroke: var(--text-3); stroke-width: 2.4; stroke-dasharray: 1 2.665; }
-.jx-a { fill: none; stroke: var(--ice); stroke-width: 2.4; stroke-linecap: round; }
-.jx-s { transform-origin: 16px 16px; animation: spin 4.5s linear infinite; }
-.jx-c { fill: var(--ice); transform-origin: 16px 16px; animation: breathe 2.8s ease-in-out infinite alternate; }
-body.j-think .jx-s { animation-duration: .8s; }
-body.j-listen .jx-c { animation-duration: .45s; }
-
-/* ---------- üst şerit ---------- */
-.top { position: sticky; top: 0; z-index: 45; background: rgba(7, 9, 11, .9); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
-  border-bottom: 1px solid var(--line); }
-.topin { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: calc(10px + env(safe-area-inset-top)); padding-bottom: 10px; }
-.topl { display: flex; align-items: center; gap: 4px; min-width: 0; }
-.back { display: none; min-height: 40px; padding: 0 10px 0 2px; gap: 2px; border-color: transparent; color: var(--ice); font: 500 15px var(--sans); }
-.back:hover { border-color: transparent; }
-body[data-view=page] .back { display: inline-flex; }
-.brand { display: inline-flex; align-items: center; gap: 12px; font: 400 14px var(--wide); letter-spacing: .42em; color: var(--text); }
-button.brand { min-height: 40px; padding: 0 6px; border-color: transparent; background: none; }
-button.brand:hover { border-color: transparent; }
-.stat { display: inline-flex; align-items: center; gap: 7px; font: 500 11px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--text-2); }
+/* ---------- düğmeler ve kutular ---------- */
+button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; cursor: pointer;
+  font: 500 15px/1.2 var(--sans); color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 999px;
+  transition: border-color .15s var(--ease), background-color .15s var(--ease), color .15s var(--ease), box-shadow .15s var(--ease);
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+button:hover { border-color: var(--acc-line); }
+button:active { background: var(--surface-2); }
+button:disabled { opacity: .45; cursor: default; }
+button.primary { background: var(--acc); border-color: var(--acc); color: var(--acc-ink); font-weight: 600; }
+.mini { min-height: 34px; padding: 0 12px; font-size: 13px; font-weight: 600; color: var(--acc); background: var(--acc-dim); border-color: transparent; white-space: nowrap; flex: 0 0 auto; }
+.mini.warn { color: var(--acc-ink); background: var(--red); }
+.mini.wide { display: flex; width: 100%; margin-top: 12px; min-height: 44px; }
+@media (pointer: coarse) { .mini { min-height: 38px; } }
+input[type=text], input[type=date] { min-width: 0; min-height: 48px; padding: 0 16px; font: 400 16px var(--sans); color: var(--text);
+  background: var(--surface); border: 1px solid var(--line); border-radius: 999px; outline: none; color-scheme: dark;
+  transition: border-color .15s var(--ease); }
+input::placeholder { color: var(--text-3); }
+input[type=text]:focus, input[type=date]:focus { border-color: var(--acc-line); }
 .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); flex: 0 0 auto; }
 .dot.on { background: var(--green); }
 .dot.off { background: var(--red); }
-.sys { position: relative; }
-.sys summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 8px 0 12px;
-  border: 1px solid var(--line); border-radius: 999px; -webkit-tap-highlight-color: transparent; }
+
+/* ---------- Jarvis: küçük küre (üst şeritte ve giriş ekranında) ---------- */
+.orb { width: 34px; height: 34px; overflow: visible; }
+.o-ring { fill: none; stroke: var(--line-2); stroke-width: 2; stroke-dasharray: 1.5 3.2; }
+.o-spin { transform-origin: 20px 20px; animation: spin 5s linear infinite; }
+.o-arc { fill: none; stroke: var(--acc); stroke-width: 2.4; stroke-linecap: round; }
+.o-core { fill: var(--acc); transform-origin: 20px 20px; animation: breathe 2.8s ease-in-out infinite alternate; }
+.o-ripple { fill: none; stroke: var(--acc); stroke-width: 1.5; opacity: 0; transform-origin: 20px 20px; }
+@keyframes breathe { from { transform: scale(.8); opacity: .75; } to { transform: scale(1.08); opacity: 1; } }
+@keyframes ripple { from { transform: scale(1); opacity: .9; } to { transform: scale(2.1); opacity: 0; } }
+body.j-think .o-spin { animation-duration: .7s; }
+body.j-listen .o-ripple { animation: ripple 1.6s ease-out infinite; }
+body.j-listen .o-core { animation-duration: .45s; }
+body.j-speak .core { box-shadow: 0 0 0 3px var(--acc-dim); }
+body.j-talk .o-core { animation-duration: .6s; }
+body.j-off .o-arc { stroke: var(--text-3); }
+body.j-off .o-core { fill: var(--text-3); }
+
+/* ---------- uygulama: üst şerit, düğmeler, sohbet, yazma çubuğu ---------- */
+#app { position: fixed; left: 0; right: 0; top: 0; height: 100vh; height: 100dvh; display: flex; flex-direction: column; }
+.top { flex: 0 0 auto; padding: calc(8px + env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 6px max(12px, env(safe-area-inset-left)); }
+.topin { max-width: var(--col); margin: 0 auto; display: flex; align-items: center; gap: 12px; }
+.core { position: relative; flex: 0 0 auto; width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: 50%; background: var(--surface); border-color: transparent; }
+.who { flex: 1 1 auto; min-width: 0; }
+.who h1 { margin: 0; font: 600 17px/22px var(--sans); }
+.state { display: flex; align-items: center; gap: 6px; font-size: 12.5px; line-height: 17px; color: var(--text-2); }
+.state span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.j-listen .state, body.j-think .state, body.j-talk .state { color: var(--acc); }
+.sys { position: relative; flex: 0 0 auto; }
+.sys summary { list-style: none; cursor: pointer; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; color: var(--text); -webkit-tap-highlight-color: transparent; }
 .sys summary::-webkit-details-marker { display: none; }
-.sys summary svg.i { width: 16px; height: 16px; color: var(--text-3); transition: transform .2s var(--ease); }
-.sys[open] summary { border-color: var(--line-2); }
-.sys[open] summary svg.i { transform: rotate(180deg); }
-.syspanel { position: absolute; right: 0; top: calc(100% + 8px); z-index: 50; width: 248px; padding: 6px; display: grid; gap: 4px;
-  background: var(--surface); border: 1px solid var(--line-2); border-radius: 10px; box-shadow: 0 18px 50px rgba(0, 0, 0, .6); animation: rise .18s var(--ease); }
-.sysrow { display: flex; align-items: center; gap: 10px; padding: 9px 10px; font-size: 14px; color: var(--text-2); }
-.sysrow + .sysrow { border-top: 1px solid var(--line); }
-.syspanel hr { border: 0; border-top: 1px solid var(--line); margin: 2px 0; width: 100%; }
-.syspanel button { width: 100%; justify-content: flex-start; text-align: left; border-color: transparent; }
-.syspanel button:hover { background: var(--ice-dim); border-color: transparent; }
+.sys summary svg.i { width: 22px; height: 22px; }
+.sys[open] summary { background: var(--surface); }
+.syspanel { position: absolute; right: 0; top: calc(100% + 8px); z-index: 50; width: 264px; padding: 6px; display: grid; gap: 2px;
+  background: var(--surface); border: 1px solid var(--line-2); border-radius: 18px; box-shadow: 0 18px 50px rgba(0, 0, 0, .55); animation: rise .18s var(--ease); }
+.sysrow { display: flex; align-items: center; gap: 10px; padding: 9px 12px; font-size: 14px; color: var(--text-2); }
+.syspanel hr { border: 0; border-top: 1px solid var(--line); margin: 4px 6px; }
+.syspanel button { width: 100%; justify-content: flex-start; text-align: left; border-color: transparent; background: none; border-radius: 12px; font-size: 14.5px; }
+.syspanel button:hover { background: var(--surface-2); border-color: transparent; }
+.foot { margin: 4px 12px 6px; font-size: 12px; color: var(--text-3); }
 
-/* ---------- ana menü: ortada büyük Jarvis ---------- */
-.home { text-align: center; padding-top: 18px; }
-.date { font: 500 12px var(--mono); letter-spacing: .18em; text-transform: uppercase; color: var(--ice); }
-.core { position: relative; width: min(74vw, 340px); aspect-ratio: 1; margin: 12px auto 0; cursor: pointer; -webkit-tap-highlight-color: transparent; border-radius: 50%; }
-.core:focus-visible { outline-offset: 6px; }
-.halo, .sweep { position: absolute; border-radius: 50%; pointer-events: none; }
-.halo { inset: -6%; background: radial-gradient(closest-side, rgba(142, 205, 240, .1) 58%, rgba(142, 205, 240, 0) 100%); animation: halo 4.2s ease-in-out infinite alternate; }
-@keyframes halo { from { opacity: .45; transform: scale(.97); } to { opacity: 1; transform: scale(1.02); } }
-.sweep { inset: 10%; background: conic-gradient(rgba(142, 205, 240, .03) 0deg, rgba(142, 205, 240, 0) 8deg 280deg, rgba(142, 205, 240, .14) 360deg); animation: spin 7s linear infinite; }
-.coresvg { position: relative; display: block; width: 100%; height: 100%; overflow: visible; }
-.coresvg circle { fill: none; }
-.c-ticks, .c-seg, .c-dots, .c-scan, .c-think, .c-breath, .c-ripple { transform-origin: 200px 200px; }
-.c-ticks { animation: spin 180s linear infinite; }
-.t-min { stroke: var(--line-2); stroke-width: 7; stroke-dasharray: 1.4 8.4437; }
-.t-maj { stroke: var(--text-2); stroke-width: 14; stroke-dasharray: 2.6 95.837; }
-.c-line { stroke: var(--line); stroke-width: 1; }
-.c-seg { animation: spin 70s linear infinite reverse; }
-.seg { stroke: var(--ice); stroke-opacity: .5; stroke-width: 3; stroke-dasharray: 170 22 64 22 36 22 250 22 96 22 150 22 80 27.31; }
-.c-dots { animation: spin 110s linear infinite; }
-.dots { stroke: var(--text-3); stroke-width: 2.2; stroke-linecap: round; stroke-dasharray: .01 12.818; }
-.c-track { stroke: var(--line); stroke-width: 1.2; }
-.c-sec { stroke: var(--ice); stroke-width: 2; stroke-dasharray: 841.95; stroke-dashoffset: 841.95; }
-.c-scan { animation: spin 9s linear infinite; }
-.scan { stroke: var(--ice); stroke-opacity: .85; stroke-width: 1.6; stroke-dasharray: 90 287 40 337; }
-.c-think { opacity: 0; animation: spin .9s linear infinite; transition: opacity .3s; }
-.think { stroke: var(--ice); stroke-width: 3.5; stroke-linecap: round; stroke-dasharray: 150 604; }
-.c-breath { stroke: var(--ice); stroke-opacity: .4; stroke-width: 1; animation: breath 3.6s ease-in-out infinite alternate; }
-@keyframes breath { from { transform: scale(1); opacity: .35; } to { transform: scale(1.04); opacity: 1; } }
-.c-ripple { stroke: var(--ice); stroke-width: 1.6; opacity: 0; }
-.c-disc { fill: url(#discG) !important; stroke: var(--line-2); stroke-width: 1; transition: stroke .3s; }
-.cface { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; pointer-events: none; }
-.cname { font: 400 13px var(--wide); letter-spacing: .42em; margin-right: -.42em; color: var(--text); }
-.core .clock { margin: 10px 0 9px; font: 300 clamp(30px, 9vw, 40px)/1 var(--mono); letter-spacing: .02em; color: var(--text); }
-.cstate { font: 400 9px var(--wide); letter-spacing: .26em; margin-right: -.26em; color: var(--ice); }
-/* Jarvis'in hâlleri: dinliyor (mikrofon), düşünüyor (cevap bekleniyor), yanıtladı */
-body.j-think .c-think { opacity: 1; }
-body.j-think .halo, body.j-listen .halo { animation-duration: .9s; }
-body.j-listen .c-ripple { animation: ripple 1.8s ease-out infinite; }
-body.j-listen .c-ripple.r2 { animation-delay: .9s; }
-@keyframes ripple { from { transform: scale(1); opacity: .8; } to { transform: scale(1.5); opacity: 0; } }
-body.j-speak .c-disc { stroke: var(--ice); }
-body.j-speak .c-breath { animation-duration: .6s; }
-body.j-off .cstate { color: var(--red); }
-body.j-off .c-scan, body.j-off .sweep { opacity: .3; }
-.home h1 { margin: 16px 0 8px; font: 300 clamp(26px, 6.6vw, 42px)/1.15 var(--sans); letter-spacing: -.012em; color: var(--text); }
-.home p { margin: 0 auto; max-width: 46ch; font-size: 15px; color: var(--text-2); }
+.stage { position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.chips { flex: 0 0 auto; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 4px var(--pad) 10px; }
+.chips::-webkit-scrollbar { display: none; }
+.chip { flex: 0 0 auto; min-height: 40px; padding: 0 14px 0 12px; gap: 7px; font-size: 14px; white-space: nowrap; }
+.chip svg.i { width: 17px; height: 17px; color: var(--acc); }
+.chip.on { background: var(--acc-dim); border-color: var(--acc-line); }
+.chip .dot:not(.on):not(.off) { display: none; }
+@media (pointer: coarse) { .chip { min-height: 44px; } }
+.badge { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--acc); color: var(--acc-ink); font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; }
+.badge:empty { display: none; }
+.badge.late { background: var(--red); }
 
-/* ---------- ana menüdeki bölüm listesi ---------- */
-.menu { max-width: 760px; margin: 44px auto 0; }
-.menuhead { display: flex; align-items: center; gap: 14px; margin-bottom: 6px; font: 400 10.5px var(--wide); letter-spacing: .3em; color: var(--text-3); }
-.menuhead::after { content: ""; flex: 1 1 auto; height: 1px; background: var(--line); }
-.items { display: grid; }
-button.item { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto 16px; align-items: center; gap: 14px; width: 100%; min-height: 72px;
-  padding: 12px 4px; text-align: left; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; }
-button.item:hover { background: rgba(142, 205, 240, .04); }
-button.item:active { background: var(--ice-dim); }
-.iic { width: 44px; height: 44px; display: grid; place-items: center; border: 1px solid var(--line-2); border-radius: 12px; color: var(--ice); }
-.it { min-width: 0; }
-.it b { display: block; font: 500 16px/1.3 var(--sans); color: var(--text); }
-.is { display: block; margin-top: 3px; font: 400 13.5px/1.4 var(--sans); color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ic { font: 500 13px var(--mono); letter-spacing: .04em; color: var(--text-2); white-space: nowrap; }
-.ic.alert { color: var(--red); } .ic.warn { color: var(--amber); } .ic.ok { color: var(--green); } .ic.now { color: var(--ice); }
-.chev { width: 16px !important; height: 16px !important; color: var(--text-3); }
+.feed { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 12px; padding: 6px var(--pad) 12px; }
+.feed::before { content: ""; flex: 1 0 0; }   /* kısa konuşmada mesajlar yazma çubuğunun üstünde durur */
+.msg { max-width: 82%; padding: 10px 14px; border-radius: 18px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15.5px; line-height: 1.45; }
+.msg.new { animation: rise .2s var(--ease); }
+.msg.me { align-self: flex-end; background: var(--acc); color: var(--acc-ink); border-bottom-right-radius: 6px; font-weight: 500; }
+.msg.me a { color: var(--acc-ink); text-decoration: underline; }
+.msg.bot { position: relative; align-self: flex-start; max-width: calc(90% - 36px); margin-left: 36px; background: var(--surface); border-top-left-radius: 6px; }
+/* Jarvis'in her cevabının yanında küçük küresi; beklerken döner */
+.msg.bot::before { content: ""; position: absolute; left: -36px; top: 0; width: 28px; height: 28px; border-radius: 50%;
+  background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='9' fill='none' stroke='%233D3649' stroke-width='2' stroke-dasharray='1.6 2.6'/%3E%3Cpath d='M12 3a9 9 0 0 1 9 9' fill='none' stroke='%23B9A4FF' stroke-width='2.4' stroke-linecap='round'/%3E%3Ccircle cx='12' cy='12' r='3' fill='%23B9A4FF'/%3E%3C/svg%3E") center / 18px no-repeat; }
+.msg.bot.wait { color: var(--text-2); }
+.msg.bot.wait::before { animation: spin 1s linear infinite; }
+.msg b, .msg strong { font-weight: 600; }
+.msg code { font: 13.5px ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: var(--acc); }
+.msg.me code { color: var(--acc-ink); }
+.day { align-self: center; padding: 2px 0; font-size: 12px; color: var(--text-3); }
 
-/* ---------- bölüm sayfaları ---------- */
-body[data-view=home] .pages, body[data-view=page] .home, body[data-view=page] .menu { display: none; }
-.pages { max-width: 820px; margin: 0 auto; padding-top: 22px; }
-.panel { display: none; position: relative; min-width: 0; padding-top: 16px; border-top: 1px solid var(--line); }
-.panel.active { display: block; animation: rise .25s var(--ease); }
-.panel::before { content: ""; position: absolute; top: -1px; left: 0; width: 28px; height: 1px; background: var(--ice); }
-.panel h2 { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 22px; min-height: 36px;
-  font: 400 14px var(--wide); letter-spacing: .26em; color: var(--text); }
-.count { display: inline-flex; align-items: center; gap: 10px; white-space: nowrap; font: 500 11px var(--mono); letter-spacing: .08em; color: var(--text-3); }
-.list { list-style: none; margin: 0; padding: 0; }
-.row { display: grid; grid-template-columns: 86px minmax(0, 1fr); gap: 14px; align-items: baseline; padding: 12px 0; border-bottom: 1px solid var(--line); }
-.row:first-child { padding-top: 0; }
-.row:last-child { border-bottom: 0; padding-bottom: 0; }
-.when { font: 500 12px/1.6 var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* ---------- günün özeti: Jarvis'in bugünkü ilk mesajı ---------- */
+.brief { display: flex; flex-direction: column; gap: 12px; }
+.brief .msg { white-space: normal; width: min(calc(100% - 36px), 440px); max-width: none; padding: 12px; }
+.bhi { margin: 0 2px 10px; }
+.bcard { background: var(--surface-2); border-radius: 14px; padding: 0 12px; }
+button.brow { display: flex; width: 100%; min-height: 58px; align-items: center; gap: 10px; padding: 9px 0; border: 0; border-radius: 0; background: none;
+  text-align: left; font-weight: 400; }
+button.brow + button.brow { border-top: 1px solid var(--line-2); }
+button.brow:hover { border-color: var(--line-2); background: none; }
+button.brow:hover .bt b { color: var(--acc); }
+.brow svg.i { width: 18px; height: 18px; color: var(--acc); }
+.bt { flex: 1 1 auto; min-width: 0; }
+.bt b { display: block; font-size: 14.5px; font-weight: 600; line-height: 19px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color .15s var(--ease); }
+.bs { display: block; font-size: 12.5px; line-height: 17px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bv { flex: 0 0 auto; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.bv.soon, .bv.now { color: var(--acc); }
+.bv.late { color: var(--red); }
+
+#micState { flex: 0 0 auto; width: 100%; max-width: calc(var(--col) + 24px); margin: 0 auto; padding: 0 16px 6px; font-size: 13px; line-height: 1.4; color: var(--text-2); }
+#micState:empty { display: none; }
+.composer { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; width: 100%; max-width: calc(var(--col) + 24px); margin: 0 auto;
+  padding: 4px max(12px, env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
+.pill { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; height: 52px; padding: 0 4px 0 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 26px;
+  transition: border-color .15s var(--ease); }
+.pill:focus-within { border-color: var(--acc-line); }
+.pill input[type=text] { flex: 1 1 auto; min-height: 44px; border: 0; background: none; padding: 0 12px; }
+.send { flex: 0 0 auto; width: 44px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--acc); }
+.send:hover { background: var(--acc-dim); }
+.mic { flex: 0 0 auto; width: 52px; height: 52px; min-height: 52px; padding: 0; border-radius: 50%; background: var(--acc); border-color: var(--acc); color: var(--acc-ink);
+  touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.mic:hover { background: #CBBAFF; border-color: #CBBAFF; }
+.mic svg.i { width: 24px; height: 24px; stroke-width: 2; }
+.mic.rec { background: var(--red); border-color: var(--red); animation: rec 1.1s ease-in-out infinite; }
+@keyframes rec { 50% { box-shadow: 0 0 0 8px rgba(255, 138, 128, .2); } }
+body.talking .mic:not(.rec) { box-shadow: 0 0 0 4px var(--acc-dim); }
+
+/* ---------- bölüm sayfası: telefonda sohbetin üstüne gelir, geniş ekranda sağda durur ---------- */
+.sheet { position: absolute; inset: 0; z-index: 30; display: none; overflow-y: auto; overscroll-behavior: contain; background: var(--bg); }
+body[data-view=sheet] .sheet { display: block; animation: rise .22s var(--ease); }
+.sheetbar { position: sticky; top: 0; z-index: 2; padding: 2px var(--pad) 2px; background: var(--bg); }
+.backbtn { position: relative; min-height: 44px; padding: 0 14px 0 6px; gap: 2px; border-color: transparent; background: none; color: var(--acc); font-weight: 600; }
+.backbtn:hover { border-color: transparent; background: var(--acc-dim); }
+.backbtn .bl-d { display: none; }
+.backbtn.unread::after { content: ""; position: absolute; top: 8px; right: 4px; width: 9px; height: 9px; border-radius: 50%; background: var(--acc); }
+.sheetin { padding: 2px max(16px, calc((100% - var(--col)) / 2)) 36px; }
+.panel { display: none; min-width: 0; }
+.panel.active { display: block; }
+.panel h2 { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 4px 0 16px; min-height: 36px; font: 700 26px/1.2 var(--sans); letter-spacing: -.01em; }
+.count { display: inline-flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 500; letter-spacing: 0; color: var(--text-2); white-space: nowrap; }
+.list { list-style: none; margin: 0; padding: 0 14px; background: var(--surface); border-radius: 18px; }
+.row { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 12px; align-items: baseline; padding: 13px 0; border-top: 1px solid var(--line); }
+.row:first-child { border-top: 0; }
+.when { font-size: 13px; font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .what { min-width: 0; overflow-wrap: anywhere; }
-.sub { display: block; margin-top: 3px; font-size: 13.5px; line-height: 1.45; color: var(--text-2); }
-.kind { display: block; margin-bottom: 2px; font: 500 10px var(--mono); letter-spacing: .16em; color: var(--text-3); }
-.row.past { opacity: .4; }
-.row.now .when { color: var(--ice); }
-.row.now .what { color: var(--text); }
+.sub { display: block; margin-top: 2px; font-size: 13.5px; line-height: 1.45; color: var(--text-2); }
+.kind { display: block; margin-bottom: 2px; font-size: 11px; font-weight: 700; letter-spacing: .08em; color: var(--text-3); }
+.row.past { opacity: .45; }
+.row.now .when { color: var(--acc); }
 .row.late .when { color: var(--red); }
-.tag { display: inline-block; margin-left: 8px; padding: 0 6px; border: 1px solid currentColor; border-radius: 3px; font: 500 10px/1.6 var(--mono); letter-spacing: .1em; vertical-align: 2px; }
-.late { color: var(--red); }
-.soon { color: var(--amber); }
-.empty { padding: 2px 0; font-size: 14.5px; color: var(--text-3); }
-.subhead { margin: 20px 0 10px; font: 500 10.5px var(--mono); letter-spacing: .18em; text-transform: uppercase; color: var(--text-3); }
+.tag { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; letter-spacing: .04em; vertical-align: 2px; }
+.tag.late { background: rgba(255, 138, 128, .16); color: var(--red); }
+.tag.soon { background: rgba(255, 197, 107, .16); color: var(--amber); }
+.empty { padding: 16px; font-size: 15px; color: var(--text-2); background: var(--surface); border-radius: 18px; }
+.subhead { margin: 22px 4px 10px; font-size: 12px; font-weight: 700; letter-spacing: .08em; color: var(--text-3); }
 .toast { min-height: 20px; margin-top: 10px; font-size: 14px; color: var(--text-2); }
 .toast:empty { min-height: 0; margin: 0; }
+#menu li { padding: 12px 0; border-top: 1px solid var(--line); }
+#menu li:first-child { border-top: 0; }
 
-/* ---------- düğmeler ve kutular ---------- */
-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 0 14px; cursor: pointer;
-  font: 500 14px/1.2 var(--sans); color: var(--text); background: transparent; border: 1px solid var(--line-2); border-radius: var(--r);
-  transition: border-color .15s var(--ease), background-color .15s var(--ease), color .15s var(--ease); touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
-button:hover { border-color: var(--ice-line); }
-button:active { background: var(--ice-dim); }
-button:disabled { opacity: .4; cursor: default; }
-button.primary { background: var(--ice); border-color: var(--ice); color: #061017; font-weight: 600; }
-button.primary:hover { background: #a6d9f5; }
-.mini { min-height: 30px; padding: 0 10px; font: 500 11px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--ice); border-color: var(--ice-line); white-space: nowrap; flex: 0 0 auto; }
-.mini.warn { color: var(--red); border-color: var(--red); }
-.mini.wide { display: flex; width: 100%; margin-top: 16px; min-height: 40px; }
-@media (pointer: coarse) { .mini { min-height: 36px; } }
-input[type=text], input[type=date] { min-width: 0; min-height: 44px; padding: 0 12px; font: 400 16px var(--sans); color: var(--text);
-  background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--r); outline: none; color-scheme: dark;
-  transition: border-color .15s var(--ease), box-shadow .15s var(--ease); }
-input::placeholder { color: var(--text-3); }
-input[type=text]:focus, input[type=date]:focus { border-color: var(--ice); box-shadow: 0 0 0 3px rgba(142, 205, 240, .14); }
-
-/* ---------- Aklımda, hatırlatmalar, mailler ---------- */
+/* Aklımda, hatırlatmalar, mailler */
 .akform { display: flex; gap: 8px; margin-bottom: 14px; }
 .akform input { flex: 1 1 auto; }
-.ak { display: flex; align-items: center; gap: 14px; padding: 9px 0; border-bottom: 1px solid var(--line); }
-.ak:last-child { border-bottom: 0; }
-.ak .tick { position: relative; flex: 0 0 auto; width: 24px; height: 24px; min-height: 24px; padding: 0; border-radius: 50%; font-size: 13px; color: transparent; }
+#aklimda { padding: 0 14px; background: var(--surface); border-radius: 18px; }
+#aklimda .empty { padding: 16px 0; background: none; }
+.ak { display: flex; align-items: center; gap: 14px; min-height: 52px; padding: 6px 0; border-top: 1px solid var(--line); }
+.ak:first-child { border-top: 0; }
+.ak .tick { position: relative; flex: 0 0 auto; width: 26px; height: 26px; min-height: 26px; padding: 0; border-radius: 50%; border: 2px solid var(--line-2); background: none; font-size: 13px; color: transparent; }
 .ak .tick::after { content: ""; position: absolute; inset: -10px; }
-.ak .tick:hover { color: var(--ice); }
-.ak.done .tick { background: var(--ice); border-color: var(--ice); color: #061017; }
+.ak .tick:hover { color: var(--acc); border-color: var(--acc-line); }
+.ak.done .tick { background: var(--acc); border-color: var(--acc); color: var(--acc-ink); }
 .ak .txt { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .ak.done .txt { text-decoration: line-through; color: var(--text-3); }
-.ak .age { flex: 0 0 auto; font: 500 11px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); }
+.ak .age { flex: 0 0 auto; font-size: 12px; color: var(--text-3); }
 .rem { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-.datebox { margin-bottom: 20px; padding-bottom: 16px; border-bottom: 1px dashed var(--line-2); }
+.datebox { margin-bottom: 18px; }
 .datebox .subhead { margin-top: 0; }
-.mail b { display: block; font-weight: 500; }
+.mail b { display: block; font-weight: 600; }
 .mailpre { margin-top: 6px; font-size: 14px; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .mail .mini { margin-top: 10px; }
-.mailtext { margin-top: 10px; padding: 12px 14px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.65;
-  background: var(--surface); border-left: 1px solid var(--ice); max-height: 60vh; overflow-y: auto; }
-#menu li { padding: 9px 0; border-bottom: 1px solid var(--line); }
-#menu li:first-child { padding-top: 0; }
-#menu li:last-child { border-bottom: 0; }
+.mailtext { margin-top: 10px; padding: 12px 14px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.6;
+  background: var(--surface-2); border-radius: 12px; max-height: 60vh; overflow-y: auto; }
 
-/* ---------- bilgisayar ---------- */
-.pcbox { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+/* bilgisayar */
+.pcbox { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; padding: 14px 16px; background: var(--surface); border-radius: 18px; }
 .actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.actions button { min-height: 48px; }
+.actions button { min-height: 54px; border-radius: 16px; }
 
-/* ---------- anı defteri kartı ---------- */
-.anibox { display: flex; gap: 18px; align-items: center; margin-bottom: 16px; }
+/* anı defteri kartı */
+.anibox { display: flex; gap: 18px; align-items: center; margin-bottom: 14px; padding: 16px; background: var(--surface); border-radius: 18px; }
 .anithumb { flex: 0 0 auto; width: 62px; height: 74px; padding: 4px 4px 12px; background: #ece6d8; transform: rotate(-3deg);
   box-shadow: 0 8px 20px rgba(0, 0, 0, .55); display: grid; place-items: center; font: 700 26px "Caveat", cursive; color: #9a8a74; }
 .anithumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -250,89 +250,36 @@ input[type=text]:focus, input[type=date]:focus { border-color: var(--ice); box-s
 .aniwarn { color: var(--amber); font-size: 14px; }
 .aniwarn:empty { display: none; }
 
-footer { margin-top: 40px; text-align: center; font: 500 11px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--text-3); }
-
-/* ---------- sohbet: ana menüde Jarvis'in altında, bölüm sayfalarında ekranın altında ---------- */
-.dock { position: fixed; left: 0; right: 0; bottom: var(--kb, 0px); z-index: 40; pointer-events: none;
-  padding: 22px max(12px, env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
-  background: linear-gradient(to top, var(--bg) 55%, rgba(7, 9, 11, 0)); }
-.dockin { max-width: 760px; margin: 0 auto; pointer-events: auto; overflow: hidden; background: var(--surface); border: 1px solid var(--line-2);
-  border-radius: 14px; box-shadow: 0 -12px 44px rgba(0, 0, 0, .5); transition: border-color .15s var(--ease); }
-.dockin:focus-within { border-color: var(--ice-line); }
-.convo { display: none; border-bottom: 1px solid var(--line); }
-.dock.open .convo { display: block; animation: rise .22s var(--ease); }
-body[data-view=home] .dock { position: relative; left: auto; right: auto; bottom: auto; z-index: 1; margin-top: 26px; padding: 0; background: none; }
-body[data-view=home] .dockin { box-shadow: none; }
-body[data-view=home] .convo { display: block; animation: none; }
-body[data-view=home] #convoToggle { display: none; }
-.quick { display: flex; gap: 6px; }
-.chatlog { display: flex; flex-direction: column; gap: 10px; max-height: min(50vh, 460px); max-height: min(calc(var(--vvh, 100vh) * .45), 460px);
-  overflow-y: auto; overscroll-behavior: contain; padding: 14px; text-align: left; }
-body[data-view=home] .chatlog { max-height: min(40vh, 380px); }
-.dockbar { display: flex; gap: 6px; padding: 8px 8px 0; overflow-x: auto; scrollbar-width: none; }
-.dockbar::-webkit-scrollbar { display: none; }
-.chip { position: relative; flex: 0 0 auto; min-height: 34px; padding: 0 12px 0 10px; gap: 7px; border-radius: 999px; white-space: nowrap;
-  font: 500 13.5px/1 var(--sans); color: var(--text-2); }
-.chip:hover { color: var(--text); }
-.chip svg.i { width: 16px; height: 16px; }
-.chip .jx { width: 18px; height: 18px; }
-.chip .caret { width: 14px; height: 14px; margin-left: -2px; color: var(--text-3); transition: transform .2s var(--ease); }
-.dock.open #convoToggle { color: var(--ice); border-color: var(--ice-line); background: var(--ice-dim); }
-.dock.open #convoToggle .caret { color: var(--ice); transform: rotate(180deg); }
-#convoToggle.unread::after { content: ""; position: absolute; top: -2px; right: -2px; width: 10px; height: 10px; border-radius: 50%;
-  background: var(--ice); border: 2px solid var(--surface); }
-@media (pointer: coarse) { .chip { min-height: 38px; } }
-.msg { max-width: 86%; padding: 9px 12px; border-radius: 12px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.5; }
-.msg.me { align-self: flex-end; background: var(--ice-dim); border: 1px solid rgba(142, 205, 240, .24); border-bottom-right-radius: 4px; }
-.msg.bot { position: relative; align-self: flex-start; max-width: calc(86% - 32px); margin-left: 32px; background: var(--surface-2); border: 1px solid var(--line); border-bottom-left-radius: 4px; }
-/* Jarvis'in her cevabının yanında küçük simgesi; beklerken döner */
-.msg.bot::before { content: ""; position: absolute; left: -32px; top: 4px; width: 22px; height: 22px;
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='none' stroke='%23707e87' stroke-width='2.4' stroke-dasharray='1 2.665'/%3E%3Cpath d='M16 4a12 12 0 0 1 12 12' fill='none' stroke='%238ecdf0' stroke-width='2.4' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='16' r='4.2' fill='%238ecdf0'/%3E%3C/svg%3E") center / contain no-repeat; }
-.msg.bot.wait::before { animation: spin 1s linear infinite; }
-.msg.wait { color: var(--text-3); }
-.msg code { font: 13px var(--mono); color: var(--ice); }
-#micState { margin: 0; padding: 8px 14px 0; font-size: 13px; text-align: left; }
-#micState:empty { display: none; }
-.chatform { display: flex; align-items: center; gap: 4px; padding: 6px; }
-.chatform input[type=text] { flex: 1 1 auto; border: 0; background: transparent; padding: 0 10px; }
-.chatform input[type=text]:focus { box-shadow: none; }
-.ico { width: 44px; min-height: 44px; padding: 0; border-color: transparent; color: var(--text-2); }
-.ico:hover { color: var(--text); border-color: var(--line-2); }
-.ico.primary { color: #061017; border-color: var(--ice); }
-.ico.primary:hover { color: #061017; }
-.mic { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-.mic.rec { color: var(--red); border-color: var(--red); background: rgba(239, 107, 92, .12); animation: rec 1.1s ease-in-out infinite; }
-body.talking .mic:not(.rec) { color: var(--ice); border-color: var(--ice); background: var(--ice-dim); }
-@keyframes rec { 50% { border-color: rgba(239, 107, 92, .25); } }
-
 /* ---------- giriş ve "bulundu" ---------- */
-.gate { min-height: 82vh; min-height: 82dvh; max-width: 456px; margin: 0 auto; display: grid; align-content: center; justify-items: center; gap: 8px; text-align: center; }
-.gate .brand { margin-bottom: 28px; }
-.gate h1 { margin: 0; font: 400 12px var(--wide); letter-spacing: .3em; color: var(--text-2); }
-.gate p { margin: 6px 0 0; color: var(--text-2); }
-.gate form { display: flex; gap: 8px; width: 100%; margin-top: 18px; }
-.gate input { flex: 1 1 auto; text-align: center; font: 500 18px var(--mono); letter-spacing: .2em; text-transform: uppercase; }
+.gate { position: fixed; inset: 0; overflow-y: auto; display: grid; align-content: center; justify-items: center; gap: 8px; padding: 24px; text-align: center; }
+.gorb { width: 76px; height: 76px; margin-bottom: 18px; border-radius: 50%; background: var(--surface); display: grid; place-items: center; }
+.gorb .orb { width: 56px; height: 56px; }
+.gate h1 { margin: 0; font: 700 26px/1.2 var(--sans); }
+.gate p { margin: 6px 0 0; max-width: 380px; color: var(--text-2); }
+.gate form { display: flex; gap: 8px; width: 100%; max-width: 380px; margin-top: 18px; }
+.gate input { flex: 1 1 auto; text-align: center; font-weight: 600; letter-spacing: .18em; text-transform: uppercase; }
 /* Bağlanırken: giriş kayıtlı, kod kutusu gizli */
 .gate .wait-only { display: none; }
 .gate.wait .wait-only { display: block; }
 .gate.wait .login-only { display: none; }
 .gate #gateRetry { margin-top: 18px; }
-.found { position: fixed; inset: 0; z-index: 90; display: grid; place-content: center; gap: 12px; padding: 24px; text-align: center; background: rgba(7, 9, 11, .95); }
-.found b { font: 400 20px var(--wide); letter-spacing: .32em; color: var(--ice); }
+.found { position: fixed; inset: 0; z-index: 90; display: grid; place-content: center; gap: 12px; padding: 24px; text-align: center; background: rgba(20, 18, 24, .96); }
+.found b { font: 700 30px var(--sans); color: var(--acc); }
 .found span { color: var(--text-2); }
 
 /* ---------- Anı defteri: sayfaları çevrilen kâğıt defter ---------- */
 .bookwrap { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
   padding: calc(10px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom)); overflow: hidden;
-  background: radial-gradient(900px 700px at 50% 45%, #121a20, var(--bg) 70%); }
+  background: radial-gradient(900px 700px at 50% 45%, #221d2b, var(--bg) 70%); }
 .bookwrap.show { animation: bookin .35s var(--ease); }
 @keyframes bookin { from { opacity: 0; transform: scale(.97); } }
 .booktop, .bookbar { width: min(100%, 520px); display: flex; justify-content: space-between; align-items: center; gap: 10px; }
-.booktop { font: 400 11px var(--wide); letter-spacing: .2em; color: var(--text-2); }
-.bookbar input { flex: 1 1 auto; accent-color: #8ecdf0; }
+.booktop { font-size: 12px; font-weight: 700; letter-spacing: .14em; color: var(--text-2); }
+.quick { display: flex; gap: 6px; }
+.bookbar input { flex: 1 1 auto; accent-color: #B9A4FF; }
 .bookbar .mini { min-width: 44px; min-height: 40px; font-size: 18px; }
-.bookhint { font: 500 11px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--text-3); }
-.stage { touch-action: none; -webkit-user-select: none; user-select: none; padding-left: 6px; }
+.bookhint { font-size: 12px; color: var(--text-3); }
+.stage2 { touch-action: none; -webkit-user-select: none; user-select: none; padding-left: 6px; }
 .book { position: relative; width: min(86vw, 430px, calc((100vh - 190px) * .72)); aspect-ratio: 3 / 4.15; perspective: 2200px; }
 .book::before { content: ""; position: absolute; inset: 6px -6px -6px 6px; background: #d9cdb4; border-radius: 3px 10px 10px 3px; box-shadow: 0 30px 60px rgba(0, 0, 0, .65); }
 .leaf { position: absolute; inset: 0; transform-origin: left center; transform-style: preserve-3d; -webkit-transform-style: preserve-3d;
@@ -354,53 +301,55 @@ body.talking .mic:not(.rec) { color: var(--ice); border-color: var(--ice); backg
 .polaroid .ph { width: 100%; aspect-ratio: 4 / 5; background: #e9e2d3 center / cover no-repeat; }
 .polaroid.wide .ph { aspect-ratio: 4 / 3; }
 .polaroid::before, .polaroid::after { content: ""; position: absolute; top: -10px; width: 70px; height: 22px; box-shadow: 0 1px 3px rgba(0, 0, 0, .12); }
-.polaroid::before { left: -14px; transform: rotate(-32deg); background: rgba(142, 205, 240, .42); }
-.polaroid::after { right: -14px; transform: rotate(30deg); background: rgba(230, 174, 76, .42); }
+.polaroid::before { left: -14px; transform: rotate(-32deg); background: rgba(185, 164, 255, .45); }
+.polaroid::after { right: -14px; transform: rotate(30deg); background: rgba(255, 197, 107, .45); }
 .pcap { position: relative; max-height: 3.4em; overflow: hidden; overflow-wrap: anywhere; font: 500 25px/1.12 "Caveat", cursive; text-align: center; color: #2f2620; }
 .pnum { position: absolute; bottom: 10px; right: 16px; font: 500 18px "Caveat", cursive; color: #9a8570; }
-.pdel { position: absolute; top: 8px; right: 8px; z-index: 2; background: rgba(255, 255, 255, .55); color: #8a5a4a; border-color: rgba(138, 90, 74, .35); }
+.pdel { position: absolute; top: 8px; right: 8px; z-index: 2; background: rgba(255, 255, 255, .55); color: #8a5a4a; border: 1px solid rgba(138, 90, 74, .35); }
 .pdel.warn { background: #fff; color: #c0392b; border-color: #c0392b; }
 .pend { justify-content: center; gap: 14px; text-align: center; }
 .pend .big2 { position: relative; font: 700 34px/1.1 "Caveat", cursive; color: #4b3a2e; }
-.pend button { position: relative; color: #2b5d74; border-color: rgba(43, 93, 116, .45); background: rgba(255, 255, 255, .55); }
-.cover { background: radial-gradient(120% 90% at 30% 20%, #1b242b, #0a0e11 70%); color: var(--ice); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; }
-.cover::before { content: ""; position: absolute; inset: 14px 14px 14px 22px; border: 1px solid rgba(142, 205, 240, .28); border-radius: 3px; pointer-events: none; }
+.pend button { position: relative; color: #4a3a86; border-color: rgba(74, 58, 134, .4); background: rgba(255, 255, 255, .55); }
+.cover { background: radial-gradient(120% 90% at 30% 20%, #2a2335, #120f17 70%); color: var(--acc); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; }
+.cover::before { content: ""; position: absolute; inset: 14px 14px 14px 22px; border: 1px solid rgba(185, 164, 255, .3); border-radius: 3px; pointer-events: none; }
 .cover::after { background: linear-gradient(to right, rgba(0, 0, 0, .45), rgba(0, 0, 0, 0) 9%) !important; opacity: 1 !important; }
-.cover .crest { width: 84px; height: 84px; border-radius: 50%; border: 1px solid var(--ice-line); display: grid; place-items: center; font: 400 28px var(--wide); color: var(--text); }
-.cover h3 { margin: 0; font: 400 17px var(--wide); letter-spacing: .32em; color: var(--text); }
-.cover p { margin: 0; font: 500 26px "Caveat", cursive; color: #cfe6f2; }
-.cover .meta { font: 500 11px var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--text-3); }
+.cover .crest { width: 84px; height: 84px; border-radius: 50%; border: 1px solid var(--acc-line); display: grid; place-items: center; font: 700 30px var(--sans); color: var(--text); }
+.cover h3 { margin: 0; font: 700 17px var(--sans); letter-spacing: .26em; color: var(--text); }
+.cover p { margin: 0; font: 500 26px "Caveat", cursive; color: #ddd2ff; }
+.cover .meta { font-size: 12px; font-weight: 600; letter-spacing: .1em; color: var(--text-2); }
 .pback { justify-content: center; }
-.pback .mark { position: relative; font: 400 56px var(--wide); letter-spacing: 0; color: rgba(75, 58, 46, .08); }
+.pback .mark { position: relative; font: 700 56px var(--sans); color: rgba(75, 58, 46, .08); }
 
-@media (min-width: 960px) {
-  .wrap { padding-left: 32px; padding-right: 32px; }
-  .home { padding-top: 30px; }
-  .core { width: 380px; }
-  .menu { max-width: none; }
-  .items { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-  button.item { border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; min-height: 86px; }
-  button.item:hover { border-color: var(--ice-line); }
-  .pages { padding-top: 34px; }
+/* ---------- geniş ekran: sohbet ortada, bölüm sayfası sağda yan panel ---------- */
+@media (min-width: 1000px) {
+  body[data-view=sheet] #app { right: 460px; }
+  .sheet { position: fixed; top: 0; right: 0; bottom: 0; left: auto; width: 460px; border-left: 1px solid var(--line); background: var(--side); }
+  body[data-view=sheet] .sheet { animation: none; }
+  .sheetbar { padding: calc(8px + env(safe-area-inset-top)) 14px 2px; background: var(--side); }
+  .sheetin { padding: 2px 20px 36px; }
+  .backbtn .bl-m { display: none; }
+  .backbtn .bl-d { display: inline; }
+  #app { left: 232px; }
+  .chips { position: fixed; top: 0; bottom: 0; left: 0; width: 232px; flex-direction: column; gap: 2px; overflow-x: hidden; overflow-y: auto;
+    padding: calc(20px + env(safe-area-inset-top)) 12px 16px; border-right: 1px solid var(--line); background: var(--side); }
+  .chips::before { content: "Bölümler"; padding: 0 12px 10px; font-size: 12px; font-weight: 700; letter-spacing: .08em; color: var(--text-3); }
+  .chip { justify-content: flex-start; min-height: 44px; border-color: transparent; background: none; border-radius: 12px; }
+  .chip:hover { background: var(--surface); border-color: transparent; }
+  .chip.on { background: var(--acc-dim); border-color: transparent; }
+  .chip .badge, .chip .dot { margin-left: auto; }
 }
-@media (max-width: 420px) {
-  .row { grid-template-columns: 74px minmax(0, 1fr); gap: 12px; }
-  .stat .lbl { display: none; }
-  body[data-view=page] .brand .bt { display: none; }
-}
-/* "Hareketi azalt" açıkken (Windows'ta animasyonlar kapalıyken de böyle görünür) geçişler ve açılma efektleri durur;
-   Jarvis'in kendi yavaş dönüşleri kullanıcı isteğiyle sürer. */
+/* "Hareketi azalt" açıkken geçişler ve açılma efektleri durur; Jarvis'in kendi yavaş dönüşleri sürer. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: .01ms !important; }
-  .panel.active, .dock.open .convo, .syspanel, .bookwrap.show, .mic.rec { animation: none !important; }
+  .msg.new, .sheet, .syspanel, .bookwrap.show, .mic.rec, body[data-view=sheet] .sheet { animation: none !important; }
 }
 </style>
 </head>
-<body data-view="home">
-<div id="gate" class="wrap gate hidden">
-  <div class="brand"><svg class="jx" viewBox="0 0 32 32" aria-hidden="true"><circle class="jx-r" cx="16" cy="16" r="14"/><g class="jx-s"><path class="jx-a" d="M16 4a12 12 0 0 1 12 12"/></g><circle class="jx-c" cx="16" cy="16" r="4.2"/></svg>JARVIS</div>
-  <h1 class="login-only">GİRİŞ</h1>
-  <h1 class="wait-only">BAĞLANIYOR</h1>
+<body data-view="chat">
+<div id="gate" class="gate hidden">
+  <div class="gorb"><svg class="orb" viewBox="0 0 40 40" aria-hidden="true"><circle class="o-ring" cx="20" cy="20" r="15"/><g class="o-spin"><path class="o-arc" d="M20 5a15 15 0 0 1 15 15"/></g><circle class="o-core" cx="20" cy="20" r="4.5"/></svg></div>
+  <h1 class="login-only">Jarvis'e giriş</h1>
+  <h1 class="wait-only">Bağlanıyor</h1>
   <p id="gateText" class="login-only">Telegram'da Jarvis'e <b>/panel</b> yaz ve gelen kodu buraya gir.</p>
   <p class="wait-only">Jarvis'e şu an ulaşılamadı, kendiliğinden yeniden deniyorum. Girişin kayıtlı, kod gerekmez.</p>
   <button type="button" id="gateRetry" class="wait-only">Şimdi dene</button>
@@ -413,13 +362,14 @@ body.talking .mic:not(.rec) { color: var(--ice); border-color: var(--ice); backg
 
 <div id="app" class="hidden">
   <header class="top">
-    <div class="wrap topin">
-      <div class="topl">
-        <button type="button" class="back" id="back" aria-label="Ana menüye dön"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>Menü</button>
-        <button type="button" class="brand" id="brandBtn" aria-label="Jarvis ana menü"><svg class="jx" viewBox="0 0 32 32" aria-hidden="true"><circle class="jx-r" cx="16" cy="16" r="14"/><g class="jx-s"><path class="jx-a" d="M16 4a12 12 0 0 1 12 12"/></g><circle class="jx-c" cx="16" cy="16" r="4.2"/></svg><span class="bt">JARVIS</span></button>
+    <div class="topin">
+      <button type="button" class="core" id="core" aria-label="Jarvis'le sesli konuş" title="Dokun ve konuş; Jarvis susunca cevaplar"><svg class="orb" viewBox="0 0 40 40" aria-hidden="true"><circle class="o-ripple" cx="20" cy="20" r="9"/><circle class="o-ring" cx="20" cy="20" r="15"/><g class="o-spin"><path class="o-arc" d="M20 5a15 15 0 0 1 15 15"/></g><circle class="o-core" cx="20" cy="20" r="4.5"/></svg></button>
+      <div class="who">
+        <h1>Jarvis</h1>
+        <div class="state" aria-live="polite"><span class="dot" id="dotLive"></span><span id="coreState">Bağlanıyor</span></div>
       </div>
       <details class="sys" id="sys">
-        <summary aria-label="Sistem durumu ve ayarlar"><span class="stat"><span class="dot" id="dotLive"></span><span class="lbl">Canlı</span></span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary>
+        <summary aria-label="Menü ve ayarlar"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h16"/><path d="M4 16h16"/></svg></summary>
         <div class="syspanel">
           <div class="sysrow"><span class="dot" id="dotCanvas"></span>Canvas</div>
           <div class="sysrow"><span class="dot" id="dotPc"></span>Bilgisayar</div>
@@ -429,125 +379,98 @@ body.talking .mic:not(.rec) { color: var(--ice); border-color: var(--ice); backg
           <button type="button" id="voicePick" class="keep" title="Türkçe sesler arasında geçer">Ses: otomatik</button>
           <button type="button" id="findPhone">Telefonumu bul</button>
           <button type="button" id="refresh">Yenile</button>
+          <p class="foot" id="foot"></p>
         </div>
       </details>
     </div>
   </header>
 
-  <div class="wrap">
-    <section class="home" id="home">
-      <div class="date" id="date"></div>
-      <div class="core" id="core" role="button" tabindex="0" aria-label="Jarvis'le sesli konuş">
-        <div class="halo"></div>
-        <div class="sweep"></div>
-        <svg class="coresvg" viewBox="0 0 400 400" aria-hidden="true">
-          <defs><radialGradient id="discG" cx="50%" cy="42%" r="60%"><stop offset="0" stop-color="#111b22"/><stop offset="1" stop-color="#07090b"/></radialGradient></defs>
-          <g class="c-ticks"><circle class="t-min" cx="200" cy="200" r="188"/><circle class="t-maj" cx="200" cy="200" r="188"/></g>
-          <circle class="c-line" cx="200" cy="200" r="172"/>
-          <g class="c-seg"><circle class="seg" cx="200" cy="200" r="160"/></g>
-          <g class="c-dots"><circle class="dots" cx="200" cy="200" r="147"/></g>
-          <circle class="c-track" cx="200" cy="200" r="134"/>
-          <circle class="c-sec" id="secArc" cx="200" cy="200" r="134" transform="rotate(-90 200 200)"/>
-          <g class="c-scan"><circle class="scan" cx="200" cy="200" r="120"/></g>
-          <g class="c-think"><circle class="think" cx="200" cy="200" r="120"/></g>
-          <circle class="c-ripple" cx="200" cy="200" r="104"/>
-          <circle class="c-ripple r2" cx="200" cy="200" r="104"/>
-          <circle class="c-breath" cx="200" cy="200" r="104"/>
-          <circle class="c-disc" cx="200" cy="200" r="98"/>
-        </svg>
-        <div class="cface"><div class="cname">JARVIS</div><div class="clock" id="clock">--:--</div><div class="cstate" id="coreState">HAZIR</div></div>
-      </div>
-      <h1 id="greet">Sistemler hazırlanıyor</h1>
-      <p id="summary">Veriler yükleniyor…</p>
-    </section>
-
-    <div class="dock" id="dock">
-      <div class="dockin">
-        <div class="convo" id="convo">
-          <div class="chatlog" id="chatlog" aria-live="polite"></div>
-        </div>
-        <div class="toast" id="micState" aria-live="polite"></div>
-        <div class="dockbar">
-          <button type="button" class="chip" id="convoToggle" aria-expanded="false" aria-controls="convo" title="Konuşma geçmişini aç ya da kapat"><svg class="jx" viewBox="0 0 32 32" aria-hidden="true"><circle class="jx-r" cx="16" cy="16" r="14"/><g class="jx-s"><path class="jx-a" d="M16 4a12 12 0 0 1 12 12"/></g><circle class="jx-c" cx="16" cy="16" r="4.2"/></svg>Sohbet<svg class="i caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6"/></svg></button>
-          <button type="button" class="chip" id="bus" title="Yakınımdaki durağa gelen otobüsler (konumunu bir kez kullanır)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="15" rx="3"/><path d="M5 11h14"/><path d="M8 18v3"/><path d="M16 18v3"/><path d="M8.5 14.5h.01"/><path d="M15.5 14.5h.01"/></svg>Otobüs</button>
-          <button type="button" class="chip" id="tram" title="Yakınımdaki tramvay durağı (konumunu bir kez kullanır)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 2h8"/><path d="M12 2v4"/><rect x="6" y="6" width="12" height="12" rx="3"/><path d="M6 12h12"/><path d="M9 18l-2 3"/><path d="M15 18l2 3"/></svg>Tramvay</button>
-        </div>
-        <form class="chatform" id="chatForm" autocomplete="off">
-          <input type="text" id="chatInput" placeholder="Jarvis'e yaz…" maxlength="1000" aria-label="Jarvis'e mesaj" enterkeyhint="send">
-          <button type="button" id="mic" class="ico mic" aria-label="Basılı tut ve konuş" title="Basılı tut ve konuş (ya da dokun, konuş, yeniden dokun)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M18.5 11a6.5 6.5 0 0 1-13 0"/><path d="M12 17.5V21"/></svg></button>
-          <button type="submit" class="ico primary" aria-label="Gönder"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5"/><path d="M5.5 11.5L12 5l6.5 6.5"/></svg></button>
-        </form>
-      </div>
-    </div>
-
-    <nav class="menu" id="menuList" aria-label="Bölümler">
-      <div class="menuhead">BÖLÜMLER</div>
-      <div class="items">
-        <button type="button" class="item" data-go="s-bugun"><span class="iic"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18"/><path d="M8 3v4"/><path d="M16 3v4"/></svg></span><span class="it"><b>Bugün</b><span class="is" id="mBugun">Dersler</span></span><span class="ic" id="nBugun"></span><svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
-        <button type="button" class="item" data-go="s-odev"><span class="iic"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 14l2 2 4-4"/></svg></span><span class="it"><b>Ödevler</b><span class="is" id="mOdev">Canvas ödevleri</span></span><span class="ic" id="nOdev"></span><svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
-        <button type="button" class="item" data-go="s-yakin"><span class="iic"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5"/><path d="M9 2h6"/></svg></span><span class="it"><b>Yaklaşanlar</b><span class="is" id="mYakin">Tarihler ve randevular</span></span><span class="ic" id="nYakin"></span><svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
-        <button type="button" class="item" data-go="s-hatir"><span class="iic"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/></svg></span><span class="it"><b>Hatırlatmalar</b><span class="is" id="mHatir">Bekleyen hatırlatmalar</span></span><span class="ic" id="nHatir"></span><svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
-        <button type="button" class="item" data-go="s-mail"><span class="iic"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg></span><span class="it"><b>Son mailler</b><span class="is" id="mMail">Okul maili ve duyurular</span></span><span class="ic" id="nMail"></span><svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
-        <button type="button" class="item" data-go="s-akl"><span class="iic"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6h10"/><path d="M10 12h10"/><path d="M10 18h10"/><path d="M4 6l1.2 1.2L7 5"/><path d="M4 12l1.2 1.2L7 11"/><path d="M4 18l1.2 1.2L7 17"/></svg></span><span class="it"><b>Aklımda</b><span class="is" id="mAkl">Saati olmayan yapılacaklar</span></span><span class="ic" id="nAkl"></span><svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
-        <button type="button" class="item" data-go="s-yemek"><span class="iic"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v18"/><path d="M4 3v5a3 3 0 0 0 6 0V3"/><path d="M17 21V3c-2.2 0-3.5 2.6-3.5 6.5S15 14 17 14"/></svg></span><span class="it"><b>Yemekhane</b><span class="is" id="mYemek">Günün menüsü</span></span><span class="ic" id="nYemek"></span><svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
-        <button type="button" class="item" data-go="s-pc"><span class="iic"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8"/><path d="M12 16v4"/></svg></span><span class="it"><b>Bilgisayar</b><span class="is" id="mPc">Kilitle, uyut, ses</span></span><span class="ic" id="nPc"></span><svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
-        <button type="button" class="item" data-go="s-ani"><span class="iic"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11"/></svg></span><span class="it"><b>Anı defteri</b><span class="is" id="mAni">Her güne bir fotoğraf</span></span><span class="ic" id="nAni"></span><svg class="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
-      </div>
+  <div class="stage">
+    <nav class="chips" aria-label="Bölümler">
+      <button type="button" class="chip" id="bus" title="Yakınımdaki durağa gelen otobüsler (konumunu bir kez kullanır)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="15" rx="3"/><path d="M5 11h14"/><path d="M8 18v3"/><path d="M16 18v3"/></svg>Otobüs</button>
+      <button type="button" class="chip" id="tram" title="Yakınımdaki tramvay durağı (konumunu bir kez kullanır)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 2h8"/><path d="M12 2v4"/><rect x="6" y="6" width="12" height="12" rx="3"/><path d="M6 12h12"/><path d="M9 18l-2 3"/><path d="M15 18l2 3"/></svg>Tramvay</button>
+      <button type="button" class="chip" data-go="s-bugun"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18"/><path d="M8 3v4"/><path d="M16 3v4"/></svg>Dersler</button>
+      <button type="button" class="chip" data-go="s-odev"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 14l2 2 4-4"/></svg>Ödevler<span class="badge" id="nOdev"></span></button>
+      <button type="button" class="chip" data-go="s-yakin"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5"/><path d="M9 2h6"/></svg>Yaklaşanlar</button>
+      <button type="button" class="chip" data-go="s-hatir"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/></svg>Hatırlatmalar<span class="badge" id="nHatir"></span></button>
+      <button type="button" class="chip" data-go="s-mail"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>Mailler</button>
+      <button type="button" class="chip" data-go="s-akl"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 6h10"/><path d="M10 12h10"/><path d="M10 18h10"/><path d="M4 6l1.2 1.2L7 5"/><path d="M4 12l1.2 1.2L7 11"/><path d="M4 18l1.2 1.2L7 17"/></svg>Aklımda<span class="badge" id="nAkl"></span></button>
+      <button type="button" class="chip" data-go="s-yemek"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v18"/><path d="M4 3v5a3 3 0 0 0 6 0V3"/><path d="M17 21V3c-2.2 0-3.5 2.6-3.5 6.5S15 14 17 14"/></svg>Yemek</button>
+      <button type="button" class="chip" data-go="s-pc"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8"/><path d="M12 16v4"/></svg>Bilgisayar<span class="dot" id="nPc"></span></button>
+      <button type="button" class="chip" data-go="s-ani"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11"/></svg>Anı defteri</button>
     </nav>
 
-    <main class="pages" id="pages">
-      <section class="panel" id="s-bugun"><h2>BUGÜN <span class="count" id="cLessons"></span></h2><div id="lessons"></div></section>
-      <section class="panel" id="s-odev"><h2>ÖDEVLER <span class="count" id="cHomework"></span></h2><div id="homework"></div></section>
-      <section class="panel" id="s-yakin"><h2>YAKLAŞANLAR <span class="count" id="cUpcoming"></span></h2><div id="upcoming"></div></section>
-      <section class="panel" id="s-hatir"><h2>HATIRLATMALAR <span class="count"><span id="cReminders"></span><button type="button" class="mini" id="addReminder">+ Ekle</button></span></h2><div id="reminders"></div></section>
-      <section class="panel" id="s-mail"><h2>SON MAİLLER <span class="count" id="cMails"></span></h2><div id="mails"></div></section>
-      <section class="panel" id="s-akl"><h2>AKLIMDA <span class="count" id="cAklimda"></span></h2>
-        <form class="akform" id="akForm" autocomplete="off">
-          <input type="text" id="akInput" placeholder="Aklında kalsın: süt al, kitabı iade et…" maxlength="300" aria-label="Aklımda listesine ekle">
-          <button type="submit">Ekle</button>
-        </form>
-        <div class="toast" id="akState" aria-live="polite"></div>
-        <div id="aklimda"></div>
-      </section>
-      <section class="panel" id="s-yemek"><h2>YEMEKHANE</h2><div id="menu"></div></section>
-      <section class="panel" id="s-pc"><h2>BİLGİSAYAR</h2>
-        <div class="pcbox"><span class="dot" id="pcDot"></span><span id="pcText">Bilinmiyor</span></div>
-        <div class="actions">
-          <button type="button" data-is="kilitle">Kilitle</button>
-          <button type="button" data-is="ekran">Ekran</button>
-          <button type="button" data-is="uyku">Uyku</button>
-          <button type="button" data-is="ses" data-arg="kis" aria-label="Sesi kıs">Ses −</button>
-          <button type="button" data-is="medya" data-arg="oynat" aria-label="Müziği oynat ya da duraklat"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l9-7z"/><path d="M17 5v14"/><path d="M21 5v14"/></svg></button>
-          <button type="button" data-is="ses" data-arg="ac" aria-label="Sesi aç">Ses +</button>
-        </div>
-        <div class="toast" id="toast"></div>
-      </section>
-      <section class="panel" id="s-ani"><h2>ANI DEFTERİ <span class="count" id="cAni"></span></h2>
-        <div class="anibox">
-          <div class="anithumb" id="aniThumb">J</div>
-          <div class="anitext"><div id="aniStatus">Her güne bir fotoğraf</div><div class="sub" id="aniSub"></div></div>
-        </div>
-        <div class="anibtns"><button type="button" id="aniAdd">Bugünü ekle</button><button type="button" id="aniOpen">Defteri aç</button></div>
-        <form class="aniform hidden" id="aniForm" autocomplete="off">
-          <img id="aniPreview" alt="Seçilen fotoğraf">
-          <input type="text" id="aniCap" maxlength="200" placeholder="Bugün nasıldı? (isteğe bağlı)" aria-label="Fotoğrafın notu">
-          <div class="anirow"><input type="date" id="aniDay" aria-label="Gün"><button type="submit" id="aniSave" class="primary">Kaydet</button><button type="button" id="aniCancel">Vazgeç</button></div>
-          <div class="aniwarn" id="aniWarn"></div>
-        </form>
-        <div class="toast" id="aniState" aria-live="polite"></div>
-        <input type="file" id="aniFile" accept="image/*" class="hidden">
-      </section>
+    <main class="feed" id="chatlog" aria-live="polite">
+      <div class="brief hidden" id="brief">
+        <div class="day" id="briefDay">Bugün</div>
+        <div class="msg bot"><p class="bhi" id="briefHi">Günün özeti:</p><div class="bcard" id="briefRows"></div></div>
+      </div>
     </main>
-    <footer id="foot"></footer>
+
+    <section class="sheet" id="sheet" aria-label="Bölüm">
+      <div class="sheetbar"><button type="button" class="backbtn" id="back" aria-label="Sohbete dön"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg><span class="bl-m">Sohbet</span><span class="bl-d">Kapat</span></button></div>
+      <div class="sheetin">
+        <section class="panel" id="s-bugun"><h2>Dersler <span class="count" id="cLessons"></span></h2><div id="lessons"></div></section>
+        <section class="panel" id="s-odev"><h2>Ödevler <span class="count" id="cHomework"></span></h2><div id="homework"></div></section>
+        <section class="panel" id="s-yakin"><h2>Yaklaşanlar <span class="count" id="cUpcoming"></span></h2><div id="upcoming"></div></section>
+        <section class="panel" id="s-hatir"><h2>Hatırlatmalar <span class="count"><span id="cReminders"></span><button type="button" class="mini" id="addReminder">+ Ekle</button></span></h2><div id="reminders"></div></section>
+        <section class="panel" id="s-mail"><h2>Son mailler <span class="count" id="cMails"></span></h2><div id="mails"></div></section>
+        <section class="panel" id="s-akl"><h2>Aklımda <span class="count" id="cAklimda"></span></h2>
+          <form class="akform" id="akForm" autocomplete="off">
+            <input type="text" id="akInput" placeholder="Aklında kalsın: süt al, kitabı iade et…" maxlength="300" aria-label="Aklımda listesine ekle">
+            <button type="submit">Ekle</button>
+          </form>
+          <div class="toast" id="akState" aria-live="polite"></div>
+          <div id="aklimda"></div>
+        </section>
+        <section class="panel" id="s-yemek"><h2>Yemekhane</h2><div id="menu"></div></section>
+        <section class="panel" id="s-pc"><h2>Bilgisayar</h2>
+          <div class="pcbox"><span class="dot" id="pcDot"></span><span id="pcText">Bilinmiyor</span></div>
+          <div class="actions">
+            <button type="button" data-is="kilitle">Kilitle</button>
+            <button type="button" data-is="ekran">Ekran</button>
+            <button type="button" data-is="uyku">Uyku</button>
+            <button type="button" data-is="ses" data-arg="kis" aria-label="Sesi kıs">Ses −</button>
+            <button type="button" data-is="medya" data-arg="oynat" aria-label="Müziği oynat ya da duraklat"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l9-7z"/><path d="M17 5v14"/><path d="M21 5v14"/></svg></button>
+            <button type="button" data-is="ses" data-arg="ac" aria-label="Sesi aç">Ses +</button>
+          </div>
+          <div class="toast" id="toast"></div>
+        </section>
+        <section class="panel" id="s-ani"><h2>Anı defteri <span class="count" id="cAni"></span></h2>
+          <div class="anibox">
+            <div class="anithumb" id="aniThumb">J</div>
+            <div class="anitext"><div id="aniStatus">Her güne bir fotoğraf</div><div class="sub" id="aniSub"></div></div>
+          </div>
+          <div class="anibtns"><button type="button" id="aniAdd">Bugünü ekle</button><button type="button" id="aniOpen">Defteri aç</button></div>
+          <form class="aniform hidden" id="aniForm" autocomplete="off">
+            <img id="aniPreview" alt="Seçilen fotoğraf">
+            <input type="text" id="aniCap" maxlength="200" placeholder="Bugün nasıldı? (isteğe bağlı)" aria-label="Fotoğrafın notu">
+            <div class="anirow"><input type="date" id="aniDay" aria-label="Gün"><button type="submit" id="aniSave" class="primary">Kaydet</button><button type="button" id="aniCancel">Vazgeç</button></div>
+            <div class="aniwarn" id="aniWarn"></div>
+          </form>
+          <div class="toast" id="aniState" aria-live="polite"></div>
+          <input type="file" id="aniFile" accept="image/*" class="hidden">
+        </section>
+      </div>
+    </section>
   </div>
+
+  <div id="micState" aria-live="polite"></div>
+  <form class="composer" id="chatForm" autocomplete="off">
+    <div class="pill">
+      <input type="text" id="chatInput" placeholder="Jarvis'e yaz…" maxlength="1000" aria-label="Jarvis'e mesaj" enterkeyhint="send">
+      <button type="submit" class="send" aria-label="Gönder"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5"/><path d="M5.5 11.5L12 5l6.5 6.5"/></svg></button>
+    </div>
+    <button type="button" id="mic" class="mic" aria-label="Basılı tut ve konuş" title="Basılı tut ve konuş (ya da dokun, konuş, Jarvis susunca cevaplar)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M18.5 11a6.5 6.5 0 0 1-13 0"/><path d="M12 17.5V21"/></svg></button>
+  </form>
 </div>
 <div class="bookwrap hidden" id="book" role="dialog" aria-modal="true" aria-label="Anı defteri">
   <div class="booktop"><span id="bookPos">ANI DEFTERİ</span><span class="quick"><button type="button" class="mini" id="bookSound" aria-label="Sayfa sesi">Ses açık</button><button type="button" class="mini" id="bookClose">Kapat</button></span></div>
-  <div class="stage" id="stage"><div class="book" id="bookPages"></div></div>
+  <div class="stage2" id="stage"><div class="book" id="bookPages"></div></div>
   <div class="bookbar"><button type="button" class="mini" id="bookPrev" aria-label="Önceki sayfa">‹</button><input type="range" id="bookRange" min="0" max="0" value="0" aria-label="Sayfaya git"><button type="button" class="mini" id="bookNext" aria-label="Sonraki sayfa">›</button></div>
   <div class="bookhint">Sayfayı parmağınla çevir ya da kenarına dokun</div>
 </div>
-<div class="found hidden" id="found" role="status"><b>BULUNDU</b><span>Bildirimler durdu.</span></div>
+<div class="found hidden" id="found" role="status"><b>Bulundu</b><span>Bildirimler durdu.</span></div>
 <script>
 (function () {
   "use strict";
@@ -572,7 +495,6 @@ body.talking .mic:not(.rec) { color: var(--ice); border-color: var(--ice); backg
 
   var TZ = "Europe/Istanbul";
   var fTime = new Intl.DateTimeFormat("tr-TR", { timeZone: TZ, hour: "2-digit", minute: "2-digit" });
-  var fSec = new Intl.DateTimeFormat("tr-TR", { timeZone: TZ, second: "2-digit" });
   var fDate = new Intl.DateTimeFormat("tr-TR", { timeZone: TZ, weekday: "long", day: "numeric", month: "long" });
   var fDay = new Intl.DateTimeFormat("tr-TR", { timeZone: TZ, weekday: "short", day: "2-digit", month: "2-digit" });
   var fKey = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" });
@@ -595,83 +517,90 @@ body.talking .mic:not(.rec) { color: var(--ice); border-color: var(--ice); backg
     var t = day >= 2 ? day + " gün" : h >= 1 ? h + " sa " + (m % 60) + " dk" : m + " dk";
     return d < 0 ? t + " geçti" : t;
   }
+  // Kısa kalan süre (özet kartında sağdaki değer): "1g 9sa", "5sa 3dk", "12 dk"
+  function short(ms) {
+    var m = Math.max(0, Math.round((ms - Date.now()) / 6e4)), h = Math.floor(m / 60), d = Math.floor(h / 24);
+    return d >= 1 ? d + "g " + (h % 24) + "sa" : h >= 1 ? h + "sa " + (m % 60) + "dk" : m + " dk";
+  }
   function ago(ms) {
     var m = Math.round((Date.now() - ms) / 6e4);
     if (m < 60) return m + " dk önce";
     if (m < 1440) return Math.floor(m / 60) + " sa önce";
     return dayLabel(ms);
   }
+  function isToday(ms) { return Boolean(ms) && fKey.format(new Date(ms)) === fKey.format(new Date()); }
   function empty(box, text) { box.textContent = ""; box.appendChild(el("div", "empty", text)); }
   function row(when, title, sub, cls) {
     var li = el("li", "row" + (cls ? " " + cls : ""));
     li.appendChild(el("span", "when", when));
     var w = el("span", "what");
-    if (title instanceof Node) w.appendChild(title); else w.appendChild(document.createTextNode(title));
+    if (typeof title === "string") w.appendChild(document.createTextNode(title)); else w.appendChild(title);
     if (sub) w.appendChild(el("span", "sub", sub));
     li.appendChild(w);
     return li;
   }
+  // Geniş ekranda bölüm sayfası sohbetin yanında durur; telefonda sohbetin üstünü kapatır
+  function wide() { return Boolean(window.matchMedia && window.matchMedia("(min-width: 1000px)").matches); }
+  var view = "chat";
 
-  var SEC_LEN = 841.95;   // saniye yayının çevresi (2π·134)
-  function tick() {
-    var d = new Date(), s = Number(fSec.format(d)) || 0;
-    $("clock").textContent = fTime.format(d);
-    $("secArc").style.strokeDashoffset = String(SEC_LEN * (1 - s / 60));   // Jarvis'in çevresindeki saniye yayı
-    $("date").textContent = fDate.format(d);
+  // ---------- üstteki düğmelerde sayılar ----------
+  function badge(id, n, tone) {
+    var b = $(id);
+    b.textContent = n ? String(n) : "";
+    b.className = "badge" + (tone ? " " + tone : "");
   }
-  function pad2(n) { return n < 10 ? "0" + n : String(n); }
+  function counts(data) {
+    var hw = data.homework || [], late = hw.filter(function (h) { return h.overdue; }).length;
+    badge("nOdev", hw.length, late ? "late" : "");
+    badge("nHatir", (data.reminders || []).length);
+    badge("nAkl", (data.aklimda || []).length);
+  }
 
-  // Ana menüdeki bölüm listesi: her satırda kısa bir özet ve sayı
-  function setItem(k, text, count, tone) {
-    $("m" + k).textContent = text;
-    var n = $("n" + k);
-    n.textContent = count || "";
-    n.className = "ic" + (tone ? " " + tone : "");
+  // ---------- günün özeti: Jarvis'in bugünkü ilk mesajı, her satırı kendi bölümünü açar ----------
+  var brief = $("brief"), lastData = null, KINDS = { tarih: "Tarih", hatirlatma: "Hatırlatma", fitness: "Fitness" };
+  function briefRow(to, title, sub, value, tone) {
+    var b = el("button", "brow");
+    b.type = "button";
+    var icon = document.querySelector(".chip[data-go=\"" + to + "\"] svg");
+    if (icon && icon.cloneNode) b.appendChild(icon.cloneNode(true));
+    var t = el("span", "bt");
+    t.appendChild(el("b", null, title));
+    if (sub) t.appendChild(el("span", "bs", sub));
+    b.appendChild(t);
+    if (value) b.appendChild(el("span", "bv" + (tone ? " " + tone : ""), value));
+    b.addEventListener("click", function () { go(to, true); });
+    return b;
   }
-  function summarize(data) {
-    var now = Date.now(), L = data.lessons || {}, today = L.today || [];
+  function renderBrief(data) {
+    if (data) lastData = data; else data = lastData;
+    if (!data) return;
+    var now = Date.now(), box = $("briefRows");
+    box.textContent = "";
+    $("briefDay").textContent = "Bugün · " + fDate.format(new Date(now));
+    $("briefHi").textContent = (data.greeting || "Merhaba efendim") + ". Günün özeti:";
+
+    var L = data.lessons || {}, today = L.today || [];
     var cur = today.filter(function (x) { return x.startMs <= now && now < x.endMs; })[0];
     var nxt = today.filter(function (x) { return x.startMs > now; })[0];
-    var rest = today.filter(function (x) { return x.endMs > now; }).length;
-    var tomorrow = L.next && L.next.lessons && L.next.lessons[0];
-    setItem("Bugun",
-      cur ? "Şu an " + cur.code + (cur.room ? " · " + cur.room : "") + " · " + cur.end + "'e kadar"
-        : nxt ? "Sıradaki " + nxt.code + " · " + nxt.start + (nxt.room ? " · " + nxt.room : "")
-        : tomorrow ? "Bugün ders kalmadı · " + L.next.label + " " + tomorrow.start + " " + tomorrow.code
-        : "Bugün ders yok",
-      today.length ? rest + "/" + today.length : "", cur ? "now" : "");
+    var tom = L.next && L.next.lessons && L.next.lessons[0];
+    var place = function (x) { return x.code + (x.room ? " · " + x.room : ""); };
+    if (cur) box.appendChild(briefRow("s-bugun", place(cur), "Şu an · " + cur.end + "'e kadar", "Şimdi", "now"));
+    else if (nxt) box.appendChild(briefRow("s-bugun", place(nxt), short(nxt.startMs) + " sonra", nxt.start, nxt.startMs - now < 36e5 ? "soon" : ""));
+    else if (tom) box.appendChild(briefRow("s-bugun", place(tom), "Bugün ders kalmadı · " + L.next.label, tom.start));
+    else box.appendChild(briefRow("s-bugun", "Bugün ders yok", "", ""));
 
-    var hw = data.homework || [];
-    var late = hw.filter(function (h) { return h.overdue; }).length;
-    var soon = hw.filter(function (h) { return !h.overdue && h.due - now < 864e5; }).length;
+    var hw = data.homework || [], late = hw.filter(function (h) { return h.overdue; }).length;
     var first = hw.filter(function (h) { return !h.overdue; })[0];
-    setItem("Odev",
-      !data.canvas && !hw.length ? "Canvas'a şu an ulaşılamadı"
-        : !hw.length ? "Bekleyen ödev yok"
-        : (late ? late + " gecikmiş · " : "") + (first ? first.name + " · " + dayLabel(first.due) : "teslim edilmeyi bekliyor"),
-      hw.length ? pad2(hw.length) : "", late ? "alert" : soon ? "warn" : "");
+    if (first) box.appendChild(briefRow("s-odev", first.name, first.course + (late ? " · " + late + " ödev gecikti" : ""), short(first.due), first.due - now < 864e5 ? "soon" : ""));
+    else if (late) box.appendChild(briefRow("s-odev", late + " ödev gecikti", hw[0].name, "Gecikti", "late"));
+    else box.appendChild(briefRow("s-odev", data.canvas ? "Bekleyen ödev yok" : "Canvas'a şu an ulaşılamadı", "", ""));
 
-    var up = data.upcoming || [];
-    setItem("Yakin", up.length ? dayLabel(up[0].at) + " · " + up[0].text : "Yaklaşan bir şey yok", up.length ? pad2(up.length) : "");
-
-    var rs = data.reminders || [], dates = (data.dates || []).length;
-    setItem("Hatir",
-      (rs.length ? "Sıradaki: " + rs[0].text + " · " + dayLabel(rs[0].at) + " " + fTime.format(new Date(rs[0].at)) : "Bekleyen hatırlatma yok")
-        + (dates ? " · maillerde " + dates + " tarih" : ""),
-      rs.length ? pad2(rs.length) : "");
-
-    var ms = data.mails || [];
-    setItem("Mail", ms.length ? (ms[0].subject || "(konu yok)") + " · " + (ms[0].at ? ago(ms[0].at) : ms[0].from) : "Mail bilgisi yok", ms.length ? pad2(ms.length) : "");
-
-    var ak = data.aklimda || [];
-    setItem("Akl", ak.length ? ak.slice(0, 3).map(function (x) { return x.text; }).join(" · ") : "Liste boş", ak.length ? pad2(ak.length) : "");
+    var up = (data.upcoming || [])[0];
+    if (up) box.appendChild(briefRow("s-yakin", up.text, KINDS[up.kind] || "Yaklaşan", dayLabel(up.at) + (up.allDay ? "" : " " + fTime.format(new Date(up.at)))));
 
     var menu = data.menu || [];
-    setItem("Yemek", menu.length ? menu.slice(0, 3).join(" · ") : "Bugün için menü bilgisi yok");
-
-    var s = data.ani || {};
-    setItem("Ani", (s.today ? "Bugünün sayfası hazır" : "Bugün henüz fotoğraf yok") + (s.streak >= 2 ? " · " + s.streak + " gün üst üste" : ""),
-      s.count ? s.count + " sayfa" : "");
+    if (menu.length) box.appendChild(briefRow("s-yemek", menu.slice(0, 2).join(", "), "Yemekhane", ""));
+    brief.classList.remove("hidden");
   }
 
   function renderLessons(data) {
@@ -1031,7 +960,6 @@ body.talking .mic:not(.rec) { color: var(--ice); border-color: var(--ice); backg
       var target = days.length ? days.length : 1;
       bk.cur = 0;
       $("book").classList.remove("hidden"); $("book").classList.add("show");
-      document.body.style.overflow = "hidden";
       soundLabel();
       layout();
       // Kapak açılır ve defter en son sayfadan başlar: kapağın altına son sayfa konur
@@ -1052,7 +980,6 @@ body.talking .mic:not(.rec) { color: var(--ice); border-color: var(--ice); backg
   }
   function closeBook() {
     $("book").classList.add("hidden"); $("book").classList.remove("show");
-    document.body.style.overflow = "";
     $("bookPages").textContent = "";
     bk.els = {};
   }
@@ -1103,13 +1030,13 @@ body.talking .mic:not(.rec) { color: var(--ice); border-color: var(--ice); backg
     var fast = Date.now() - d.t < 280;
     bk.busy = true;
     if (d.mode === "next") {
-      var go = d.deg < -75 || (fast && d.deg < -12);
-      if (go) rustle();
-      animate(d.leaf, go ? -180 : 0, function () { if (go) bk.cur++; bk.busy = false; layout(); });
+      var go2 = d.deg < -75 || (fast && d.deg < -12);
+      if (go2) rustle();
+      animate(d.leaf, go2 ? -180 : 0, function () { if (go2) bk.cur++; bk.busy = false; layout(); });
     } else {
-      var back = d.deg > -105 || (fast && d.deg > -168);
-      if (back) rustle();
-      animate(d.leaf, back ? 0 : -180, function () { if (back) bk.cur--; bk.busy = false; layout(); });
+      var back2 = d.deg > -105 || (fast && d.deg > -168);
+      if (back2) rustle();
+      animate(d.leaf, back2 ? 0 : -180, function () { if (back2) bk.cur--; bk.busy = false; layout(); });
     }
   }
   $("stage").addEventListener("pointerup", endDrag);
@@ -1168,10 +1095,11 @@ body.talking .mic:not(.rec) { color: var(--ice); border-color: var(--ice); backg
     });
     box.appendChild(ul);
   }
+  // "+ Ekle": hatırlatma Jarvis'e yazılarak kurulur; yazma çubuğu örnekle açılır
   $("addReminder").addEventListener("click", function () {
     var input = $("chatInput");
     input.placeholder = "Örnek: yarın 15:00'te kütüphaneye gitmeyi hatırlat";
-    openConvo(true);
+    showChat();
     input.focus();
   });
 
@@ -1243,32 +1171,25 @@ body.talking .mic:not(.rec) { color: var(--ice); border-color: var(--ice); backg
     box.appendChild(ul);
   }
 
-  var pcOnline = false;
+  var pcOnline = false, pcState = null;
   function renderPc(data) {
-    var pc = data.pc, dot = $("pcDot"), text = $("pcText");
+    var pc = data.pc;
+    pcState = pc;
     pcOnline = Boolean(pc && pc.online);
-    dot.className = "dot " + (pcOnline ? "on" : "off");
+    $("pcDot").className = "dot " + (pcOnline ? "on" : "off");
     $("dotPc").className = "dot " + (pcOnline ? "on" : "off");
-    text.textContent = !pc || !pc.paired ? "Bağlı değil (Telegram'da /pc bağla)" : pcOnline ? "Çevrimiçi" : "Kapalı ya da uykuda";
-    setItem("Pc", !pc || !pc.paired ? "Bağlı değil · Telegram'da /pc bağla" : pcOnline ? "Çevrimiçi · kilitle, uyut, sesi ayarla" : "Kapalı ya da uykuda",
-      pc && pc.paired ? (pcOnline ? "AÇIK" : "KAPALI") : "", pcOnline ? "ok" : "");
+    $("nPc").className = "dot" + (pc && pc.paired ? (pcOnline ? " on" : " off") : "");
+    $("pcText").textContent = !pc || !pc.paired ? "Bağlı değil (Telegram'da /pc bağla)" : pcOnline ? "Çevrimiçi" : "Kapalı ya da uykuda";
     Array.prototype.forEach.call(document.querySelectorAll(".actions button"), function (b) { b.disabled = !pcOnline; });
+    refreshState();
   }
 
   function render(data) {
-    $("greet").textContent = data.greeting + ".";
     $("dotCanvas").className = "dot " + (data.canvas ? "on" : "off");
-    var left = renderLessons(data);
+    renderLessons(data);
     renderHomework(data); renderUpcoming(data); renderReminders(data); renderAklimda(data); renderAni(data); renderMails(data); renderMenu(data); renderPc(data);
-    var late = data.homework.filter(function (h) { return h.overdue; }).length;
-    var soon = data.homework.filter(function (h) { return !h.overdue && h.due - Date.now() < 3 * 864e5; }).length;
-    var parts = [];
-    parts.push(left ? "Bugün " + left + " dersin daha var" : data.lessons.next ? "Bugün dersin kalmadı; " + data.lessons.next.label.toLowerCase() + " ilk ders " + data.lessons.next.lessons[0].start : "Bugün dersin yok");
-    if (late) parts.push(late + " ödevin gecikmiş");
-    if (soon) parts.push(soon + " ödevin 3 gün içinde teslim");
-    if (!late && !soon) parts.push("yakın teslim yok");
-    $("summary").textContent = parts.join(", ") + ".";
-    summarize(data);
+    counts(data);
+    renderBrief(data);
     $("foot").textContent = "Son güncelleme " + fTime.format(new Date()) + " · 3 dakikada bir yenilenir";
   }
 
@@ -1334,6 +1255,7 @@ body.talking .mic:not(.rec) { color: var(--ice); border-color: var(--ice); backg
     return out;
   }
 
+  // ---------- sohbet: ekranın kendisi. Geçmiş telefondaki ve bilgisayardaki panelde ortak ----------
   var CHAT = "jarvis-chat";
   var history = [];
   try { history = JSON.parse(localStorage.getItem(CHAT) || "[]"); } catch (e) { history = []; }
@@ -1350,8 +1272,9 @@ body.talking .mic:not(.rec) { color: var(--ice); border-color: var(--ice); backg
   if (window.ResizeObserver) new ResizeObserver(keepBottom).observe($("chatlog"));
   if (window.MutationObserver) new MutationObserver(keepBottom).observe($("chatlog"), { childList: true, subtree: true });
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(keepBottom);
+  var drawing = false;   // geçmiş yeniden çizilirken mesajlar kayarak girmez, yalnızca yenileri
   function bubble(who, html, cls) {
-    var m = el("div", "msg " + who + (cls ? " " + cls : ""));
+    var m = el("div", "msg " + who + (cls ? " " + cls : "") + (drawing ? "" : " new"));
     if (who === "bot") m.appendChild(rich(html)); else m.textContent = html;
     $("chatlog").appendChild(m);
     if (who === "me") stick = true;   // yeni soru sorunca her zaman en alta
@@ -1359,103 +1282,106 @@ body.talking .mic:not(.rec) { color: var(--ice); border-color: var(--ice); backg
     return m;
   }
   function remember(who, text) {
-    history.push({ w: who, t: text });
-    history = history.slice(-40);
+    history.push({ w: who, t: text, at: Date.now() });
+    history = history.slice(-60);
     try { localStorage.setItem(CHAT, JSON.stringify(history)); } catch (e) {}
   }
+  // Günün özeti bugünkü ilk mesajın önüne konur: bugün henüz konuşulmadıysa en altta, açılışta ilk görülen şey olur
   function drawChat() {
     stick = true;
-    $("chatlog").textContent = "";
-    history.forEach(function (h) { bubble(h.w, h.t); });
-    if (!history.length) bubble("bot", "Merhaba efendim. Ne yapmamı istersin? Örnek: <i>bu hafta beni ne bekliyor?</i>, <i>yarın 15:00'te kütüphaneyi hatırlat</i>, <i>bilgisayarı kilitle</i>");
+    var log = $("chatlog"), at = history.length;
+    log.textContent = "";
+    for (var i = 0; i < history.length; i++) if (isToday(history[i].at)) { at = i; break; }
+    drawing = true;
+    if (at > 0) log.appendChild(el("div", "day", "Önceki konuşmalar"));
+    history.forEach(function (h, i) { if (i === at) log.appendChild(brief); bubble(h.w, h.t); });
+    if (at === history.length) log.appendChild(brief);
+    drawing = false;
+    if (!history.length) bubble("bot", "Ne yapmamı istersin efendim? Örnek: <i>bu hafta beni ne bekliyor?</i>, <i>yarın 15:00'te kütüphaneyi hatırlat</i>, <i>bilgisayarı kilitle</i>");
   }
   drawChat();
 
-  // Yazma çubuğu ekranın altında hep durur; konuşma geçmişi üstünde açılıp kapanır.
-  // Sohbet, Otobüs ve Tramvay düğmeleri çubuğun üstünde hep görünür.
-  function openConvo(on) {
-    var dock = $("dock");
-    if (on) $("convoToggle").classList.remove("unread");
-    if (on === dock.classList.contains("open")) return;
-    dock.classList.toggle("open", on);
-    $("convoToggle").setAttribute("aria-expanded", on ? "true" : "false");
-    if (on) { stick = true; keepBottom(); }
-  }
-  $("convoToggle").addEventListener("click", function () { openConvo(!$("dock").classList.contains("open")); });
-  $("chatInput").addEventListener("focus", function () { openConvo(true); });
-  // Konuşma küçüldükten sonra kutu hâlâ odaktaysa focus yeniden gelmez; dokunuş da açsın
-  $("chatInput").addEventListener("click", function () { openConvo(true); });
-  // iPhone'da klavye açılınca çubuk klavyenin üstüne çıkar, geçmiş görünür alana sığar
+  // iPhone'da klavye açılınca uygulama görünen alana sığar: yazma çubuğu klavyenin hemen üstünde durur
   function viewport() {
-    var v = window.visualViewport, root = document.documentElement;
+    var v = window.visualViewport, app = $("app");
     if (!v) return;
-    root.style.setProperty("--kb", Math.max(0, Math.round(window.innerHeight - v.height - v.offsetTop)) + "px");
-    root.style.setProperty("--vvh", Math.round(v.height) + "px");
+    app.style.height = Math.round(v.height) + "px";
+    app.style.top = Math.round(v.offsetTop) + "px";
+    keepBottom();
   }
   if (window.visualViewport) {
     window.visualViewport.addEventListener("resize", viewport);
     window.visualViewport.addEventListener("scroll", viewport);
     viewport();
   }
-  // Dışarıya dokunma: sistem menüsü kapanır, açık konuşma küçülür.
+  // Dışarıya dokunma: menü kapanır.
   // Dinleyici document'ta değil #app'te: iPhone Safari düz bir yazıya ya da boşluğa dokununca
   // document'a click göndermez, tıklanabilir bir atası olan öğelerde gönderir.
   $("app").addEventListener("click", function (ev) {
-    var sys = $("sys"), dock = $("dock"), t = ev.target;
+    var sys = $("sys"), t = ev.target;
     if (sys.open && (!sys.contains(t) || t.closest(".syspanel button:not(.keep)"))) sys.open = false;
-    // "+ Ekle" konuşmayı bilerek açar; ona dokununca kapanmasın
-    if (dock.classList.contains("open") && !dock.contains(t) && !t.closest("#addReminder")) openConvo(false);
   });
   document.addEventListener("keydown", function (ev) {
     if (ev.key !== "Escape" || !$("book").classList.contains("hidden")) return;
     if ($("sys").open) $("sys").open = false;
-    else if ($("dock").classList.contains("open")) openConvo(false);
-    else if (view !== "home") back();
+    else if (view !== "chat") back();
   });
 
-  // ---------- sayfalar: ana menü (Jarvis + sohbet + bölüm listesi) ve her bölüm için ayrı sayfa ----------
+  // ---------- bölüm sayfaları: üstteki düğmeler ve özet kartının satırları açar ----------
   // Adres değişmez (gizli anahtar # kısmında durur); geçmişe yalnızca durum yazılır, telefonun geri hareketi çalışır.
   // Not: buradaki "history" sohbet geçmişi; tarayıcınınki window.history.
-  var view = "home", homeY = 0;
   function go(v, push) {
-    if (!$(v) || !$(v).classList.contains("panel")) v = "home";
+    if (v !== "chat" && !($(v) && $(v).classList.contains("panel"))) v = "chat";
     if (v === view) return;
+    var from = view;
     if (!$("book").classList.contains("hidden")) closeBook();
-    if (view === "home") homeY = window.scrollY;
     view = v;
-    document.body.setAttribute("data-view", v === "home" ? "home" : "page");
+    document.body.setAttribute("data-view", v === "chat" ? "chat" : "sheet");
     Array.prototype.forEach.call(document.querySelectorAll(".panel"), function (p) { p.classList.toggle("active", p.id === v); });
-    openConvo(false);
-    $("convoToggle").classList.remove("unread");
+    Array.prototype.forEach.call(document.querySelectorAll(".chip[data-go]"), function (c) { c.classList.toggle("on", c.getAttribute("data-go") === v); });
     if ($("sys").open) $("sys").open = false;
-    if (push) { try { window.history.pushState({ v: v }, ""); } catch (e) {} }
-    window.scrollTo(0, v === "home" ? homeY : 0);
+    if (v === "chat") { $("back").classList.remove("unread"); keepBottom(); } else $("sheet").scrollTop = 0;
+    if (push) {
+      try {
+        // Bir bölümden ötekine geçmek geçmişe yeni adım eklemez: geri hareketi hep sohbete döner
+        if (from === "chat") window.history.pushState({ v: v }, ""); else window.history.replaceState({ v: v }, "");
+      } catch (e) {}
+    }
   }
   function back() {
     var st = window.history.state;
-    if (st && st.v && st.v !== "home") window.history.back(); else go("home", false);
+    if (st && st.v && st.v !== "chat") window.history.back(); else go("chat", false);
   }
-  window.addEventListener("popstate", function (ev) { go(ev.state && ev.state.v ? ev.state.v : "home", false); });
+  // Soru sorulunca cevap görünsün: telefonda açık bölüm kapanır (geniş ekranda yan panel açık kalır)
+  function showChat() { if (view !== "chat" && !wide()) back(); }
+  window.addEventListener("popstate", function (ev) { go(ev.state && ev.state.v ? ev.state.v : "chat", false); });
   Array.prototype.forEach.call(document.querySelectorAll("[data-go]"), function (b) {
-    b.addEventListener("click", function () { go(b.getAttribute("data-go"), true); });
+    b.addEventListener("click", function () { if (view === b.getAttribute("data-go")) back(); else go(b.getAttribute("data-go"), true); });
   });
   $("back").addEventListener("click", back);
-  $("brandBtn").addEventListener("click", function () { if (view === "home") window.scrollTo({ top: 0, behavior: "smooth" }); else back(); });
 
-  // ---------- Jarvis'in hâlleri: büyük çekirdek ve her yerdeki küçük simgeler birlikte tepki verir ----------
-  // talk: Jarvis sesli konuşuyor (çekirdek "speak" gibi parlar ama okuma bitene kadar sürer)
-  var J_LABEL = { idle: "HAZIR", listen: "DİNLİYOR", think: "DÜŞÜNÜYOR", speak: "YANITLADI", talk: "KONUŞUYOR" }, jTimer = null;
+  // ---------- Jarvis'in hâlleri: üstteki küre ve durum yazısı birlikte tepki verir ----------
+  // talk: Jarvis sesli konuşuyor (küre "speak" gibi parlar ama okuma bitene kadar sürer)
+  var J_LABEL = { listen: "Dinliyorum…", think: "Düşünüyorum…", speak: "Yanıtladı", talk: "Konuşuyor…" }, jTimer = null, isLive = false;
+  function stateText() {
+    var t = document.body.classList.contains("j-off") ? "Bağlantı yok" : isLive ? "Canlı" : "Bağlı";
+    if (pcState && pcState.paired) t += " · bilgisayar " + (pcState.online ? "açık" : "kapalı");
+    return t;
+  }
   function jarvis(s) {
     clearTimeout(jTimer);
     document.body.classList.remove("j-listen", "j-think", "j-speak", "j-talk");
     if (s === "talk") document.body.classList.add("j-speak", "j-talk");
     else if (s !== "idle") document.body.classList.add("j-" + s);
-    $("coreState").textContent = document.body.classList.contains("j-off") && s === "idle" ? "BAĞLANTI YOK" : J_LABEL[s];
+    $("coreState").textContent = s === "idle" ? stateText() : J_LABEL[s];
     if (s === "speak") jTimer = setTimeout(function () { jarvis(pending ? "think" : "idle"); }, 2400);
   }
+  function refreshState() { if (!/\bj-(listen|think|speak)\b/.test(document.body.className)) jarvis("idle"); }
+  function liveDot() { $("dotLive").className = "dot" + (document.body.classList.contains("j-off") ? " off" : isLive ? " on" : ""); }
   function online(on) {
     document.body.classList.toggle("j-off", !on);
-    if (!/\bj-(listen|think|speak)\b/.test(document.body.className)) jarvis("idle");
+    liveDot();
+    refreshState();
   }
 
   // Ortak geçmiş: telefondaki ve bilgisayardaki panel aynı konuşmayı görür. Cevap beklenirken dokunulmaz.
@@ -1466,14 +1392,16 @@ body.talking .mic:not(.rec) { color: var(--ice); border-color: var(--ice); backg
       .then(function (res) { return res.ok ? res.json() : null; })
       .then(function (r) {
         if (!r || !Array.isArray(r.log) || pending) return;
-        var log = r.log.filter(function (h) { return h && (h.w === "me" || h.w === "bot") && typeof h.t === "string"; }).map(function (h) { return { w: h.w, t: h.t }; });
-        if (JSON.stringify(log) === JSON.stringify(history)) return;
-        history = log.slice(-40);
+        var log = r.log.filter(function (h) { return h && (h.w === "me" || h.w === "bot") && typeof h.t === "string"; })
+          .map(function (h) { return { w: h.w, t: h.t, at: Number(h.at) || 0 }; }).slice(-60);
+        var same = log.length === history.length && log.every(function (h, i) { return h.w === history[i].w && h.t === history[i].t; });
+        if (same) return;
+        history = log;
         try { localStorage.setItem(CHAT, JSON.stringify(history)); } catch (e) {}
         drawChat();
-        // Başka cihazdan yeni cevap geldiyse ve konuşma kapalıysa Sohbet düğmesinde nokta yanar
+        // Başka cihazdan yeni cevap geldiyse ve telefonda bir bölüm açıksa geri düğmesinde nokta yanar
         var last = history[history.length - 1];
-        if (last && last.w === "bot" && view !== "home" && !$("dock").classList.contains("open")) $("convoToggle").classList.add("unread");
+        if (last && last.w === "bot" && view !== "chat" && !wide()) $("back").classList.add("unread");
       })
       .catch(function () {});
   }
@@ -1483,6 +1411,13 @@ body.talking .mic:not(.rec) { color: var(--ice); border-color: var(--ice); backg
   var END_SILENCE_MS = 1300, NO_SPEECH_MS = 8000, VAD_MIN = 0.012;
   var CONVO_HINT = "Konuşma modu: dinliyorum… Bitirmek için mikrofona dokun ya da \"teşekkürler\" de.";
   function micState(t) { $("micState").textContent = t || ""; }
+  // Menüden yapılan işlerin sonucu (bildirimler, telefonumu bul): yazma çubuğunun üstünde kısa bir süre görünür
+  var noteTimer = null;
+  function note(t) {
+    micState(t);
+    clearTimeout(noteTimer);
+    noteTimer = setTimeout(function () { if ($("micState").textContent === t) micState(""); }, 9000);
+  }
   function wav(chunks, rate) {
     var n = 0, i, j;
     for (i = 0; i < chunks.length; i++) n += chunks[i].length;
@@ -1582,7 +1517,7 @@ body.talking .mic:not(.rec) { color: var(--ice); border-color: var(--ice); backg
   }
   function sendVoice(body) {
     var c = convo;
-    openConvo(true);
+    showChat();
     var mine = bubble("me", "🎙 …"), waiting = bubble("bot", "Dinledim, düşünüyorum…", "wait");
     voiceBusy = true;
     pending++;
@@ -1633,7 +1568,7 @@ body.talking .mic:not(.rec) { color: var(--ice); border-color: var(--ice); backg
     if (talking) hush(true);
     if (msg !== undefined) micState(msg);
   }
-  // Büyük Jarvis'e dokununca konuşma başlar; konuşurken dokununca biter
+  // Üstteki küreye dokununca konuşma başlar; konuşurken dokununca biter
   function coreTap() {
     if (convo) { endConvo("Konuşmayı kapattım."); return; }
     if (voiceBusy) return;
@@ -1663,7 +1598,6 @@ body.talking .mic:not(.rec) { color: var(--ice); border-color: var(--ice); backg
   $("mic").addEventListener("pointercancel", function () { if (rec && !rec.auto) stopRec(false); });
   $("mic").addEventListener("contextmenu", function (ev) { ev.preventDefault(); });
   $("core").addEventListener("click", coreTap);
-  $("core").addEventListener("keydown", function (ev) { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); coreTap(); } });
   // Uygulamadan çıkınca konuşma kapanır (mikrofon arka planda açık kalmasın)
   document.addEventListener("visibilitychange", function () { if (document.hidden && (convo || rec)) { endConvo(""); if (rec) stopRec(false); } });
 
@@ -1754,7 +1688,7 @@ body.talking .mic:not(.rec) { color: var(--ice); border-color: var(--ice); backg
   voiceLabels();
 
   function ask(payload, waitText) {
-    openConvo(true);
+    showChat();
     var waiting = bubble("bot", waitText || "Düşünüyorum…", "wait");
     pending++;
     jarvis("think");
@@ -1778,6 +1712,8 @@ body.talking .mic:not(.rec) { color: var(--ice); border-color: var(--ice); backg
     var input = $("chatInput"), text = input.value.trim();
     if (!text) return;
     input.value = "";
+    input.placeholder = "Jarvis'e yaz…";
+    showChat();
     bubble("me", text); remember("me", text);
     ask({ text: text });
   });
@@ -1789,6 +1725,7 @@ body.talking .mic:not(.rec) { color: var(--ice); border-color: var(--ice); backg
     micState("Konumunu alıyorum…");
     navigator.geolocation.getCurrentPosition(function (pos) {
       micState(""); b.disabled = false;
+      showChat();
       bubble("me", label); remember("me", label);
       ask({ location: { lat: pos.coords.latitude, lon: pos.coords.longitude }, only: only }, wait);
     }, function (err) {
@@ -1798,8 +1735,8 @@ body.talking .mic:not(.rec) { color: var(--ice); border-color: var(--ice); backg
         : "Konumunu alamadım. Biraz sonra yeniden dener misin?");
     }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
   }
-  $("bus").addEventListener("click", function () { nearby("bus", "bus", "🚌 Yakınımdaki otobüsler", "En yakın durağa bakıyorum…"); });
-  $("tram").addEventListener("click", function () { nearby("tram", "tram", "🚋 Yakınımdaki tramvay", "En yakın tramvay durağına bakıyorum…"); });
+  $("bus").addEventListener("click", function () { nearby("bus", "bus", "Yakınımdaki otobüsler", "En yakın durağa bakıyorum…"); });
+  $("tram").addEventListener("click", function () { nearby("tram", "tram", "Yakınımdaki tramvay", "En yakın tramvay durağına bakıyorum…"); });
 
   // Canlı bağlantı: yeni bir şey olunca Jarvis haber verir, ekran hemen yenilenir.
   var sock = null, wait = 2000, pinger = null;
@@ -1809,7 +1746,9 @@ body.talking .mic:not(.rec) { color: var(--ice); border-color: var(--ice); backg
     catch (e) { return; }
     sock.onopen = function () {
       wait = 2000;
-      $("dotLive").className = "dot on";
+      isLive = true;
+      liveDot();
+      refreshState();
       clearInterval(pinger);
       pinger = setInterval(function () { try { sock.send("ping"); } catch (e) {} }, 30000);
     };
@@ -1818,11 +1757,13 @@ body.talking .mic:not(.rec) { color: var(--ice); border-color: var(--ice); backg
       var d = {};
       try { d = JSON.parse(ev.data); } catch (e) { return; }
       if (d.tip === "yenile") load();
-      if (d.tip === "bulundu") $("foot").textContent = "Telefon bulundu, bildirimler durdu.";
+      if (d.tip === "bulundu") note("Telefon bulundu, bildirimler durdu.");
       if (d.tip === "pc") renderPc({ pc: { paired: true, online: d.online } });
     };
     sock.onclose = function () {
-      $("dotLive").className = "dot off";
+      isLive = false;
+      liveDot();
+      refreshState();
       clearInterval(pinger);
       if (!document.hidden) setTimeout(live, wait);
       wait = Math.min(wait * 2, 60000);
@@ -1859,14 +1800,14 @@ body.talking .mic:not(.rec) { color: var(--ice); border-color: var(--ice); backg
   $("findPhone").addEventListener("click", function () {
     var b = $("findPhone");
     b.disabled = true;
-    $("foot").textContent = "Telefon aranıyor…";
+    note("Telefon aranıyor…");
     fetch("/panel/bul", { method: "POST", headers: { Authorization: "Bearer " + key } })
       .then(function (r) { return r.json(); })
       .then(function (r) {
         var tmp = new DOMParser().parseFromString("<p>" + (r.text || r.error || "Tamam.") + "</p>", "text/html");
-        $("foot").textContent = tmp.body.textContent;
+        note(tmp.body.textContent);
       })
-      .catch(function () { $("foot").textContent = "Jarvis'e ulaşılamadı."; })
+      .catch(function () { note("Jarvis'e ulaşılamadı."); })
       .then(function () { b.disabled = false; });
   });
   function notifyState() {
@@ -1880,10 +1821,9 @@ body.talking .mic:not(.rec) { color: var(--ice); border-color: var(--ice); backg
     else b.textContent = "Bildirimleri aç";
   }
   $("notify").addEventListener("click", function () {
-    var toast = function (t) { $("foot").textContent = t; window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" }); };
     var standalone = window.navigator.standalone === true || window.matchMedia("(display-mode: standalone)").matches;
     if (!("Notification" in window) || !("PushManager" in window)) {
-      return toast(standalone ? "Bu cihaz bildirimleri desteklemiyor (iOS 16.4 ve üstü gerekir)." : "Bildirimler için önce Safari'de paylaş düğmesinden Ana Ekrana Ekle'yi seç, sonra uygulamayı ana ekrandan aç.");
+      return note(standalone ? "Bu cihaz bildirimleri desteklemiyor (iOS 16.4 ve üstü gerekir)." : "Bildirimler için önce Safari'de paylaş düğmesinden Ana Ekrana Ekle'yi seç, sonra uygulamayı ana ekrandan aç.");
     }
     Notification.requestPermission().then(function (perm) {
       if (perm !== "granted") throw new Error("izin");
@@ -1897,10 +1837,10 @@ body.talking .mic:not(.rec) { color: var(--ice); border-color: var(--ice); backg
     }).then(function (sub) {
       return fetch("/panel/push", { method: "POST", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify({ sub: sub.toJSON() }) });
     }).then(function (r) {
-      toast(r.ok ? "Bildirimler açıldı. Deneme bildirimi gönderildi." : "Bildirim kaydı olmadı.");
+      note(r.ok ? "Bildirimler açıldı. Deneme bildirimi gönderildi." : "Bildirim kaydı olmadı.");
       notifyState();
     }).catch(function (err) {
-      toast(err.message === "izin" ? "Bildirim izni verilmedi. Ayarlar > Bildirimler > Jarvis'ten açabilirsin." : "Bildirimler açılamadı, biraz sonra yeniden dener misin?");
+      note(err.message === "izin" ? "Bildirim izni verilmedi. Ayarlar > Bildirimler > Jarvis'ten açabilirsin." : "Bildirimler açılamadı, biraz sonra yeniden dener misin?");
       notifyState();
     });
   });
@@ -1954,9 +1894,9 @@ body.talking .mic:not(.rec) { color: var(--ice); border-color: var(--ice); backg
   $("refresh").addEventListener("click", load);
   document.addEventListener("visibilitychange", function () { if (!document.hidden) { load(); live(); } });
   window.addEventListener("online", function () { retryWait = 2000; load(); live(); });
-  try { window.history.replaceState({ v: "home" }, ""); } catch (e) {}
-  tick();
-  setInterval(tick, 1000);
+  try { window.history.replaceState({ v: "chat" }, ""); } catch (e) {}
+  // Özet kartındaki kalan süreler dakikada bir güncellenir (veri yeniden istenmez)
+  setInterval(function () { if (!document.hidden) renderBrief(); }, 60000);
   setInterval(function () { if (!document.hidden) load(); }, 180000);
   load();
   live();
