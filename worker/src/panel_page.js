@@ -1,10 +1,10 @@
 // Jarvis panelinin sayfası. Sayfa veri içermez: verileri adresin # kısmındaki gizli anahtarla /panel/api'den okur.
 // Bütün yazılar textContent ile basılır (mail konusu gibi dışarıdan gelen yazılar HTML olarak çalışmaz).
-// Tasarım: bir cihazın ön paneli gibi (Teenage Engineering ve Nothing'in arayüzlerinden esinli). Siyah zemin, tek
-// sinyal rengi (buz mavisi), ince çizgili ızgara, keskin köşeler, IBM Plex Sans/Mono ve nokta vuruşlu rakamlar (Doto).
-// Ortada film Jarvis'inin yuvarlak çekirdeği durur: dönen halkalar, saniye yayı, ortada saat; dinlerken gerçek ses
+// Tasarım: bir cihazın ön paneli gibi. Siyah zemin, tek sinyal rengi (buz mavisi), ince çizgili ızgara, keskin köşeler;
+// yazılar Saira (metin) ve Rajdhani (etiketler, tuşlar, rakamlar). Ortada film Jarvis'inin yuvarlak çekirdeği binlerce
+// parçacıktan çizilir: imleç üstünden geçince parçacıklar savrulur, gidince yeniden birleşir; dinlerken gerçek ses
 // düzeyiyle büyür, düşünürken hızlanır. Altında bölümleri açan gösterge hücreleri, konuşma ise bir kayıt defteri gibi
-// (balon yok). Telefonda Panel ve Konuşma iki görünüm; geniş ekranda yan yana, açılan bölüm sağda.
+// (balon yok). Telefonda Panel ve Konuşma iki görünüm; geniş ekranda yan yana, açılan bölüm sağda. Geçişler animasyonlu.
 const PAGE = String.raw`<!doctype html>
 <html lang="tr">
 <head>
@@ -23,7 +23,7 @@ const PAGE = String.raw`<!doctype html>
 <link rel="manifest" href="/panel/manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Doto:wght@600..800&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@300;400;500;600&family=Michroma&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Michroma&family=Rajdhani:wght@500;600;700&family=Saira:wght@300;400;500;600&display=swap" rel="stylesheet">
 <style>
 :root {
   --bg: #07090B; --cell: #0B1014; --cell-2: #111921; --side: #090C0F;
@@ -31,48 +31,61 @@ const PAGE = String.raw`<!doctype html>
   --text: #E4EBEF; --text-2: #9AA8B1; --text-3: #6C7A83;
   --ice: #8ECDF0; --ice-dim: rgba(142, 205, 240, .1); --ice-line: rgba(142, 205, 240, .42); --ice-ink: #05121A;
   --amber: #E6AE4C; --red: #EF6B5C;
-  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  --dot: "Doto", "IBM Plex Mono", ui-monospace, monospace;
-  --wide: "Michroma", "Eurostile", "IBM Plex Sans", sans-serif;
+  /* Saira: okunaklı ama teknik metin yazısı. Rajdhani: etiketler, tuşlar ve rakamlar (HUD yazısı). Michroma: yalnızca JARVIS adı */
+  --sans: "Saira", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --hud: "Rajdhani", "Saira", system-ui, sans-serif;
+  --wide: "Michroma", "Eurostile", "Saira", sans-serif;
   --ease: cubic-bezier(.4, 0, .2, 1);
+  --out: cubic-bezier(.16, 1, .3, 1);       /* hızlı başlar, yumuşak durur: açılan ve gelen her şey */
+  --spring: cubic-bezier(.34, 1.45, .64, 1); /* hafif taşar: basılan tuşlar */
   --col: 720px;
   --pad: max(14px, calc((100% - var(--col)) / 2));
   --lvl: 0;
+  /* Jarvis'in boyu: kısa ekranda göstergelere yer kalsın diye küçülür */
+  --core: clamp(180px, calc(100vh - 600px), min(62vw, 260px));
 }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
 html, body { margin: 0; height: 100%; }
-body { overflow: hidden; background: var(--bg); color: var(--text); font: 400 15.5px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
-a { color: var(--ice); text-decoration: underline; text-decoration-color: var(--ice-line); text-underline-offset: 3px; }
+body { overflow: hidden; background: var(--bg); color: var(--text); font: 400 15px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
+a { color: var(--ice); text-decoration: underline; text-decoration-color: var(--ice-line); text-underline-offset: 3px; transition: text-decoration-color .2s var(--ease); }
+a:hover { text-decoration-color: var(--ice); }
 :focus-visible { outline: 2px solid var(--ice); outline-offset: 2px; }
 .hidden { display: none !important; }
 svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes fade { from { opacity: 0; } }
+@keyframes rise { from { opacity: 0; transform: translateY(12px); } }
+@keyframes drop { from { opacity: 0; transform: translateY(-8px) scale(.98); } }
+@keyframes grow { from { transform: scaleX(0); } }
+@keyframes pop { from { opacity: 0; transform: scale(.85); } }
 /* Küçük etiketler: cihaz ön panelindeki baskı yazıları gibi */
-.lab { font: 500 10.5px/1.3 var(--mono); letter-spacing: .13em; text-transform: uppercase; color: var(--text-3); }
+.lab { font: 600 11.5px/1.2 var(--hud); letter-spacing: .16em; text-transform: uppercase; color: var(--text-3); transition: color .25s var(--ease); }
 
-/* ---------- tuşlar ve kutular: keskin köşe, ince çizgi, tek renk vurgu ---------- */
+/* ---------- tuşlar ve kutular: keskin köşe, ince çizgi, tek renk vurgu; basınca hafifçe çöker ---------- */
 button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; cursor: pointer;
-  font: 500 12.5px/1.2 var(--mono); letter-spacing: .06em; color: var(--text); background: var(--cell); border: 1px solid var(--line-2); border-radius: 3px;
-  transition: background-color .12s var(--ease), border-color .12s var(--ease), color .12s var(--ease);
+  font: 600 13.5px/1.2 var(--hud); letter-spacing: .08em; color: var(--text); background: var(--cell); border: 1px solid var(--line-2); border-radius: 3px;
+  transition: background-color .18s var(--ease), border-color .18s var(--ease), color .18s var(--ease), box-shadow .25s var(--ease), transform .22s var(--spring);
   touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 button:hover { border-color: var(--text-3); }
-button:active { background: var(--cell-2); }
-button:disabled { opacity: .4; cursor: default; }
+button:active { background: var(--cell-2); transform: scale(.96); transition-duration: .06s; }
+button:disabled { opacity: .4; cursor: default; transform: none; }
 button.primary { background: var(--ice); border-color: var(--ice); color: var(--ice-ink); }
-.mini { min-height: 34px; padding: 0 11px; font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase; background: transparent; white-space: nowrap; flex: 0 0 auto; }
-.mini.warn { color: var(--red); border-color: var(--red); }
+button.primary:hover { box-shadow: 0 0 0 4px var(--ice-dim); }
+.mini { min-height: 34px; padding: 0 11px; font-size: 12px; letter-spacing: .14em; text-transform: uppercase; background: transparent; white-space: nowrap; flex: 0 0 auto; }
+.mini:hover { color: var(--ice); border-color: var(--ice-line); }
+.mini.warn { color: var(--red); border-color: var(--red); animation: pop .3s var(--spring); }
 .mini.wide { display: flex; width: 100%; margin-top: 14px; min-height: 44px; }
 @media (pointer: coarse) { .mini { min-height: 40px; } }
 input[type=text], input[type=date] { min-width: 0; min-height: 48px; padding: 0 14px; font: 400 16px var(--sans); color: var(--text);
-  background: var(--cell); border: 1px solid var(--line-2); border-radius: 3px; outline: none; color-scheme: dark; transition: border-color .12s var(--ease); }
+  background: var(--cell); border: 1px solid var(--line-2); border-radius: 3px; outline: none; color-scheme: dark;
+  transition: border-color .2s var(--ease), box-shadow .3s var(--ease); }
 input::placeholder { color: var(--text-3); }
-input[type=text]:focus, input[type=date]:focus { border-color: var(--ice-line); }
-.dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); flex: 0 0 auto; }
-.dot.on { background: var(--ice); box-shadow: 0 0 0 3px var(--ice-dim); }
+input[type=text]:focus, input[type=date]:focus { border-color: var(--ice-line); box-shadow: 0 0 0 3px var(--ice-dim); }
+.dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); flex: 0 0 auto; transition: background-color .3s var(--ease), box-shadow .3s var(--ease); }
+.dot.on { background: var(--ice); box-shadow: 0 0 0 3px var(--ice-dim); animation: beat 2.4s ease-in-out infinite; }
 .dot.off { background: var(--red); }
+@keyframes beat { 50% { box-shadow: 0 0 0 5px rgba(142, 205, 240, 0); } }
 
 /* ---------- küçük Jarvis (üst şerit, giriş ekranı) ---------- */
 .jx { width: 26px; height: 26px; flex: 0 0 auto; overflow: visible; }
@@ -86,198 +99,233 @@ body.j-listen .jx-c { animation-duration: .45s; }
 body.j-off .jx-a { stroke: var(--text-3); }
 body.j-off .jx-c { fill: var(--text-3); }
 
-/* ---------- büyük Jarvis: dönen ölçek halkaları, tarayan ışık, saniye yayı, ortada saat ---------- */
-.core { position: relative; display: block; width: min(64vw, 272px); aspect-ratio: 1; min-height: 0; margin: 0 auto; padding: 0;
-  border: 0; border-radius: 50%; background: none; color: var(--text); }
+/* ---------- büyük Jarvis: parçacıklardan çizilir (tuval), saat ve durum yazısı üstünde ---------- */
+.core { position: relative; display: block; width: var(--core); height: var(--core); min-height: 0; margin: 0 auto; padding: 0;
+  border: 0; border-radius: 50%; background: none; color: var(--text); touch-action: none; -webkit-user-select: none; user-select: none; }
 .core:hover { border: 0; }
-.core:active { background: none; }
+.core:active { background: none; transform: scale(.985); }
 .core:focus-visible { outline-offset: 6px; }
-.halo, .sweep { position: absolute; border-radius: 50%; pointer-events: none; }
-.halo { inset: -6%; background: radial-gradient(closest-side, rgba(142, 205, 240, .1) 58%, rgba(142, 205, 240, 0) 100%); animation: halo 4.2s ease-in-out infinite alternate; }
-@keyframes halo { from { opacity: .45; transform: scale(.97); } to { opacity: 1; transform: scale(1.02); } }
-.sweep { inset: 10%; background: conic-gradient(rgba(142, 205, 240, .03) 0deg, rgba(142, 205, 240, 0) 8deg 280deg, rgba(142, 205, 240, .14) 360deg); animation: spin 7s linear infinite; }
-.coresvg { position: relative; display: block; width: 100%; height: 100%; overflow: visible; }
-.coresvg circle { fill: none; }
-.c-ticks, .c-seg, .c-dots, .c-scan, .c-think, .c-breath, .c-ripple, .c-level { transform-origin: 200px 200px; }
-.c-ticks { animation: spin 180s linear infinite; }
-.t-min { stroke: var(--line-2); stroke-width: 7; stroke-dasharray: 1.4 8.4437; }
-.t-maj { stroke: var(--text-2); stroke-width: 14; stroke-dasharray: 2.6 95.837; }
-.c-line { stroke: var(--line); stroke-width: 1; }
-.c-seg { animation: spin 70s linear infinite reverse; }
-.seg { stroke: var(--ice); stroke-opacity: .5; stroke-width: 3; stroke-dasharray: 170 22 64 22 36 22 250 22 96 22 150 22 80 27.31; }
-.c-dots { animation: spin 110s linear infinite; }
-.dots { stroke: var(--text-3); stroke-width: 2.2; stroke-linecap: round; stroke-dasharray: .01 12.818; }
-.c-track { stroke: var(--line); stroke-width: 1.2; }
-.c-sec { stroke: var(--ice); stroke-width: 2; stroke-dasharray: 841.95; stroke-dashoffset: 841.95; transition: stroke-dashoffset .3s linear; }
-.c-scan { animation: spin 9s linear infinite; }
-.scan { stroke: var(--ice); stroke-opacity: .85; stroke-width: 1.6; stroke-dasharray: 90 287 40 337; }
-.c-think { opacity: 0; animation: spin .9s linear infinite; transition: opacity .3s; }
-.think { stroke: var(--ice); stroke-width: 3.5; stroke-linecap: round; stroke-dasharray: 150 604; }
-.c-breath { stroke: var(--ice); stroke-opacity: .4; stroke-width: 1; animation: breath 3.6s ease-in-out infinite alternate; }
-@keyframes breath { from { transform: scale(1); opacity: .35; } to { transform: scale(1.04); opacity: 1; } }
-.c-ripple { stroke: var(--ice); stroke-width: 1.6; opacity: 0; }
-/* Dinlerken mikrofona gelen ses düzeyi (--lvl) halkayı büyütür */
-.c-level { stroke: var(--ice); stroke-width: 2; opacity: 0; transform: scale(calc(1 + var(--lvl) * .32)); transition: transform .09s linear, opacity .2s; }
-.c-disc { fill: url(#discG) !important; stroke: var(--line-2); stroke-width: 1; transition: stroke .3s; }
-.cface { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; pointer-events: none; }
-.cname { font: 400 11px var(--wide); letter-spacing: .42em; margin-right: -.42em; color: var(--text-2); }
-.clock { margin: 9px 0 8px; font: 700 clamp(36px, 11vw, 46px)/1 var(--dot); letter-spacing: .03em; color: var(--text); }
-.cstate { font: 500 10px var(--mono); letter-spacing: .22em; margin-right: -.22em; text-transform: uppercase; color: var(--ice); }
-body.j-think .c-think { opacity: 1; }
+.halo { position: absolute; inset: -8%; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(closest-side, rgba(142, 205, 240, .11) 55%, rgba(142, 205, 240, 0) 100%); animation: halo 4.2s ease-in-out infinite alternate; }
+@keyframes halo { from { opacity: .45; transform: scale(.96); } to { opacity: 1; transform: scale(1.02); } }
 body.j-think .halo, body.j-listen .halo { animation-duration: .9s; }
-body.j-listen .c-ripple { animation: ripple 1.8s ease-out infinite; }
-body.j-listen .c-ripple.r2 { animation-delay: .9s; }
-body.j-listen .c-level { opacity: .85; }
-@keyframes ripple { from { transform: scale(1); opacity: .8; } to { transform: scale(1.5); opacity: 0; } }
-body.j-speak .c-disc { stroke: var(--ice); }
-body.j-speak .c-breath { animation-duration: .6s; }
+body.j-off .halo { opacity: .25; animation: none; }
+/* Tuval Jarvis'ten büyüktür: savrulan parçacıklar kenarda kesilmesin */
+.core canvas { position: absolute; left: -10%; top: -10%; width: 120%; height: 120%; pointer-events: none; }
+.clock { position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-62%); text-align: center; pointer-events: none;
+  font: 700 calc(var(--core) * .2)/1 var(--hud); letter-spacing: .02em; color: var(--text); }
+.core.cv .clock { opacity: 0; }   /* parçacıklar çizerken saat yazısı yalnızca yedek */
+.cstate { position: absolute; left: 0; right: 0; top: 61%; text-align: center; pointer-events: none;
+  font: 600 11px var(--hud); letter-spacing: .26em; margin-right: -.26em; text-transform: uppercase; color: var(--ice); transition: color .3s var(--ease); }
+.cstate.swap { animation: swap .5s var(--out); }
+@keyframes swap { from { opacity: 0; letter-spacing: .6em; } }
 body.j-off .cstate { color: var(--red); }
-body.j-off .c-scan, body.j-off .sweep { opacity: .3; }
 
 /* ---------- uygulama: üst şerit, görünüm seçici ---------- */
 #app { position: fixed; left: 0; right: 0; top: 0; height: 100vh; height: 100dvh; display: flex; flex-direction: column; }
-.top { flex: 0 0 auto; padding: calc(6px + env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 6px max(10px, env(safe-area-inset-left)); border-bottom: 1px solid var(--line); }
+.top { flex: 0 0 auto; padding: calc(6px + env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 6px max(10px, env(safe-area-inset-left)); border-bottom: 1px solid var(--line);
+  animation: drop .6s var(--out) both; }
 .topin { display: flex; align-items: center; gap: 10px; max-width: calc(var(--col) + 40px); margin: 0 auto; }
 .minicore { width: 44px; min-height: 44px; padding: 0; border: 0; background: none; border-radius: 50%; }
 .minicore:hover { border: 0; background: var(--cell); }
 .ident { flex: 1 1 auto; min-width: 0; }
 .brand { font: 400 12px/18px var(--wide); letter-spacing: .34em; color: var(--text); }
-.state { display: flex; align-items: center; gap: 7px; font: 500 10.5px/16px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--text-2); }
+.state { display: flex; align-items: center; gap: 7px; font: 600 12px/16px var(--hud); letter-spacing: .12em; text-transform: uppercase; color: var(--text-2); transition: color .3s var(--ease); }
 .state span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 body.j-listen .state, body.j-think .state, body.j-talk .state { color: var(--ice); }
 .sys { position: relative; flex: 0 0 auto; }
-.sys summary { list-style: none; cursor: pointer; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 3px; color: var(--text); -webkit-tap-highlight-color: transparent; }
+.sys summary { list-style: none; cursor: pointer; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 3px; color: var(--text); -webkit-tap-highlight-color: transparent; transition: background-color .2s var(--ease); }
 .sys summary::-webkit-details-marker { display: none; }
+.sys summary svg path { transition: transform .3s var(--out); transform-origin: 12px 12px; }
 .sys[open] summary { background: var(--cell-2); }
-.syspanel { position: absolute; right: 0; top: calc(100% + 6px); z-index: 50; width: 268px; padding: 6px; display: grid; gap: 1px;
-  background: var(--cell); border: 1px solid var(--line-2); border-radius: 3px; box-shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 16px 40px rgba(0, 0, 0, .55); animation: fade .12s var(--ease); }
-.sysrow { display: flex; align-items: center; gap: 10px; padding: 8px 10px; font: 500 10.5px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--text-2); }
+.sys[open] summary svg path:first-child { transform: translateY(4px) rotate(45deg); }
+.sys[open] summary svg path:last-child { transform: translateY(-4px) rotate(-45deg); }
+.syspanel { position: absolute; right: 0; top: calc(100% + 6px); z-index: 50; width: 268px; padding: 6px; display: grid; gap: 1px; transform-origin: top right;
+  background: var(--cell); border: 1px solid var(--line-2); border-radius: 3px; box-shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 16px 40px rgba(0, 0, 0, .55); animation: drop .28s var(--out); }
+.syspanel > * { animation: rise .35s var(--out) both; }
+.syspanel > :nth-child(2) { animation-delay: .03s; } .syspanel > :nth-child(4) { animation-delay: .06s; } .syspanel > :nth-child(5) { animation-delay: .09s; }
+.syspanel > :nth-child(6) { animation-delay: .12s; } .syspanel > :nth-child(7) { animation-delay: .15s; } .syspanel > :nth-child(8) { animation-delay: .18s; }
+.sysrow { display: flex; align-items: center; gap: 10px; padding: 8px 10px; font: 600 12px var(--hud); letter-spacing: .14em; text-transform: uppercase; color: var(--text-2); }
 .syspanel hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
-.syspanel button { width: 100%; justify-content: flex-start; text-align: left; border-color: transparent; background: none; font: 400 14.5px var(--sans); letter-spacing: 0; }
-.syspanel button:hover { background: var(--cell-2); border-color: transparent; }
-.foot { margin: 6px 10px 4px; font: 400 11px/1.4 var(--mono); color: var(--text-3); }
+.syspanel button { width: 100%; justify-content: flex-start; text-align: left; border-color: transparent; background: none; font: 400 14.5px var(--sans); letter-spacing: 0; box-shadow: inset 0 0 0 var(--ice); }
+.syspanel button:hover { background: var(--cell-2); border-color: transparent; box-shadow: inset 2px 0 0 var(--ice); padding-left: 20px; }
+.syspanel button { transition: background-color .18s var(--ease), box-shadow .25s var(--out), padding-left .25s var(--out), transform .22s var(--spring); }
+.foot { margin: 6px 10px 4px; font: 500 12px/1.4 var(--hud); letter-spacing: .03em; color: var(--text-3); }
 
-.modes { flex: 0 0 auto; display: flex; gap: 4px; padding: 0 max(6px, env(safe-area-inset-left)); border-bottom: 1px solid var(--line); }
-.modes button { position: relative; min-height: 42px; padding: 0 14px; border: 0; border-radius: 0; background: none; color: var(--text-3); font-size: 11px; letter-spacing: .16em; text-transform: uppercase; }
-.modes button:hover { color: var(--text); border: 0; }
-.modes button.on { color: var(--text); box-shadow: inset 0 -2px 0 var(--ice); }
-.modes button.unread::after { content: ""; position: absolute; top: 10px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--ice); }
+/* Görünüm seçici: altındaki çizgi seçilen sekmeye kayar */
+.modes { position: relative; flex: 0 0 auto; display: flex; gap: 4px; padding: 0 max(6px, env(safe-area-inset-left)); border-bottom: 1px solid var(--line); }
+.modes button { position: relative; width: 112px; min-height: 42px; padding: 0; border: 0; border-radius: 0; background: none; color: var(--text-3); font-size: 12.5px; letter-spacing: .18em; text-transform: uppercase; }
+.modes button:hover { color: var(--text); border: 0; background: none; }
+.modes button:active { transform: none; }
+.modes button.on { color: var(--text); }
+.modes button.unread::after { content: ""; position: absolute; top: 10px; right: 10px; width: 6px; height: 6px; border-radius: 50%; background: var(--ice); animation: pop .4s var(--spring), beat 1.6s ease-in-out infinite; }
+.mbar { position: absolute; left: max(6px, env(safe-area-inset-left)); bottom: -1px; width: 112px; height: 2px; background: var(--ice); pointer-events: none;
+  transition: transform .45s var(--out); }
+body[data-mode=konusma] .mbar { transform: translateX(116px); }
 
-/* ---------- panel görünümü: Jarvis ve gösterge ızgarası ---------- */
-.stage { position: relative; flex: 1 1 auto; min-height: 0; }
-.home { position: absolute; inset: 0; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 8px; }
-body[data-mode=konusma] .home { display: none; }
-.hero { padding: 18px 16px 20px; text-align: center; }
-.greet { margin: 14px 0 4px; font: 300 22px/1.25 var(--sans); letter-spacing: -.01em; }
-.date { font: 500 10.5px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--text-3); }
-/* Izgara: hücreler arasındaki 1 piksellik boşluktan alttaki çizgi rengi görünür */
-.deck { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 1px; max-width: calc(var(--col) + 2px); margin: 0 auto;
-  background: var(--line); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-.cell { grid-column: span 2; display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; gap: 8px; min-width: 0; min-height: 96px;
-  padding: 12px 13px; text-align: left; border: 0; border-radius: 0; background: var(--bg); font: inherit; letter-spacing: 0; color: var(--text);
-  animation: boot .45s var(--ease) both; }
+/* ---------- panel görünümü: Jarvis ve gösterge ızgarası; Konuşma'ya geçerken yana kayar ---------- */
+.stage { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; }
+.home, .log { transition: transform .5s var(--out), opacity .35s var(--ease), visibility 0s linear 0s; }
+.home { position: absolute; inset: 0; display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain; }
+body[data-mode=konusma] .home, body[data-mode=panel] .log { opacity: 0; visibility: hidden; pointer-events: none;
+  transition: transform .5s var(--out), opacity .25s var(--ease), visibility 0s linear .5s; }
+body[data-mode=konusma] .home { transform: translateX(-24%); }
+body[data-mode=panel] .log { transform: translateX(24%); }
+/* Telefonda bölüm açılınca panel geride hafifçe kayar ve kararır */
+body[data-mode=panel][data-view=sheet] .home { transform: translateX(-14%); opacity: .35; }
+.hero { flex: 0 0 auto; padding: 14px 16px 14px; text-align: center; }
+.greet { margin: 12px 0 2px; font: 300 21px/1.25 var(--sans); letter-spacing: -.005em; animation: rise .7s var(--out) both .15s; }
+.date { font: 600 12px var(--hud); letter-spacing: .18em; text-transform: uppercase; color: var(--text-3); animation: rise .7s var(--out) both .22s; }
+/* Izgara: hücreler arasındaki 1 piksellik boşluktan alttaki çizgi rengi görünür; boş kalan yüksekliği doldurur */
+.deck { flex: 1 0 auto; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); grid-auto-rows: minmax(78px, 1fr); gap: 1px; width: 100%; max-width: calc(var(--col) + 2px); margin: 0 auto;
+  background: var(--line); border-top: 1px solid var(--line); }
+.cell { position: relative; grid-column: span 2; display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; gap: 6px; min-width: 0; min-height: 0;
+  padding: 11px 13px; text-align: left; border: 0; border-radius: 0; background: var(--bg); font: inherit; letter-spacing: 0; color: var(--text); overflow: hidden;
+  animation: boot .7s var(--out) both; transition: background-color .25s var(--ease), transform .22s var(--spring); }
 .cell:hover { background: var(--cell); border: 0; }
-.cell:active, .cell.on { background: var(--cell-2); }
+.cell:active { transform: scale(.975); background: var(--cell-2); }
+.cell.on { background: var(--cell-2); }
 .cell.on .lab { color: var(--ice); }
 .cell.w3 { grid-column: span 3; }
 .cell.w4 { grid-column: span 4; }
-@keyframes boot { from { opacity: 0; } 30% { opacity: .5; } 45% { opacity: .15; } }
+/* Seçilen hücrenin üstünde soldan sağa bir çizgi uzar */
+.cell::before { content: ""; position: absolute; left: 0; top: 0; width: 100%; height: 2px; background: var(--ice); transform: scaleX(0); transform-origin: left; transition: transform .5s var(--out); }
+.cell.on::before { transform: scaleX(1); }
+/* Üzerine gelince dört köşede nişangâh işaretleri belirir */
+.cell::after { content: ""; position: absolute; inset: 6px; pointer-events: none; opacity: 0; transform: scale(1.06); transition: opacity .2s var(--ease), transform .35s var(--out);
+  background: linear-gradient(var(--ice), var(--ice)) left top / 9px 1px no-repeat, linear-gradient(var(--ice), var(--ice)) left top / 1px 9px no-repeat,
+    linear-gradient(var(--ice), var(--ice)) right top / 9px 1px no-repeat, linear-gradient(var(--ice), var(--ice)) right top / 1px 9px no-repeat,
+    linear-gradient(var(--ice), var(--ice)) left bottom / 9px 1px no-repeat, linear-gradient(var(--ice), var(--ice)) left bottom / 1px 9px no-repeat,
+    linear-gradient(var(--ice), var(--ice)) right bottom / 9px 1px no-repeat, linear-gradient(var(--ice), var(--ice)) right bottom / 1px 9px no-repeat; }
+@media (hover: hover) { .cell:hover::after { opacity: .75; transform: none; } .cell:hover .lab { color: var(--text-2); } }
+.cell:focus-visible { outline-offset: -3px; }
+@keyframes boot { 0% { opacity: 0; transform: translateY(14px); } 45% { opacity: .7; } 55% { opacity: .25; } 70% { opacity: 1; } 100% { opacity: 1; transform: none; } }
 .cell:nth-child(2) { animation-delay: .05s; } .cell:nth-child(3) { animation-delay: .1s; } .cell:nth-child(4) { animation-delay: .15s; }
 .cell:nth-child(5) { animation-delay: .2s; } .cell:nth-child(6) { animation-delay: .25s; } .cell:nth-child(7) { animation-delay: .3s; }
 .cell:nth-child(8) { animation-delay: .35s; } .cell:nth-child(9) { animation-delay: .4s; }
-.big { max-width: 100%; font: 700 31px/1 var(--dot); letter-spacing: .03em; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: clip; }
+.big { display: block; max-width: 100%; font: 700 34px/1 var(--hud); letter-spacing: .02em; font-variant-numeric: tabular-nums; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: clip; transition: color .4s var(--ease); }
 .big.word { font: 500 15px/1.3 var(--sans); letter-spacing: 0; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .big.dim { color: var(--text-3); }
 .big.now, .big.soon { color: var(--ice); }
 .big.late { color: var(--red); }
-.big.blip { animation: blip .5s steps(4) 1; }
-@keyframes blip { 0% { opacity: .15; } 50% { opacity: 1; } 75% { opacity: .4; } }
-.csub { max-width: 100%; font: 400 11px/1.35 var(--mono); color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Değer değişince yeni değer aşağıdan yuvarlanarak gelir */
+.big.blip { animation: roll .6s var(--out); }
+@keyframes roll { from { opacity: 0; transform: translateY(60%); filter: blur(3px); } }
+.csub { max-width: 100%; font: 500 12.5px/1.35 var(--hud); letter-spacing: .03em; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color .4s var(--ease); }
 .csub.late { color: var(--red); }
 .csub.soon { color: var(--amber); }
 
 /* ---------- konuşma görünümü: kayıt defteri. Solda kim ve saat, sağda yazı ---------- */
 .log { position: absolute; inset: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; padding: 6px var(--pad) 14px; }
-body[data-mode=panel] .log { display: none; }
 .log::before { content: ""; flex: 1 0 0; }   /* kısa konuşmada satırlar yazma çubuğunun üstünde durur */
 .line { display: grid; grid-template-columns: 70px minmax(0, 1fr); column-gap: 12px; padding: 9px 0; }
 .line.me { margin-top: 8px; padding-top: 15px; border-top: 1px solid var(--line); }
 .day + .line.me { margin-top: 0; border-top: 0; padding-top: 9px; }
-.who { display: flex; flex-direction: column; gap: 1px; padding-top: 3px; font: 500 10.5px/1.45 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--text-3); }
-.line .who b { font-weight: 500; }
+.who { display: flex; flex-direction: column; gap: 1px; padding-top: 2px; font: 600 12px/1.45 var(--hud); letter-spacing: .14em; text-transform: uppercase; color: var(--text-3); }
+.line .who b { font-weight: 700; }
 .line.bot .who b { color: var(--ice); }
-.who time { letter-spacing: .04em; }
-.txt { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+.who time { letter-spacing: .06em; }
+.txt { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
 .line.me .txt { color: var(--text-2); }
 .line.me .txt a { color: var(--text-2); }
 .txt b, .txt strong { font-weight: 600; }
-.txt code { font: 13.5px var(--mono); color: var(--ice); }
+.txt code { font: 600 14.5px var(--hud); color: var(--ice); }
 .line.wait .txt { color: var(--text-2); }
 .line.wait .txt::after { content: ""; display: inline-block; width: .55em; height: 1.05em; margin-left: 4px; vertical-align: -.15em; background: var(--ice); animation: caret 1s steps(1) infinite; }
 @keyframes caret { 50% { opacity: 0; } }
-/* Jarvis'in yeni cevabı yukarıdan aşağı satır satır basılır */
-.line.new { animation: fade .15s var(--ease); }
-.line.bot.new .txt { animation: print .34s steps(7) both; }
+/* Yeni satır aşağıdan kayarak gelir; Jarvis'in cevabı yukarıdan aşağı satır satır basılır */
+.line.new { animation: rise .45s var(--out) both; }
+.line.new .who { animation: fade .5s var(--ease) both .05s; }
+.line.bot.new .txt { animation: print .5s steps(8) both .08s; }
 @keyframes print { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0 0 0 0); } }
-.day { display: flex; align-items: center; gap: 10px; margin: 16px 0 6px; font: 500 10.5px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--text-3); }
-.day::before, .day::after { content: ""; flex: 1 1 auto; height: 1px; background: var(--line); }
+.day { display: flex; align-items: center; gap: 10px; margin: 16px 0 6px; font: 600 12px var(--hud); letter-spacing: .18em; text-transform: uppercase; color: var(--text-3); }
+.day::before, .day::after { content: ""; flex: 1 1 auto; height: 1px; background: var(--line); animation: grow .8s var(--out) both; }
+.day::before { transform-origin: right; }
+.day::after { transform-origin: left; }
 
 /* ---------- alt şerit: durum satırı, Otobüs/Tramvay tuşları, yazma çubuğu, mikrofon ---------- */
-.dock { flex: 0 0 auto; border-top: 1px solid var(--line); padding: 8px max(12px, env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
+.dock { flex: 0 0 auto; border-top: 1px solid var(--line); padding: 8px max(12px, env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  animation: rise .6s var(--out) both .1s; }
 .dockin { max-width: var(--col); margin: 0 auto; display: grid; gap: 8px; }
-#micState { font: 500 11.5px/1.45 var(--mono); color: var(--text-2); }
+#micState { font: 600 13px/1.45 var(--hud); letter-spacing: .03em; color: var(--text-2); animation: rise .35s var(--out); }
 #micState::before { content: "› "; color: var(--ice); }
 #micState:empty { display: none; }
 /* Otobüs ve Tramvay: sohbetin parçası, yazma çubuğunun hemen üstünde hep görünür (bölüm açıkken de) */
 .near { display: flex; gap: 6px; }
-.key { min-height: 36px; padding: 0 12px 0 10px; gap: 7px; font-size: 10.5px; letter-spacing: .14em; text-transform: uppercase; color: var(--text-2); background: transparent; }
-.key svg.i { width: 15px; height: 15px; color: var(--ice); }
+.key { min-height: 36px; padding: 0 12px 0 10px; gap: 7px; font-size: 12px; letter-spacing: .16em; text-transform: uppercase; color: var(--text-2); background: transparent; }
+.key:hover { color: var(--text); border-color: var(--ice-line); }
+.key svg.i { width: 15px; height: 15px; color: var(--ice); transition: transform .35s var(--spring); }
+.key:hover svg.i { transform: translateY(-2px); }
 @media (pointer: coarse) { .key { min-height: 40px; } }
 .composer { display: flex; align-items: center; gap: 8px; }
-.field { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; height: 52px; padding-right: 4px; background: var(--cell); border: 1px solid var(--line-2); border-radius: 3px; transition: border-color .12s var(--ease); }
-.field:focus-within { border-color: var(--ice-line); }
-.field input[type=text] { flex: 1 1 auto; min-height: 44px; border: 0; background: none; }
+.field { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; height: 52px; padding-right: 4px; background: var(--cell); border: 1px solid var(--line-2); border-radius: 3px;
+  transition: border-color .2s var(--ease), box-shadow .3s var(--ease); }
+.field:focus-within { border-color: var(--ice-line); box-shadow: 0 0 0 3px var(--ice-dim); }
+.field input[type=text] { flex: 1 1 auto; min-height: 44px; border: 0; background: none; box-shadow: none; }
 .send { flex: 0 0 auto; width: 44px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--text-2); }
 .send:hover { color: var(--ice); background: none; }
+.send svg.i { transition: transform .3s var(--out); }
+.send:hover svg.i { transform: translateX(3px); }
 .mic { position: relative; flex: 0 0 auto; width: 52px; height: 52px; min-height: 52px; padding: 0; border-radius: 50%; background: var(--ice); border-color: var(--ice); color: var(--ice-ink);
   touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-.mic:hover { background: #A9DAF5; border-color: #A9DAF5; }
+.mic:hover { background: #A9DAF5; border-color: #A9DAF5; box-shadow: 0 0 0 5px var(--ice-dim); }
+.mic:active { transform: scale(.9); }
 .mic svg.i { width: 22px; height: 22px; stroke-width: 2; }
-/* Kayıt sırasında halka gerçek ses düzeyiyle büyür */
+/* Kayıt sırasında halka gerçek ses düzeyiyle büyür, dışarı doğru dalgalar yayılır */
 .mic::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; border: 2px solid var(--red); opacity: 0; transform: scale(calc(1 + var(--lvl) * .35)); transition: transform .09s linear, opacity .15s; pointer-events: none; }
+.mic::before { content: ""; position: absolute; inset: -1px; border-radius: 50%; border: 1px solid var(--red); opacity: 0; pointer-events: none; }
 .mic.rec { background: var(--red); border-color: var(--red); }
 .mic.rec::after { opacity: .7; }
-body.talking .mic:not(.rec) { box-shadow: 0 0 0 4px var(--ice-dim); }
+.mic.rec::before { animation: ping 1.4s var(--out) infinite; }
+@keyframes ping { from { transform: scale(1); opacity: .8; } to { transform: scale(1.9); opacity: 0; } }
+body.talking .mic:not(.rec) { animation: glow 1.4s ease-in-out infinite alternate; }
+@keyframes glow { from { box-shadow: 0 0 0 2px var(--ice-dim); } to { box-shadow: 0 0 0 9px rgba(142, 205, 240, .05); } }
 
-/* ---------- bölüm sayfası: telefonda tam ekran, geniş ekranda sağda yan panel ---------- */
-.sheet { position: absolute; inset: 0; z-index: 30; display: none; overflow-y: auto; overscroll-behavior: contain; background: var(--bg); }
-body[data-view=sheet] .sheet { display: block; animation: slide .18s var(--ease); }
-@keyframes slide { from { opacity: 0; transform: translateX(10px); } }
+/* ---------- bölüm sayfası: telefonda sağdan kayarak tam ekran, geniş ekranda sağda yan panel ---------- */
+.sheet { position: absolute; inset: 0; z-index: 30; overflow-y: auto; overscroll-behavior: contain; background: var(--bg);
+  transform: translateX(100%); visibility: hidden; transition: transform .5s var(--out), visibility 0s linear .5s; }
+body[data-view=sheet] .sheet { transform: none; visibility: visible; transition: transform .5s var(--out), visibility 0s; }
 .sheetbar { position: sticky; top: 0; z-index: 2; padding: 2px max(6px, calc((100% - var(--col)) / 2 - 8px)); background: var(--bg); border-bottom: 1px solid var(--line); }
-.backbtn { position: relative; min-height: 44px; padding: 0 12px 0 6px; gap: 4px; border: 0; background: none; color: var(--text-2); font-size: 10.5px; letter-spacing: .16em; text-transform: uppercase; }
+.backbtn { position: relative; min-height: 44px; padding: 0 12px 0 6px; gap: 4px; border: 0; background: none; color: var(--text-2); font-size: 12px; letter-spacing: .18em; text-transform: uppercase; }
 .backbtn:hover { color: var(--text); border: 0; background: none; }
+.backbtn svg.i { transition: transform .3s var(--out); }
+.backbtn:hover svg.i { transform: translateX(-3px); }
 .backbtn .bl-d { display: none; }
-.backbtn.unread::after { content: ""; position: absolute; top: 12px; right: 2px; width: 6px; height: 6px; border-radius: 50%; background: var(--ice); }
+.backbtn.unread::after { content: ""; position: absolute; top: 12px; right: 2px; width: 6px; height: 6px; border-radius: 50%; background: var(--ice); animation: pop .4s var(--spring); }
 .sheetin { padding: 20px max(16px, calc((100% - var(--col)) / 2)) 40px; }
 .panel { display: none; min-width: 0; }
 .panel.active { display: block; }
-.panel h2 { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0 0 18px; font: 600 25px/1.2 var(--sans); letter-spacing: -.015em; }
-.count { display: inline-flex; align-items: center; gap: 10px; font: 500 10.5px var(--mono); letter-spacing: .13em; text-transform: uppercase; color: var(--text-3); white-space: nowrap; }
+.panel h2 { position: relative; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0 0 22px; font: 600 25px/1.2 var(--sans); letter-spacing: -.01em; }
+.panel h2::after { content: ""; position: absolute; left: 0; bottom: -10px; width: 30px; height: 2px; background: var(--ice); transform-origin: left; }
+/* Bölüm açılınca başlık, çizgisi ve satırlar sırayla gelir (veri tazelenince yeniden oynamaz) */
+.panel.fresh > * { animation: rise .55s var(--out) both; }
+.panel.fresh > :nth-child(2) { animation-delay: .06s; } .panel.fresh > :nth-child(3) { animation-delay: .1s; } .panel.fresh > :nth-child(4) { animation-delay: .14s; }
+.panel.fresh > :nth-child(5) { animation-delay: .18s; } .panel.fresh > :nth-child(n+6) { animation-delay: .22s; }
+.panel.fresh h2::after { animation: grow .7s var(--out) both .2s; }
+.panel.fresh .list > li, .panel.fresh .ak, .panel.fresh .actions button { animation: rise .5s var(--out) both; }
+.panel.fresh .list > li:nth-child(2), .panel.fresh .ak:nth-child(2), .panel.fresh .actions button:nth-child(2) { animation-delay: .05s; }
+.panel.fresh .list > li:nth-child(3), .panel.fresh .ak:nth-child(3), .panel.fresh .actions button:nth-child(3) { animation-delay: .1s; }
+.panel.fresh .list > li:nth-child(4), .panel.fresh .ak:nth-child(4), .panel.fresh .actions button:nth-child(4) { animation-delay: .15s; }
+.panel.fresh .list > li:nth-child(5), .panel.fresh .ak:nth-child(5), .panel.fresh .actions button:nth-child(5) { animation-delay: .2s; }
+.panel.fresh .list > li:nth-child(n+6), .panel.fresh .ak:nth-child(n+6), .panel.fresh .actions button:nth-child(n+6) { animation-delay: .25s; }
+.count { display: inline-flex; align-items: center; gap: 10px; font: 600 12px var(--hud); letter-spacing: .15em; text-transform: uppercase; color: var(--text-3); white-space: nowrap; }
 .list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
-.row { display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 12px; align-items: baseline; padding: 13px 0; border-bottom: 1px solid var(--line); }
-.when { font: 500 11.5px var(--mono); color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row { position: relative; display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 12px; align-items: baseline; padding: 13px 0; border-bottom: 1px solid var(--line); transition: background-color .2s var(--ease); }
+.row::before { content: ""; position: absolute; left: -10px; top: 12px; bottom: 12px; width: 2px; background: var(--ice); transform: scaleY(0); transition: transform .3s var(--out); }
+@media (hover: hover) { .row:hover::before { transform: none; } }
+.when { font: 600 13px var(--hud); letter-spacing: .03em; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .what { min-width: 0; overflow-wrap: anywhere; }
 .sub { display: block; margin-top: 3px; font-size: 13.5px; line-height: 1.45; color: var(--text-2); }
-.kind { display: block; margin-bottom: 3px; font: 500 10px var(--mono); letter-spacing: .13em; color: var(--text-3); }
+.kind { display: block; margin-bottom: 3px; font: 600 11.5px var(--hud); letter-spacing: .15em; color: var(--text-3); }
 .row.past { opacity: .42; }
 .row.now .when { color: var(--ice); }
 .row.late .when { color: var(--red); }
-.tag { display: inline-block; margin-left: 8px; padding: 1px 6px; border: 1px solid currentColor; border-radius: 2px; font: 600 9.5px/1.5 var(--mono); letter-spacing: .1em; vertical-align: 2px; }
+.tag { display: inline-block; margin-left: 8px; padding: 1px 6px; border: 1px solid currentColor; border-radius: 2px; font: 700 10.5px/1.5 var(--hud); letter-spacing: .12em; vertical-align: 2px; }
 .tag.late { color: var(--red); }
 .tag.soon { color: var(--amber); }
 .empty { padding: 14px 0; color: var(--text-2); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-.subhead { margin: 28px 0 10px; font: 500 10.5px var(--mono); letter-spacing: .14em; color: var(--text-3); }
-.toast { min-height: 18px; margin-top: 10px; font: 500 12px/1.45 var(--mono); color: var(--text-2); }
+.subhead { margin: 28px 0 10px; font: 600 12px var(--hud); letter-spacing: .16em; color: var(--text-3); }
+.toast { min-height: 18px; margin-top: 10px; font: 600 13px/1.45 var(--hud); letter-spacing: .03em; color: var(--text-2); }
 .toast:empty { min-height: 0; margin: 0; }
 #menu li { padding: 12px 0; border-bottom: 1px solid var(--line); }
 
@@ -286,38 +334,39 @@ body[data-view=sheet] .sheet { display: block; animation: slide .18s var(--ease)
 .akform input { flex: 1 1 auto; }
 #aklimda { border-top: 1px solid var(--line); }
 #aklimda .empty { border-top: 0; }
-.ak { display: flex; align-items: center; gap: 14px; min-height: 52px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.ak { display: flex; align-items: center; gap: 14px; min-height: 52px; padding: 6px 0; border-bottom: 1px solid var(--line); transition: opacity .3s var(--ease); }
 .ak .tick { position: relative; flex: 0 0 auto; width: 22px; height: 22px; min-height: 22px; padding: 0; border-radius: 2px; border: 1px solid var(--text-3); background: none; font-size: 12px; color: transparent; }
 .ak .tick::after { content: ""; position: absolute; inset: -11px; }
 .ak .tick:hover { color: var(--ice); border-color: var(--ice); }
-.ak.done .tick { background: var(--ice); border-color: var(--ice); color: var(--ice-ink); }
-.ak .txt { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; white-space: normal; }
+.ak.done .tick { background: var(--ice); border-color: var(--ice); color: var(--ice-ink); animation: pop .35s var(--spring); }
+.ak .txt { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; white-space: normal; transition: color .3s var(--ease); }
 .ak.done .txt { text-decoration: line-through; color: var(--text-3); }
-.ak .age { flex: 0 0 auto; font: 400 11px var(--mono); color: var(--text-3); }
+.ak .age { flex: 0 0 auto; font: 500 12px var(--hud); color: var(--text-3); }
 .rem { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .datebox { margin-bottom: 20px; }
 .datebox .subhead { margin-top: 0; }
 .mail b { display: block; font-weight: 600; }
 .mailpre { margin-top: 6px; font-size: 14px; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .mail .mini { margin-top: 10px; }
-.mailtext { margin-top: 10px; padding: 4px 0 4px 14px; border-left: 2px solid var(--ice-line); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.6; max-height: 60vh; overflow-y: auto; }
+.mailtext { margin-top: 10px; padding: 4px 0 4px 14px; border-left: 2px solid var(--ice-line); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.6; max-height: 60vh; overflow-y: auto; animation: rise .4s var(--out); }
 
 /* bilgisayar: tuş takımı */
-.pcbox { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; padding: 13px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); font: 500 12px var(--mono); letter-spacing: .1em; text-transform: uppercase; }
+.pcbox { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; padding: 13px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); font: 600 13px var(--hud); letter-spacing: .12em; text-transform: uppercase; }
 .actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); }
-.actions button { min-height: 62px; border: 0; border-radius: 0; background: var(--bg); font-size: 11px; letter-spacing: .14em; text-transform: uppercase; }
-.actions button:hover { background: var(--cell); }
+.actions button { min-height: 62px; border: 0; border-radius: 0; background: var(--bg); font-size: 12.5px; letter-spacing: .16em; text-transform: uppercase; }
+.actions button:hover { background: var(--cell); color: var(--ice); }
 .actions button:active { background: var(--cell-2); color: var(--ice); }
 
 /* anı defteri kartı */
 .anibox { display: flex; gap: 18px; align-items: center; margin-bottom: 14px; padding: 16px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-.anithumb { flex: 0 0 auto; width: 62px; height: 74px; padding: 4px 4px 12px; background: #ece6d8; transform: rotate(-3deg);
+.anithumb { flex: 0 0 auto; width: 62px; height: 74px; padding: 4px 4px 12px; background: #ece6d8; transform: rotate(-3deg); transition: transform .4s var(--spring);
   box-shadow: 0 1px 2px rgba(0, 0, 0, .5), 0 8px 18px rgba(0, 0, 0, .45); display: grid; place-items: center; font: 700 26px "Caveat", cursive; color: #9a8a74; }
+.anibox:hover .anithumb { transform: rotate(2deg) scale(1.05); }
 .anithumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .anitext { min-width: 0; }
 .anibtns { display: flex; gap: 8px; flex-wrap: wrap; }
 .anibtns button { flex: 1 1 auto; }
-.aniform { display: grid; gap: 10px; margin-top: 14px; }
+.aniform { display: grid; gap: 10px; margin-top: 14px; animation: rise .45s var(--out); }
 .aniform img { max-width: 100%; max-height: 220px; justify-self: center; border: 5px solid #ece6d8; box-shadow: 0 8px 20px rgba(0, 0, 0, .55); }
 .anirow { display: flex; gap: 8px; flex-wrap: wrap; }
 .anirow input { flex: 1 1 140px; }
@@ -326,20 +375,23 @@ body[data-view=sheet] .sheet { display: block; animation: slide .18s var(--ease)
 
 /* ---------- giriş ve "bulundu" ---------- */
 .gate { position: fixed; inset: 0; overflow-y: auto; display: grid; align-content: center; justify-items: center; gap: 8px; padding: 24px; text-align: center; }
+.gate > * { animation: rise .7s var(--out) both; }
+.gate > :nth-child(2) { animation-delay: .08s; } .gate > :nth-child(3), .gate > :nth-child(4) { animation-delay: .14s; }
+.gate > :nth-child(5), .gate > :nth-child(6) { animation-delay: .2s; } .gate > :nth-child(n+7) { animation-delay: .26s; }
 .gorb .jx { width: 56px; height: 56px; }
 .gbrand { margin: 14px 0 18px; font: 400 13px var(--wide); letter-spacing: .42em; margin-right: -.42em; color: var(--text-2); }
 .gate h1 { margin: 0; font: 600 24px/1.2 var(--sans); letter-spacing: -.01em; }
 .gate p { margin: 6px 0 0; max-width: 360px; color: var(--text-2); }
 .gate form { display: flex; gap: 8px; width: 100%; max-width: 360px; margin-top: 18px; }
-.gate input { flex: 1 1 auto; text-align: center; font: 500 17px var(--mono); letter-spacing: .2em; text-transform: uppercase; }
+.gate input { flex: 1 1 auto; text-align: center; font: 600 19px var(--hud); letter-spacing: .24em; text-transform: uppercase; }
 /* Bağlanırken: giriş kayıtlı, kod kutusu gizli */
 .gate .wait-only { display: none; }
 .gate.wait .wait-only { display: block; }
 .gate.wait .login-only { display: none; }
 .gate #gateRetry { margin-top: 18px; }
-.found { position: fixed; inset: 0; z-index: 90; display: grid; place-content: center; gap: 12px; padding: 24px; text-align: center; background: rgba(7, 9, 11, .96); }
-.found b { font: 700 40px var(--dot); color: var(--ice); }
-.found span { font: 500 12px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--text-2); }
+.found { position: fixed; inset: 0; z-index: 90; display: grid; place-content: center; gap: 12px; padding: 24px; text-align: center; background: rgba(7, 9, 11, .96); animation: fade .3s var(--ease); }
+.found b { font: 700 48px var(--hud); letter-spacing: .04em; color: var(--ice); animation: pop .5s var(--spring); }
+.found span { font: 600 13px var(--hud); letter-spacing: .14em; text-transform: uppercase; color: var(--text-2); }
 
 /* ---------- Anı defteri: sayfaları çevrilen kâğıt defter ---------- */
 .bookwrap { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
@@ -395,17 +447,22 @@ body[data-view=sheet] .sheet { display: block; animation: slide .18s var(--ease)
 .pback .mark { position: relative; font: 700 56px var(--sans); color: rgba(75, 58, 46, .08); }
 
 
-/* ---------- geniş ekran: solda Jarvis ve göstergeler, ortada konuşma, açılan bölüm sağda (1300 pikselden darda konuşmanın üstüne gelir) ---------- */
+/* ---------- geniş ekran: solda Jarvis ve göstergeler (kaydırmadan sığar), ortada konuşma, açılan bölüm sağda ---------- */
+/* 1300 pikselden dar ekranda bölüm konuşmanın üstüne gelir, daha genişte konuşma daralarak yer açar */
 @media (min-width: 1100px) {
+  :root { --core: clamp(150px, calc(100vh - 495px), 330px); }
   .modes { display: none; }
-  #app { left: 360px; }
-  .home { position: fixed; top: 0; bottom: 0; left: 0; right: auto; width: 360px; display: block !important; padding-top: env(safe-area-inset-top);
+  #app { left: 380px; transition: right .5s var(--out); }
+  .home { position: fixed; top: 0; bottom: 0; left: 0; right: auto; width: 380px; padding-top: env(safe-area-inset-top);
     border-right: 1px solid var(--line); background: var(--side); }
-  .hero { padding-top: 34px; }
+  .home, .log { transform: none !important; opacity: 1 !important; visibility: visible !important; pointer-events: auto !important; }
+  .hero { padding: 22px 16px 14px; }
+  .deck { grid-auto-rows: minmax(74px, 1fr); }
+  .cell { padding: 10px 13px; gap: 3px; }
+  .big { font-size: 31px; }
   .home .cell { background: var(--side); }
   .home .cell:hover { background: var(--cell); }
   .home .cell:active, .home .cell.on { background: var(--cell-2); }
-  .log { display: flex !important; }
   .sheet { position: fixed; top: 0; right: 0; bottom: 0; left: auto; width: 420px; border-left: 1px solid var(--line-2); background: var(--side);
     box-shadow: -20px 0 48px rgba(0, 0, 0, .5); }
   .sheetbar { padding: calc(4px + env(safe-area-inset-top)) 12px 4px; background: var(--side); }
@@ -416,13 +473,11 @@ body[data-view=sheet] .sheet { display: block; animation: slide .18s var(--ease)
 @media (min-width: 1300px) {
   body[data-view=sheet] #app { right: 420px; }
   .sheet { box-shadow: none; }
-  body[data-view=sheet] .sheet { animation: none; }
 }
-/* "Hareketi azalt" açıkken süs hareketleri durur; Jarvis'in dinleme, düşünme ve konuşma hâlleri (birer durum bildirdikleri için) sürer. */
+/* "Hareketi azalt" açıkken kayan, büyüyen ve yanıp sönen süsler durur; Jarvis'in parçacıkları dönmez, yerinde durur. */
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { transition-duration: .01ms !important; }
-  .cell, .line.new, .line.bot.new .txt, .big.blip, .sheet, .syspanel, .bookwrap.show, body[data-view=sheet] .sheet { animation: none !important; }
-  .c-ticks, .c-seg, .c-dots, .c-scan, .sweep, .halo, .c-breath, .jx-s, .jx-c { animation: none !important; }
+  *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; animation-delay: 0s !important; }
+  .line.wait .txt::after { animation: none !important; }
 }
 </style>
 </head>
@@ -469,30 +524,17 @@ body[data-view=sheet] .sheet { display: block; animation: slide .18s var(--ease)
   <nav class="modes" aria-label="Görünüm">
     <button type="button" id="mPanel" class="on">Panel</button>
     <button type="button" id="mTalk">Konuşma</button>
+    <span class="mbar" aria-hidden="true"></span>
   </nav>
 
   <div class="stage">
     <section class="home" id="home" aria-label="Panel">
       <div class="hero">
         <button type="button" class="core" id="core" aria-label="Jarvis'le sesli konuş" title="Dokun ve konuş; Jarvis susunca cevaplar">
-          <span class="halo"></span><span class="sweep"></span>
-          <svg class="coresvg" viewBox="0 0 400 400" aria-hidden="true">
-            <defs><radialGradient id="discG" cx="50%" cy="42%" r="60%"><stop offset="0" stop-color="#111b22"/><stop offset="1" stop-color="#07090b"/></radialGradient></defs>
-            <g class="c-ticks"><circle class="t-min" cx="200" cy="200" r="188"/><circle class="t-maj" cx="200" cy="200" r="188"/></g>
-            <circle class="c-line" cx="200" cy="200" r="172"/>
-            <g class="c-seg"><circle class="seg" cx="200" cy="200" r="160"/></g>
-            <g class="c-dots"><circle class="dots" cx="200" cy="200" r="147"/></g>
-            <circle class="c-track" cx="200" cy="200" r="134"/>
-            <circle class="c-sec" id="secArc" cx="200" cy="200" r="134" transform="rotate(-90 200 200)"/>
-            <g class="c-scan"><circle class="scan" cx="200" cy="200" r="120"/></g>
-            <g class="c-think"><circle class="think" cx="200" cy="200" r="120"/></g>
-            <circle class="c-ripple" cx="200" cy="200" r="104"/>
-            <circle class="c-ripple r2" cx="200" cy="200" r="104"/>
-            <circle class="c-level" cx="200" cy="200" r="104"/>
-            <circle class="c-breath" cx="200" cy="200" r="104"/>
-            <circle class="c-disc" cx="200" cy="200" r="98"/>
-          </svg>
-          <span class="cface"><span class="cname">JARVIS</span><span class="clock" id="clock">--:--</span><span class="cstate" id="coreState">Hazır</span></span>
+          <span class="halo"></span>
+          <canvas id="coreCv" aria-hidden="true"></canvas>
+          <span class="clock" id="clock" aria-hidden="true">--:--</span>
+          <span class="cstate" id="coreState">Hazır</span>
         </button>
         <p class="greet" id="greet">Sistemler hazırlanıyor</p>
         <div class="date" id="date"></div>
@@ -656,6 +698,229 @@ body[data-view=sheet] .sheet { display: block; animation: slide .18s var(--ease)
   // Geniş ekranda bölüm sayfası sohbetin yanında durur; telefonda sohbetin üstünü kapatır
   function wide() { return Boolean(window.matchMedia && window.matchMedia("(min-width: 1100px)").matches); }
   var view = "chat";
+
+  // ---------- büyük Jarvis: binlerce küçük parçacık ----------
+  // Halkalar, saniye yayı ve ortadaki saat tuvale parçacıklarla çizilir. Her parçacık bir yayla kendi yerine bağlıdır:
+  // imleç (telefonda parmak) üstünden geçince savrulur, gidince yerine döner ve şekil yeniden birleşir. Dokununca
+  // dalga gibi dağılır; dakika değişince saatin parçacıkları yeni rakamlara akar. Dinlerken mikrofona gelen ses
+  // halkaları büyütür, düşünürken halkalar hızlanır ve iç yay döner, konuşurken parlar, bağlantı yokken söner.
+  // Yalnızca görünürken çizer: telefonda Konuşma'dayken, bir bölüm açıkken ya da uygulama arka plandayken durur.
+  var core = (function () {
+    var none = { text: function () {}, wake: function () {}, level: function () {}, burst: function () {}, pulse: function () {}, dragged: function () { return false; } };
+    var cv = $("coreCv"), host = $("core"), g = null;
+    try { g = window.requestAnimationFrame && cv.getContext ? cv.getContext("2d") : null; } catch (e) { g = null; }
+    if (!g) return none;
+    host.classList.add("cv");
+    var TAU = Math.PI * 2, CAP = 5600, N = 0;
+    var hx = new Float32Array(CAP), hy = new Float32Array(CAP), ha = new Float32Array(CAP), fr = new Float32Array(CAP);
+    var x = new Float32Array(CAP), y = new Float32Array(CAP), vx = new Float32Array(CAP), vy = new Float32Array(CAP);
+    var sz = new Float32Array(CAP), al = new Float32Array(CAP), rn = new Float32Array(CAP);
+    var gp = new Uint8Array(CAP), cl = new Uint8Array(CAP), bk = new Uint8Array(CAP), order = new Uint16Array(CAP);
+    // Parça grupları ve dönme hızları (tur/saniye; eksi: ters yön)
+    var STILL = 0, TICKS = 1, SEG = 2, DOTS = 3, SCAN = 4, THINK = 5, BREATH = 6, TRACK = 7, TEXT = 8, DUST = 9;
+    var SPEED = [0, 1 / 180, -1 / 70, 1 / 110, 1 / 9, 1 / 0.9, 0, 0, 0, 1 / 40];
+    var rot = new Float32Array(10), gc = new Float32Array(10), gs = new Float32Array(10), gr = new Float32Array(10), ga = new Float32Array(10);
+    var calm = Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    // Koordinatlar 400 birimlik bir kare içinde, merkez (200, 200); tuval her yandan 40 birim taşar
+    function add(r, a, grp, c, size, alpha) {
+      if (N >= CAP) return;
+      var i = N++, s = Math.random() * TAU, d = calm ? 0 : 120 + Math.random() * 160;
+      hx[i] = Math.cos(a) * r; hy[i] = Math.sin(a) * r; ha[i] = a;
+      fr[i] = ((a / TAU + 0.25) % 1 + 1) % 1;   // tepeden saat yönünde kesir (saniye yayı)
+      gp[i] = grp; cl[i] = c; sz[i] = size; al[i] = alpha; rn[i] = Math.random();
+      // Açılışta dağınık başlar, yerine toplanır
+      x[i] = 200 + hx[i] + Math.cos(s) * d; y[i] = 200 + hy[i] + Math.sin(s) * d;
+    }
+    // Bir yay boyunca eşit aralıklı parçacıklar (len radyan, step birim)
+    function arc(r, from, len, step, grp, c, size, alpha) {
+      var n = Math.max(1, Math.round(len * r / step));
+      for (var k = 0; k < n; k++) add(r, from + len * (k + 0.5) / n, grp, c, size, alpha);
+    }
+    var k, j;
+    for (k = 0; k < 72; k++) {   // ölçek: 72 çentik, her 30 derecede uzun ve parlak
+      var major = k % 6 === 0, r0 = major ? 176 : 185, n = major ? 8 : 4;
+      for (j = 0; j < n; j++) add(r0 + (195 - r0) * j / (n - 1), k * TAU / 72, TICKS, major ? 2 : 1, major ? 1.7 : 1.4, major ? 0.95 : 0.7);
+    }
+    arc(172, 0, TAU, 3.4, STILL, 1, 1.1, 0.35);
+    var dash = [170, 22, 64, 22, 36, 22, 250, 22, 96, 22, 150, 22, 80, 27.31], run = 0;   // bölümlü halka: eski Jarvis'teki dizilim
+    for (k = 0; k < dash.length; k++) { if (k % 2 === 0) arc(160, run / 160, dash[k] / 160, 2.3, SEG, 0, 1.8, 0.55); run += dash[k]; }
+    arc(147, 0, TAU, 12.83, DOTS, 1, 2.4, 0.9);
+    arc(134, 0, TAU, 2.6, TRACK, 0, 1.4, 0.13);
+    arc(120, 0, 0.75, 1.8, SCAN, 0, 1.6, 0.85);
+    arc(120, 3.14, 0.33, 1.8, SCAN, 0, 1.6, 0.85);
+    arc(118.5, 0, 1.25, 1.7, THINK, 0, 1.8, 1);
+    arc(121.5, 0, 1.25, 1.7, THINK, 0, 1.8, 1);
+    arc(104, 0, TAU, 2.5, BREATH, 0, 1.3, 0.5);
+    arc(98, 0, TAU, 2.6, STILL, 1, 1.1, 0.45);
+    for (k = 0; k < 120; k++) add(14 + Math.random() * 76, Math.random() * TAU, DUST, 0, 1, 0.22);
+    var T0 = N, TN = CAP - N;   // kalan parçacıklar saatin rakamlarını çizer
+    for (k = 0; k < TN; k++) add(Math.random() * 30, Math.random() * TAU, TEXT, 2, 1.35, 0);
+
+    // Saat: yazı gizli bir tuvale çizilir, dolu pikseller parçacıkların yeni yeri olur. Noktalar soldan sağa
+    // sıralanır; böylece dakika değişince parçacıklar yakınlarındaki yeni rakama akar.
+    var tc = document.createElement("canvas"), tg = null, face = "";
+    function text(str) {
+      face = str;
+      var pts = [];
+      try {
+        if (!tg) { tc.width = 400; tc.height = 160; tg = tc.getContext("2d"); }
+        var fs = 132, font = function (p) { return "700 " + p + "px Rajdhani, Saira, sans-serif"; };
+        tg.clearRect(0, 0, 400, 160);
+        tg.font = font(fs);
+        var w = tg.measureText(str).width;
+        if (w > 330) tg.font = font(Math.floor(fs * 330 / w));
+        tg.fillStyle = "#fff"; tg.textAlign = "center"; tg.textBaseline = "middle";
+        tg.fillText(str, 200, 84);
+        var d = tg.getImageData(0, 0, 400, 160).data;
+        for (var sx = 0; sx < 400; sx += 2) for (var sy = 0; sy < 160; sy += 2) if (d[(sy * 400 + sx) * 4 + 3] > 120) pts.push(sx / 2 - 100, sy / 2 - 50);
+      } catch (e) { return; }
+      var m = pts.length / 2;
+      if (!m) return;
+      // Nokta fazlaysa eşit aralıkla seçilir; azsa artan parçacıklar görünmeden bir noktanın üstünde bekler
+      for (var i = 0; i < TN; i++) {
+        var p = T0 + i, q = m > TN ? Math.floor(i * m / TN) : i % m;
+        hx[p] = pts[q * 2]; hy[p] = pts[q * 2 + 1];
+        al[p] = i < m ? 0.95 : 0;
+        if (!calm) { vx[p] += (Math.random() - 0.5) * 3; vy[p] += (Math.random() - 0.5) * 3; }
+      }
+      wake();
+    }
+    if (document.fonts && document.fonts.load) document.fonts.load("700 66px Rajdhani").then(function () { if (face) text(face); }, function () {});
+
+    // Fizik: her parçacık yerine bir yayla çekilir, imleç yakınındakileri iter (biraz da döndürür ve sürükler)
+    var px = 0, py = 0, pOn = false, pvx = 0, pvy = 0, down = null, moved = false;
+    var lvl = 0, lvlT = 0, think = 0, R = 50, K = 0.045, DAMP = 0.86;
+    function step(now) {
+      var b = document.body.classList, off = b.contains("j-off"), thinking = b.contains("j-think"), speaking = b.contains("j-speak");
+      var mult = calm ? 0 : off ? 0.3 : thinking ? 4 : 1, i, q;
+      lvl += ((b.contains("j-listen") ? lvlT : 0) - lvl) * 0.25;
+      think += ((thinking ? 1 : 0) - think) * 0.08;
+      for (q = 0; q < 10; q++) {
+        rot[q] += SPEED[q] * TAU / 60 * (q === THINK ? 1 : q === SCAN && thinking && !calm ? 2.5 : mult);
+        gc[q] = Math.cos(rot[q]); gs[q] = Math.sin(rot[q]); gr[q] = 1; ga[q] = off ? 0.55 : 1;
+      }
+      gr[TICKS] = 1 + lvl * 0.04; gr[SEG] = 1 + lvl * 0.07; gr[DOTS] = 1 + lvl * 0.05;
+      gr[BREATH] = 1 + lvl * 0.32 + (calm ? 0 : speaking ? 0.03 * Math.sin(now / 90) : 0.02 * Math.sin(now / 573));
+      ga[THINK] = think; ga[SCAN] *= 1 - think * 0.5;
+      pvx *= 0.7; pvy *= 0.7;
+      for (i = 0; i < N; i++) {
+        var gq = gp[i], tx, ty;
+        if (gq === TEXT) {
+          tx = 200 + hx[i]; ty = 200 + hy[i];
+          if (lvl > 0.02) { tx += Math.sin(now / 37 + rn[i] * 40) * lvl * 2.5; ty += Math.cos(now / 41 + rn[i] * 50) * lvl * 2.5; }
+        } else {
+          var m = gr[gq];
+          tx = 200 + (hx[i] * gc[gq] - hy[i] * gs[gq]) * m; ty = 200 + (hx[i] * gs[gq] + hy[i] * gc[gq]) * m;
+        }
+        var ax = (tx - x[i]) * K, ay = (ty - y[i]) * K;
+        if (pOn) {
+          var ex = x[i] - px, ey = y[i] - py, d2 = ex * ex + ey * ey;
+          if (d2 < R * R) {
+            // Her parçacık kendi açısıyla ve gücüyle kaçar: delik düzgün bir daire değil, kırık parçalar olur
+            var d = Math.sqrt(d2) + 0.01, f = 1 - d / R, jt = (rn[i] - 0.5) * 1.2;
+            f = f * f * 4 * (0.35 + rn[i]);
+            ax += (ex - ey * jt) / d * f + pvx * f * 0.05;
+            ay += (ey + ex * jt) / d * f + pvy * f * 0.05;
+          }
+        }
+        vx[i] = (vx[i] + ax) * DAMP; vy[i] = (vy[i] + ay) * DAMP;
+        x[i] += vx[i]; y[i] += vy[i];
+      }
+    }
+
+    // Çizim: parçacıklar renk ve parlaklığa göre kovalara ayrılır, her kova tek seferde boyanır
+    var COL = ["#8ECDF0", "#71808A", "#E4EBEF"], DIM = ["#5D6A73", "#4A565E", "#9AA8B1"];
+    var cnt = new Uint16Array(27), pos = new Uint16Array(27), cw = 0, dpr = 1, disc = null;
+    function draw(now) {
+      var w = cv.clientWidth || 0;
+      if (w !== cw) { cw = w; dpr = Math.min(2, window.devicePixelRatio || 1); cv.width = Math.round(w * dpr); cv.height = Math.round(w * dpr); disc = null; }
+      if (!cw) return;
+      var cls = document.body.classList, s = cw / 480 * dpr, i, a, key;
+      var bright = cls.contains("j-speak") && !calm ? 1.12 + 0.18 * Math.sin(now / 130) : 1;
+      var sweep = rot[SCAN] + 0.75, secF = (Date.now() % 60000) / 60000;
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.globalAlpha = 1;
+      g.clearRect(0, 0, cv.width, cv.height);
+      g.setTransform(s, 0, 0, s, 40 * s, 40 * s);
+      if (!disc) { disc = g.createRadialGradient(200, 175, 8, 200, 200, 98); disc.addColorStop(0, "#121D25"); disc.addColorStop(1, "#07090B"); }
+      g.fillStyle = disc; g.beginPath(); g.arc(200, 200, 97, 0, TAU); g.fill();
+      cnt.fill(0);
+      for (i = 0; i < N; i++) {
+        var q = gp[i];
+        if (!al[i]) { bk[i] = 0; cnt[0]++; continue; }
+        a = al[i] * ga[q];
+        if (q === TRACK) a = (fr[i] <= secF ? 0.9 : 0.13) * ga[q];   // geçen saniyeler parlak
+        else if (q < SCAN || q === BREATH) {   // tarayan ışığın arkasındaki halkalar parlar
+          var dd = ((sweep - ha[i] - rot[q]) % TAU + TAU) % TAU;
+          if (dd < 0.9) a += (1 - dd / 0.9) * 0.4 * ga[q];
+        }
+        a = a * bright + Math.min(0.5, (Math.abs(vx[i]) + Math.abs(vy[i])) * 0.06);   // savrulan parçacık parlar
+        key = a <= 0.03 ? 0 : cl[i] * 9 + Math.min(8, Math.ceil(a * 8));
+        bk[i] = key; cnt[key]++;
+      }
+      var sum = 0;
+      for (key = 0; key < 27; key++) { pos[key] = sum; sum += cnt[key]; }
+      for (i = 0; i < N; i++) { key = bk[i]; if (key) order[pos[key]++] = i; }
+      var colors = cls.contains("j-off") ? DIM : COL;
+      for (key = 1; key < 27; key++) {
+        var c = cnt[key];
+        if (!c) continue;
+        var end = pos[key];
+        g.fillStyle = colors[(key / 9) | 0];
+        g.globalAlpha = (key % 9) / 8;
+        g.beginPath();
+        for (var o = end - c; o < end; o++) { i = order[o]; var h = sz[i]; g.rect(x[i] - h / 2, y[i] - h / 2, h, h); }
+        g.fill();
+      }
+    }
+
+    // Döngü: fizik saniyede 60 adım (120 Hz ekranda da aynı hızda), çizim her karede
+    var running = false, last = 0, acc = 0;
+    function visible() { return !document.hidden && !$("app").classList.contains("hidden") && (wide() || (mode === "panel" && view === "chat")); }
+    function frame(now) {
+      if (!visible()) { running = false; return; }
+      var dt = last ? Math.min(100, now - last) : 16.7, steps = 0;
+      last = now; acc += dt;
+      while (acc >= 16.6 && steps < 4) { step(now); acc -= 16.7; steps++; }
+      if (steps === 4) acc = 0;
+      draw(now);
+      window.requestAnimationFrame(frame);
+    }
+    function wake() { if (running || !visible()) return; running = true; last = 0; acc = 16.7; window.requestAnimationFrame(frame); }
+
+    function at(ev) {
+      var r = cv.getBoundingClientRect();
+      return [(ev.clientX - r.left) / (r.width || 1) * 480 - 40, (ev.clientY - r.top) / (r.height || 1) * 480 - 40];
+    }
+    host.addEventListener("pointermove", function (ev) {
+      var p = at(ev);
+      if (pOn) { pvx = p[0] - px; pvy = p[1] - py; }
+      px = p[0]; py = p[1]; pOn = true;
+      if (down && Math.abs(ev.clientX - down[0]) + Math.abs(ev.clientY - down[1]) > 14) moved = true;
+      wake();
+    });
+    host.addEventListener("pointerdown", function (ev) { var p = at(ev); down = [ev.clientX, ev.clientY]; moved = false; px = p[0]; py = p[1]; pvx = pvy = 0; pOn = true; wake(); });
+    host.addEventListener("pointerup", function (ev) { down = null; if (ev.pointerType !== "mouse") pOn = false; });
+    host.addEventListener("pointerleave", function () { pOn = false; down = null; });
+    host.addEventListener("pointercancel", function () { pOn = false; down = null; });
+    function burst(bx, by, power) {
+      if (calm) power *= 0.25;
+      for (var i = 0; i < N; i++) {
+        var ex = x[i] - bx, ey = y[i] - by, d = Math.sqrt(ex * ex + ey * ey) + 0.01, f = power * (0.4 + rn[i]) * Math.exp(-d / 110);
+        vx[i] += ex / d * f; vy[i] += ey / d * f;
+      }
+      wake();
+    }
+    return {
+      text: text, wake: wake,
+      level: function (v) { lvlT = v; },
+      // Dokunuş: dokunulan yerden dalga (klavyeyle basılınca ortadan)
+      burst: function (ev) { var p = ev && ev.detail && typeof ev.clientX === "number" ? at(ev) : [200, 200]; burst(p[0], p[1], 11); },
+      pulse: function () { burst(200, 200, 5); },
+      // Parmakla parçacıklarla oynandıysa dokunuş sayılmaz (konuşma başlamaz)
+      dragged: function () { var m = moved; moved = false; return m; },
+    };
+  })();
 
   // ---------- panel: Jarvis'in altındaki gösterge ızgarası. Her hücre kendi bölümünü açar ----------
   // Değer değişince rakam bir kez titreşir (ekran tazelenmesi gibi); değişmeyen değer kıpırdamaz.
@@ -1475,6 +1740,7 @@ body[data-view=sheet] .sheet { display: block; animation: slide .18s var(--ease)
   // ---------- bölüm sayfaları: üstteki düğmeler ve özet kartının satırları açar ----------
   // Adres değişmez (gizli anahtar # kısmında durur); geçmişe yalnızca durum yazılır, telefonun geri hareketi çalışır.
   // Not: buradaki "history" sohbet geçmişi; tarayıcınınki window.history.
+  var freshTimer = null;
   function go(v, push) {
     if (v !== "chat" && !($(v) && $(v).classList.contains("panel"))) v = "chat";
     if (v === view) return;
@@ -1482,10 +1748,17 @@ body[data-view=sheet] .sheet { display: block; animation: slide .18s var(--ease)
     if (!$("book").classList.contains("hidden")) closeBook();
     view = v;
     document.body.setAttribute("data-view", v === "chat" ? "chat" : "sheet");
-    Array.prototype.forEach.call(document.querySelectorAll(".panel"), function (p) { p.classList.toggle("active", p.id === v); });
+    if (v !== "chat") {
+      Array.prototype.forEach.call(document.querySelectorAll(".panel"), function (p) { p.classList.remove("active", "fresh"); });
+      var pn = $(v);
+      void pn.offsetWidth;   // açılış animasyonu her açılışta yeniden oynasın
+      pn.classList.add("active", "fresh");
+      clearTimeout(freshTimer);
+      freshTimer = setTimeout(function () { pn.classList.remove("fresh"); }, 1400);
+    }
     Array.prototype.forEach.call(document.querySelectorAll(".cell[data-go]"), function (c) { c.classList.toggle("on", c.getAttribute("data-go") === v); });
     if ($("sys").open) $("sys").open = false;
-    if (v === "chat") { $("back").classList.remove("unread"); keepBottom(); } else $("sheet").scrollTop = 0;
+    if (v === "chat") { $("back").classList.remove("unread"); keepBottom(); core.wake(); } else $("sheet").scrollTop = 0;
     if (push) {
       try {
         // Bir bölümden ötekine geçmek geçmişe yeni adım eklemez: geri hareketi hep sohbete döner
@@ -1505,7 +1778,7 @@ body[data-view=sheet] .sheet { display: block; animation: slide .18s var(--ease)
     document.body.setAttribute("data-mode", m);
     $("mPanel").classList.toggle("on", m === "panel");
     $("mTalk").classList.toggle("on", m === "konusma");
-    if (m === "konusma") { $("mTalk").classList.remove("unread"); stick = true; keepBottom(); }
+    if (m === "konusma") { $("mTalk").classList.remove("unread"); stick = true; keepBottom(); } else core.wake();
   }
   // Görünmeyen yere yeni cevap gelince: Konuşma sekmesinde ya da açık bölümün geri tuşunda nokta yanar
   function unread() {
@@ -1538,7 +1811,9 @@ body[data-view=sheet] .sheet { display: block; animation: slide .18s var(--ease)
     if (s === "talk") document.body.classList.add("j-speak", "j-talk");
     else if (s !== "idle") document.body.classList.add("j-" + s);
     $("liveText").textContent = s === "idle" ? stateText() : J_LABEL[s];
-    $("coreState").textContent = s === "idle" ? (document.body.classList.contains("j-off") ? "Bağlantı yok" : "Hazır") : J_WORD[s];
+    var cs = $("coreState"), word = s === "idle" ? (document.body.classList.contains("j-off") ? "Bağlantı yok" : "Hazır") : J_WORD[s];
+    if (cs.textContent !== word) { cs.textContent = word; cs.classList.remove("swap"); void cs.offsetWidth; cs.classList.add("swap"); }
+    if (s === "listen") core.pulse();
     if (s === "speak") jTimer = setTimeout(function () { jarvis(pending ? "think" : "idle"); }, 2400);
   }
   function refreshState() { if (!/\bj-(listen|think|speak)\b/.test(document.body.className)) jarvis("idle"); }
@@ -1662,7 +1937,11 @@ body[data-view=sheet] .sheet { display: block; animation: slide .18s var(--ease)
     });
   }
   // Mikrofona gelen sesin düzeyi: mikrofon tuşunun halkası ve Jarvis'in çevresindeki halka gerçek sesle büyür
-  function meter(v) { try { document.documentElement.style.setProperty("--lvl", Math.min(1, v * 14).toFixed(2)); } catch (e) {} }
+  function meter(v) {
+    var l = Math.min(1, v * 14);
+    core.level(l);
+    try { document.documentElement.style.setProperty("--lvl", l.toFixed(2)); } catch (e) {}
+  }
   function cleanup() {
     var r = rec;
     rec = null;
@@ -1767,7 +2046,11 @@ body[data-view=sheet] .sheet { display: block; animation: slide .18s var(--ease)
   });
   $("mic").addEventListener("pointercancel", function () { if (rec && !rec.auto) stopRec(false); });
   $("mic").addEventListener("contextmenu", function (ev) { ev.preventDefault(); });
-  $("core").addEventListener("click", coreTap);
+  $("core").addEventListener("click", function (ev) {
+    if (core.dragged()) return;
+    core.burst(ev);
+    coreTap();
+  });
   $("coreMini").addEventListener("click", coreTap);
   // Uygulamadan çıkınca konuşma kapanır (mikrofon arka planda açık kalmasın)
   document.addEventListener("visibilitychange", function () { if (document.hidden && (convo || rec)) { endConvo(""); if (rec) stopRec(false); } });
@@ -2085,12 +2368,11 @@ body[data-view=sheet] .sheet { display: block; animation: slide .18s var(--ease)
   document.addEventListener("visibilitychange", function () { if (!document.hidden) { load(); live(); } });
   window.addEventListener("online", function () { retryWait = 2000; load(); live(); });
   try { window.history.replaceState({ v: "chat" }, ""); } catch (e) {}
-  // Jarvis'in ortasındaki saat ve çevresindeki saniye yayı
-  var fSec = new Intl.DateTimeFormat("tr-TR", { timeZone: TZ, second: "2-digit" }), SEC_LEN = 841.95;   // yayın çevresi: 2π·134
+  // Jarvis'in ortasındaki saat: dakika değişince parçacıklar yeni rakama akar (saniye yayını tuval kendisi çizer)
   function tick() {
-    var d = new Date(), sec = Number(fSec.format(d)) || 0;
-    $("clock").textContent = fTime.format(d);
-    $("secArc").style.strokeDashoffset = String(SEC_LEN * (1 - sec / 60));
+    var t = fTime.format(new Date());
+    if ($("clock").textContent !== t) { $("clock").textContent = t; core.text(t); }
+    core.wake();
   }
   tick();
   setInterval(function () { if (!document.hidden) tick(); }, 1000);
