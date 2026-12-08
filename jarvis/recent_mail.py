@@ -49,8 +49,10 @@ class BotStore:
                 return None
             raise
 
-    def put(self, key, text):
-        self._call("PUT", self._locate() + quote(key, safe=""), text.encode())
+    def put(self, key, text, ttl=None):
+        """ttl: saniye; verilirse anahtar o süre sonra kendiliğinden silinir (en az 60)."""
+        query = f"?expiration_ttl={int(ttl)}" if ttl else ""
+        self._call("PUT", self._locate() + quote(key, safe="") + query, text.encode())
 
 
 def record(uid, msg, decode, body_text, attachment_names):

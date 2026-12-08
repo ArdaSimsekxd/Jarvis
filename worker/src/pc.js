@@ -324,6 +324,21 @@ export class PcHub {
       await storage.put("chatlog", log);
       return { ok: true, count: log.length };
     }
+    // Canvas ajanının Telegram'a gönderdiği bildirimler (index.js relayInbox): daha önce geçmemiş olanlar sohbete
+    // Jarvis'in satırı olarak yazılır ve döner. Hangisinin geçtiği zaman damgasıyla tutulur, aynısı iki kez gelmez.
+    if (op === "inbox") {
+      const seen = Number(await storage.get("inbox")) || 0;
+      const fresh = (Array.isArray(body.items) ? body.items : [])
+        .filter((x) => Number(x?.at) > seen && typeof x.t === "string" && x.t)
+        .sort((a, b) => a.at - b.at);
+      if (!fresh.length) return { added: [] };
+      await storage.put("inbox", Number(fresh.at(-1).at));
+      const items = fresh.map((x) => ({ w: "bot", t: x.t.slice(0, CHAT_TEXT_MAX), at: Date.now() }));
+      await storage.put("chatlog", [...((await storage.get("chatlog")) ?? []), ...items].slice(-CHAT_LOG_MAX));
+      await storage.delete("cache:data");
+      this.broadcast({ tip: "yenile" });
+      return { added: fresh.map((x) => x.t) };
+    }
     if (op === "chatclear") {
       await storage.delete("chatlog");
       return { ok: true };
