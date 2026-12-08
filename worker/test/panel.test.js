@@ -655,3 +655,9 @@ test("panel: konuşma modu sustuğunu anlar, cevabı okur, yeniden dinler; sessi
   assert.ok(v.contexts[1].closed);
   assert.equal(v.sent.length, 3);
 });
+
+test("panel: kaydırma çubuğu görünmez (Windows'un gri çubuğu siyah zemine uymuyor)", async () => {
+  const { PANEL_HTML } = await import("../src/panel_page.js");
+  assert.match(PANEL_HTML, /\* \{ scrollbar-width: none; \}/);
+  assert.match(PANEL_HTML, /\*::-webkit-scrollbar \{ display: none;/);
+});

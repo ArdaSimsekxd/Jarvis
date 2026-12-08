@@ -47,6 +47,9 @@ const PAGE = String.raw`<!doctype html>
   --core: clamp(180px, calc(100vh - 600px), min(62vw, 260px));
 }
 * { box-sizing: border-box; }
+/* Kaydırma çubuğu hiç görünmez (Windows'taki gri, oklu çubuk panelin siyah zeminine uymuyor); kaydırma yine çalışır */
+* { scrollbar-width: none; }
+*::-webkit-scrollbar { display: none; width: 0; height: 0; }
 html { -webkit-text-size-adjust: 100%; }
 html, body { margin: 0; height: 100%; }
 body { overflow: hidden; background: var(--bg); color: var(--text); font: 400 15px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
