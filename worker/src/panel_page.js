@@ -38,6 +38,8 @@ const PAGE = String.raw`<!doctype html>
   --ease: cubic-bezier(.4, 0, .2, 1);
   --out: cubic-bezier(.16, 1, .3, 1);       /* hızlı başlar, yumuşak durur: açılan ve gelen her şey */
   --spring: cubic-bezier(.34, 1.45, .64, 1); /* hafif taşar: basılan tuşlar */
+  --morph: cubic-bezier(.65, .05, .25, 1);   /* yavaş başlar, akar, yumuşak durur: görünüm ve bölüm geçişleri */
+  --dur: .62s;
   --col: 720px;
   --pad: max(14px, calc((100% - var(--col)) / 2));
   --lvl: 0;
@@ -165,14 +167,14 @@ body[data-mode=konusma] .mbar { transform: translateX(116px); }
 
 /* ---------- panel görünümü: Jarvis ve gösterge ızgarası; Konuşma'ya geçerken yana kayar ---------- */
 .stage { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; }
-.home, .log { transition: transform .5s var(--out), opacity .35s var(--ease), visibility 0s linear 0s; }
+.home, .log { transition: transform var(--dur) var(--morph), opacity .45s var(--ease), visibility 0s linear 0s; }
 .home { position: absolute; inset: 0; display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain; }
 body[data-mode=konusma] .home, body[data-mode=panel] .log { opacity: 0; visibility: hidden; pointer-events: none;
-  transition: transform .5s var(--out), opacity .25s var(--ease), visibility 0s linear .5s; }
+  transition: transform var(--dur) var(--morph), opacity .3s var(--ease), visibility 0s linear var(--dur); }
 body[data-mode=konusma] .home { transform: translateX(-24%); }
 body[data-mode=panel] .log { transform: translateX(24%); }
-/* Telefonda bölüm açılınca panel geride hafifçe kayar ve kararır */
-body[data-mode=panel][data-view=sheet] .home { transform: translateX(-14%); opacity: .35; }
+/* Telefonda bölüm açılınca panel geride hafifçe küçülür ve kararır */
+body[data-mode=panel][data-view=sheet] .home { transform: scale(.95); opacity: .25; }
 .hero { flex: 0 0 auto; padding: 14px 16px 14px; text-align: center; }
 .greet { margin: 12px 0 2px; font: 300 21px/1.25 var(--sans); letter-spacing: -.005em; animation: rise .7s var(--out) both .15s; }
 .date { font: 600 12px var(--hud); letter-spacing: .18em; text-transform: uppercase; color: var(--text-3); animation: rise .7s var(--out) both .22s; }
@@ -281,10 +283,27 @@ body[data-mode=panel][data-view=sheet] .home { transform: translateX(-14%); opac
 body.talking .mic:not(.rec) { animation: glow 1.4s ease-in-out infinite alternate; }
 @keyframes glow { from { box-shadow: 0 0 0 2px var(--ice-dim); } to { box-shadow: 0 0 0 9px rgba(142, 205, 240, .05); } }
 
-/* ---------- bölüm sayfası: telefonda sağdan kayarak tam ekran, geniş ekranda sağda yan panel ---------- */
+/* ---------- bölüm sayfası: basılan göstergeden büyüyerek açılır, kapanınca ona geri küçülür ----------
+   Telefonda tam ekran, geniş ekranda sağda yan panel. Kapalıyken kırpma sınırı (--t, --r, --b, --l) göstergenin yeridir,
+   JS her açılış ve kapanışta ayarlar; göstergesiz açılışta sağ kenardan açılır. */
 .sheet { position: absolute; inset: 0; z-index: 30; overflow-y: auto; overscroll-behavior: contain; background: var(--bg);
-  transform: translateX(100%); visibility: hidden; transition: transform .5s var(--out), visibility 0s linear .5s; }
-body[data-view=sheet] .sheet { transform: none; visibility: visible; transition: transform .5s var(--out), visibility 0s; }
+  --t: 0px; --r: 0px; --b: 0px; --l: 100%;
+  -webkit-clip-path: inset(var(--t) var(--r) var(--b) var(--l)); clip-path: inset(var(--t) var(--r) var(--b) var(--l)); visibility: hidden;
+  transition: clip-path var(--dur) var(--morph), -webkit-clip-path var(--dur) var(--morph), visibility 0s linear var(--dur); }
+body[data-view=sheet] .sheet { -webkit-clip-path: inset(0 0 0 0); clip-path: inset(0 0 0 0); visibility: visible;
+  transition: clip-path var(--dur) var(--morph), -webkit-clip-path var(--dur) var(--morph), visibility 0s; }
+/* İçerik çerçeve açılırken belirir; kapanırken önce içerik çekilir, sonra çerçeve küçülür */
+.sheetbar, .sheetin { transition: opacity .4s var(--ease) .18s, transform .6s var(--out) .18s; }
+body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { opacity: 0; transform: translateY(16px); transition: opacity .18s var(--ease), transform .3s var(--ease); }
+/* Göstergeden bölümün yerine uçan ince çerçeve; köşelerinde nişangâh işaretleri, inince söner */
+.morph { position: fixed; left: 0; top: 0; width: 0; height: 0; z-index: 45; pointer-events: none; opacity: 0;
+  border: 1px solid var(--ice-line); background: rgba(142, 205, 240, .035);
+  transition: left var(--dur) var(--morph), top var(--dur) var(--morph), width var(--dur) var(--morph), height var(--dur) var(--morph), opacity .3s var(--ease) .42s; }
+.morph::after { content: ""; position: absolute; inset: -2px;
+  background: linear-gradient(var(--ice), var(--ice)) left top / 14px 2px no-repeat, linear-gradient(var(--ice), var(--ice)) left top / 2px 14px no-repeat,
+    linear-gradient(var(--ice), var(--ice)) right top / 14px 2px no-repeat, linear-gradient(var(--ice), var(--ice)) right top / 2px 14px no-repeat,
+    linear-gradient(var(--ice), var(--ice)) left bottom / 14px 2px no-repeat, linear-gradient(var(--ice), var(--ice)) left bottom / 2px 14px no-repeat,
+    linear-gradient(var(--ice), var(--ice)) right bottom / 14px 2px no-repeat, linear-gradient(var(--ice), var(--ice)) right bottom / 2px 14px no-repeat; }
 .sheetbar { position: sticky; top: 0; z-index: 2; padding: 2px max(6px, calc((100% - var(--col)) / 2 - 8px)); background: var(--bg); border-bottom: 1px solid var(--line); }
 .backbtn { position: relative; min-height: 44px; padding: 0 12px 0 6px; gap: 4px; border: 0; background: none; color: var(--text-2); font-size: 12px; letter-spacing: .18em; text-transform: uppercase; }
 .backbtn:hover { color: var(--text); border: 0; background: none; }
@@ -298,16 +317,16 @@ body[data-view=sheet] .sheet { transform: none; visibility: visible; transition:
 .panel h2 { position: relative; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0 0 22px; font: 600 25px/1.2 var(--sans); letter-spacing: -.01em; }
 .panel h2::after { content: ""; position: absolute; left: 0; bottom: -10px; width: 30px; height: 2px; background: var(--ice); transform-origin: left; }
 /* Bölüm açılınca başlık, çizgisi ve satırlar sırayla gelir (veri tazelenince yeniden oynamaz) */
-.panel.fresh > * { animation: rise .55s var(--out) both; }
-.panel.fresh > :nth-child(2) { animation-delay: .06s; } .panel.fresh > :nth-child(3) { animation-delay: .1s; } .panel.fresh > :nth-child(4) { animation-delay: .14s; }
-.panel.fresh > :nth-child(5) { animation-delay: .18s; } .panel.fresh > :nth-child(n+6) { animation-delay: .22s; }
-.panel.fresh h2::after { animation: grow .7s var(--out) both .2s; }
-.panel.fresh .list > li, .panel.fresh .ak, .panel.fresh .actions button { animation: rise .5s var(--out) both; }
-.panel.fresh .list > li:nth-child(2), .panel.fresh .ak:nth-child(2), .panel.fresh .actions button:nth-child(2) { animation-delay: .05s; }
-.panel.fresh .list > li:nth-child(3), .panel.fresh .ak:nth-child(3), .panel.fresh .actions button:nth-child(3) { animation-delay: .1s; }
-.panel.fresh .list > li:nth-child(4), .panel.fresh .ak:nth-child(4), .panel.fresh .actions button:nth-child(4) { animation-delay: .15s; }
-.panel.fresh .list > li:nth-child(5), .panel.fresh .ak:nth-child(5), .panel.fresh .actions button:nth-child(5) { animation-delay: .2s; }
-.panel.fresh .list > li:nth-child(n+6), .panel.fresh .ak:nth-child(n+6), .panel.fresh .actions button:nth-child(n+6) { animation-delay: .25s; }
+.panel.fresh > * { animation: rise .6s var(--out) both .24s; }
+.panel.fresh > :nth-child(2) { animation-delay: .3s; } .panel.fresh > :nth-child(3) { animation-delay: .35s; } .panel.fresh > :nth-child(4) { animation-delay: .4s; }
+.panel.fresh > :nth-child(5) { animation-delay: .45s; } .panel.fresh > :nth-child(n+6) { animation-delay: .5s; }
+.panel.fresh h2::after { animation: grow .8s var(--out) both .45s; }
+.panel.fresh .list > li, .panel.fresh .ak, .panel.fresh .actions button { animation: rise .55s var(--out) both .34s; }
+.panel.fresh .list > li:nth-child(2), .panel.fresh .ak:nth-child(2), .panel.fresh .actions button:nth-child(2) { animation-delay: .4s; }
+.panel.fresh .list > li:nth-child(3), .panel.fresh .ak:nth-child(3), .panel.fresh .actions button:nth-child(3) { animation-delay: .46s; }
+.panel.fresh .list > li:nth-child(4), .panel.fresh .ak:nth-child(4), .panel.fresh .actions button:nth-child(4) { animation-delay: .52s; }
+.panel.fresh .list > li:nth-child(5), .panel.fresh .ak:nth-child(5), .panel.fresh .actions button:nth-child(5) { animation-delay: .58s; }
+.panel.fresh .list > li:nth-child(n+6), .panel.fresh .ak:nth-child(n+6), .panel.fresh .actions button:nth-child(n+6) { animation-delay: .64s; }
 .count { display: inline-flex; align-items: center; gap: 10px; font: 600 12px var(--hud); letter-spacing: .15em; text-transform: uppercase; color: var(--text-3); white-space: nowrap; }
 .list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
 .row { position: relative; display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 12px; align-items: baseline; padding: 13px 0; border-bottom: 1px solid var(--line); transition: background-color .2s var(--ease); }
@@ -452,7 +471,7 @@ body[data-view=sheet] .sheet { transform: none; visibility: visible; transition:
 @media (min-width: 1100px) {
   :root { --core: clamp(150px, calc(100vh - 495px), 330px); }
   .modes { display: none; }
-  #app { left: 380px; transition: right .5s var(--out); }
+  #app { left: 380px; transition: right var(--dur) var(--morph); }
   .home { position: fixed; top: 0; bottom: 0; left: 0; right: auto; width: 380px; padding-top: env(safe-area-inset-top);
     border-right: 1px solid var(--line); background: var(--side); }
   .home, .log { transform: none !important; opacity: 1 !important; visibility: visible !important; pointer-events: auto !important; }
@@ -474,11 +493,8 @@ body[data-view=sheet] .sheet { transform: none; visibility: visible; transition:
   body[data-view=sheet] #app { right: 420px; }
   .sheet { box-shadow: none; }
 }
-/* "Hareketi azalt" açıkken kayan, büyüyen ve yanıp sönen süsler durur; Jarvis'in parçacıkları dönmez, yerinde durur. */
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; animation-delay: 0s !important; }
-  .line.wait .txt::after { animation: none !important; }
-}
+/* "Hareketi azalt" bilerek yok sayılır: kullanıcı geçişleri ve hareketli Jarvis'i istiyor; Windows'ta "Animasyon efektleri"
+   kapalıyken Chrome her sayfaya "hareketi azalt" der ve panel donuk kalıyordu. */
 </style>
 </head>
 <body data-view="chat" data-mode="panel">
@@ -625,6 +641,7 @@ body[data-view=sheet] .sheet { transform: none; visibility: visible; transition:
   <div class="bookbar"><button type="button" class="mini" id="bookPrev" aria-label="Önceki sayfa">‹</button><input type="range" id="bookRange" min="0" max="0" value="0" aria-label="Sayfaya git"><button type="button" class="mini" id="bookNext" aria-label="Sonraki sayfa">›</button></div>
   <div class="bookhint">Sayfayı parmağınla çevir ya da kenarına dokun</div>
 </div>
+<div class="morph" id="morph" aria-hidden="true"></div>
 <div class="found hidden" id="found" role="status"><b>Bulundu</b><span>Bildirimler durdu.</span></div>
 
 <script>
@@ -720,11 +737,10 @@ body[data-view=sheet] .sheet { transform: none; visibility: visible; transition:
     var STILL = 0, TICKS = 1, SEG = 2, DOTS = 3, SCAN = 4, THINK = 5, BREATH = 6, TRACK = 7, TEXT = 8, DUST = 9;
     var SPEED = [0, 1 / 180, -1 / 70, 1 / 110, 1 / 9, 1 / 0.9, 0, 0, 0, 1 / 40];
     var rot = new Float32Array(10), gc = new Float32Array(10), gs = new Float32Array(10), gr = new Float32Array(10), ga = new Float32Array(10);
-    var calm = Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
     // Koordinatlar 400 birimlik bir kare içinde, merkez (200, 200); tuval her yandan 40 birim taşar
     function add(r, a, grp, c, size, alpha) {
       if (N >= CAP) return;
-      var i = N++, s = Math.random() * TAU, d = calm ? 0 : 120 + Math.random() * 160;
+      var i = N++, s = Math.random() * TAU, d = 120 + Math.random() * 160;
       hx[i] = Math.cos(a) * r; hy[i] = Math.sin(a) * r; ha[i] = a;
       fr[i] = ((a / TAU + 0.25) % 1 + 1) % 1;   // tepeden saat yönünde kesir (saniye yayı)
       gp[i] = grp; cl[i] = c; sz[i] = size; al[i] = alpha; rn[i] = Math.random();
@@ -781,7 +797,7 @@ body[data-view=sheet] .sheet { transform: none; visibility: visible; transition:
         var p = T0 + i, q = m > TN ? Math.floor(i * m / TN) : i % m;
         hx[p] = pts[q * 2]; hy[p] = pts[q * 2 + 1];
         al[p] = i < m ? 0.95 : 0;
-        if (!calm) { vx[p] += (Math.random() - 0.5) * 3; vy[p] += (Math.random() - 0.5) * 3; }
+        vx[p] += (Math.random() - 0.5) * 3; vy[p] += (Math.random() - 0.5) * 3;
       }
       wake();
     }
@@ -792,15 +808,15 @@ body[data-view=sheet] .sheet { transform: none; visibility: visible; transition:
     var lvl = 0, lvlT = 0, think = 0, R = 50, K = 0.045, DAMP = 0.86;
     function step(now) {
       var b = document.body.classList, off = b.contains("j-off"), thinking = b.contains("j-think"), speaking = b.contains("j-speak");
-      var mult = calm ? 0 : off ? 0.3 : thinking ? 4 : 1, i, q;
+      var mult = off ? 0.3 : thinking ? 4 : 1, i, q;
       lvl += ((b.contains("j-listen") ? lvlT : 0) - lvl) * 0.25;
       think += ((thinking ? 1 : 0) - think) * 0.08;
       for (q = 0; q < 10; q++) {
-        rot[q] += SPEED[q] * TAU / 60 * (q === THINK ? 1 : q === SCAN && thinking && !calm ? 2.5 : mult);
+        rot[q] += SPEED[q] * TAU / 60 * (q === THINK ? 1 : q === SCAN && thinking ? 2.5 : mult);
         gc[q] = Math.cos(rot[q]); gs[q] = Math.sin(rot[q]); gr[q] = 1; ga[q] = off ? 0.55 : 1;
       }
       gr[TICKS] = 1 + lvl * 0.04; gr[SEG] = 1 + lvl * 0.07; gr[DOTS] = 1 + lvl * 0.05;
-      gr[BREATH] = 1 + lvl * 0.32 + (calm ? 0 : speaking ? 0.03 * Math.sin(now / 90) : 0.02 * Math.sin(now / 573));
+      gr[BREATH] = 1 + lvl * 0.32 + (speaking ? 0.03 * Math.sin(now / 90) : 0.02 * Math.sin(now / 573));
       ga[THINK] = think; ga[SCAN] *= 1 - think * 0.5;
       pvx *= 0.7; pvy *= 0.7;
       for (i = 0; i < N; i++) {
@@ -836,7 +852,7 @@ body[data-view=sheet] .sheet { transform: none; visibility: visible; transition:
       if (w !== cw) { cw = w; dpr = Math.min(2, window.devicePixelRatio || 1); cv.width = Math.round(w * dpr); cv.height = Math.round(w * dpr); disc = null; }
       if (!cw) return;
       var cls = document.body.classList, s = cw / 480 * dpr, i, a, key;
-      var bright = cls.contains("j-speak") && !calm ? 1.12 + 0.18 * Math.sin(now / 130) : 1;
+      var bright = cls.contains("j-speak") ? 1.12 + 0.18 * Math.sin(now / 130) : 1;
       var sweep = rot[SCAN] + 0.75, secF = (Date.now() % 60000) / 60000;
       g.setTransform(1, 0, 0, 1, 0, 0);
       g.globalAlpha = 1;
@@ -904,7 +920,6 @@ body[data-view=sheet] .sheet { transform: none; visibility: visible; transition:
     host.addEventListener("pointerleave", function () { pOn = false; down = null; });
     host.addEventListener("pointercancel", function () { pOn = false; down = null; });
     function burst(bx, by, power) {
-      if (calm) power *= 0.25;
       for (var i = 0; i < N; i++) {
         var ex = x[i] - bx, ey = y[i] - by, d = Math.sqrt(ex * ex + ey * ey) + 0.01, f = power * (0.4 + rn[i]) * Math.exp(-d / 110);
         vx[i] += ex / d * f; vy[i] += ey / d * f;
@@ -1741,11 +1756,50 @@ body[data-view=sheet] .sheet { transform: none; visibility: visible; transition:
   // Adres değişmez (gizli anahtar # kısmında durur); geçmişe yalnızca durum yazılır, telefonun geri hareketi çalışır.
   // Not: buradaki "history" sohbet geçmişi; tarayıcınınki window.history.
   var freshTimer = null;
+  function cellOf(v) { var c = document.querySelector('.cell[data-go="' + v + '"]'); return c ? c.getBoundingClientRect() : null; }
+  // Bölümün kapalıyken kırpma sınırı: göstergenin yeri (bölümün kendi kutusuna göre); gösterge yoksa sağ kenar
+  function clipTo(box) {
+    var sh = $("sheet"), s = sh.getBoundingClientRect();
+    var px = function (n, max) { return Math.max(0, Math.min(max, n)) + "px"; };
+    var ok = box && box.width > 0;
+    sh.style.setProperty("--t", ok ? px(box.top - s.top, s.height) : "0px");
+    sh.style.setProperty("--b", ok ? px(s.bottom - box.bottom, s.height) : "0px");
+    sh.style.setProperty("--l", ok ? px(box.left - s.left, s.width) : "100%");
+    sh.style.setProperty("--r", ok ? px(s.right - box.right, s.width) : "0px");
+  }
+  // İnce çerçeve bir kutudan ötekine uçar (inince söner)
+  function fly(a, b) {
+    var m = $("morph");
+    if (!a || !b || !(a.width > 0) || !(b.width > 0)) return;
+    var put = function (r) { m.style.left = r.left + "px"; m.style.top = r.top + "px"; m.style.width = r.width + "px"; m.style.height = r.height + "px"; };
+    m.style.transition = "none"; put(a); m.style.opacity = "1";
+    void m.offsetWidth;
+    m.style.transition = ""; put(b); m.style.opacity = "0";
+  }
+  // Açılış: kırpma sınırı geçişsiz olarak basılan göstergeye konur, bölüm oradan büyür; kapanış: o göstergeye küçülür
+  function morph(from, v) {
+    try {
+      var sh = $("sheet");
+      if (from === "chat") {
+        var box = cellOf(v);
+        sh.style.transition = "none";
+        clipTo(box);
+        void sh.offsetWidth;
+        sh.style.transition = "";
+        fly(box, sh.getBoundingClientRect());
+      } else if (v === "chat") {
+        var dest = cellOf(from);
+        clipTo(dest);
+        fly(sh.getBoundingClientRect(), dest);
+      } else fly(cellOf(v), sh.getBoundingClientRect());   // geniş ekranda bir bölümden ötekine
+    } catch (e) {}
+  }
   function go(v, push) {
     if (v !== "chat" && !($(v) && $(v).classList.contains("panel"))) v = "chat";
     if (v === view) return;
     var from = view;
     if (!$("book").classList.contains("hidden")) closeBook();
+    morph(from, v);
     view = v;
     document.body.setAttribute("data-view", v === "chat" ? "chat" : "sheet");
     if (v !== "chat") {
