@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { b64url, encryptPayload, fromB64url, makeVapidKeys, trustedEndpoint, vapidHeader } from "../src/webpush.js";
 import { PcHub } from "../src/pc.js";
 import { readFileSync } from "node:fs";
-import { PANEL_CLOSED, PANEL_KEY, SERVICE_WORKER, cmdBul, cmdPanel, handlePanel, panelClosed, plainText, reminderItems } from "../src/panel.js";
+import { PANEL_CLOSED, PANEL_KEY, SERVICE_WORKER, cmdBul, cmdPanel, handlePanel, loginCode, panelClosed, plainText, reminderItems } from "../src/panel.js";
 import worker, { appPusher } from "../src/index.js";
 
 const enc = new TextEncoder();
@@ -93,12 +93,20 @@ test("hub: uygulamaya haber verir, bilgisayarla karıştırmaz", async () => {
   assert.deepEqual(JSON.parse(app.sent.at(-1)), { tip: "pc", online: false });
 });
 
-test("hub: uygulama giriş kodu bir kez kullanılır", async () => {
+test("hub: giriş kodu her cihazda geçer, art arda 10 yanlışta giriş kilitlenir", async () => {
   const hub = new PcHub(fakeState(), {});
-  const { code } = await call(hub, "lcode");
-  assert.deepEqual(await call(hub, "lcheck", { code: "ZZZZ-ZZZZ" }), { ok: false });
-  assert.deepEqual(await call(hub, "lcheck", { code: code.toLowerCase() }), { ok: true });
-  assert.deepEqual(await call(hub, "lcheck", { code }), { ok: false, expired: true });
+  const told = [];
+  hub.tgFetch = async (url, init) => { told.push(JSON.parse(init.body).text); return new Response("{}"); };
+  const expect = "ABCD-EFGH";
+  assert.deepEqual(await call(hub, "lcheck", { code: "abcd efgh", expect }), { ok: true });
+  assert.deepEqual(await call(hub, "lcheck", { code: expect, expect }), { ok: true }, "ikinci cihaz da aynı kodla girer");
+  assert.deepEqual(await call(hub, "lcheck", { code: expect }), { ok: false }, "beklenen kod yoksa giriş olmaz");
+  for (let i = 0; i < 8; i += 1) assert.deepEqual(await call(hub, "lcheck", { code: "ZZZZ-ZZZZ", expect }), { ok: false });
+  assert.deepEqual(await call(hub, "lcheck", { code: "ZZZZ-ZZZZ", expect }), { ok: false, locked: true });
+  assert.match(told.join(), /10 kez yanlış kod/);
+  assert.deepEqual(await call(hub, "lcheck", { code: expect, expect }), { ok: false, locked: true }, "kilitliyken doğru kod da beklemeli");
+  await call(hub, "lreset");
+  assert.deepEqual(await call(hub, "lcheck", { code: expect, expect }), { ok: true }, "/panel yenile kilidi kaldırır");
 });
 
 test("hub: bildirim abonelikleri ve gönderme", async () => {
@@ -134,7 +142,7 @@ test("uygulama dosyaları, kodla giriş ve sohbet", async () => {
   const calls = [];
   const ctx = {
     kv: fakeKv({ [PANEL_KEY]: "anahtar" }),
-    pc: { call: async (op, body) => { calls.push([op, body]); return op === "lcheck" ? { ok: body.code === "ABCD-EFGH" } : op === "lcode" ? { code: "WXYZ-2345" } : { ok: true }; } },
+    pc: { call: async (op, body) => { calls.push([op, body]); return op === "lcheck" ? { ok: body.code === body.expect } : { ok: true }; } },
   };
   const src = { chat: async (text, loc, only) => [loc ? `Konum: ${loc.latitude},${loc.longitude}${only ? ` ${only}` : ""}` : `Cevap: <b>${text}</b>`] };
 
@@ -148,8 +156,21 @@ test("uygulama dosyaları, kodla giriş ve sohbet", async () => {
   assert.deepEqual([...icon.slice(1, 4)], [80, 78, 71], "PNG");
   assert.equal((await handlePanel(req("/panel/"), ctx, src)).status, 200);
 
+  const code = await loginCode("anahtar");
+  assert.match(code, /^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+  assert.equal(await loginCode("anahtar"), code, "kod anahtar değişmedikçe aynı");
+  assert.notEqual(await loginCode("yeni-anahtar"), code, "/panel yenile kodu da değiştirir");
   assert.equal((await handlePanel(req("/panel/login", { method: "POST", body: { code: "yanlis" } }), ctx, src)).status, 403);
-  assert.deepEqual(await (await handlePanel(req("/panel/login", { method: "POST", body: { code: "ABCD-EFGH" } }), ctx, src)).json(), { key: "anahtar" });
+  const login = await handlePanel(req("/panel/login", { method: "POST", body: { code } }), ctx, src);
+  assert.deepEqual(await login.json(), { key: "anahtar" });
+  assert.match(login.headers.get("Set-Cookie"), /^jarvis_giris=anahtar; Path=\/panel; Max-Age=\d+; HttpOnly; Secure; SameSite=Strict$/, "giriş çerezde de saklanır");
+  assert.equal((await handlePanel(req("/panel/login", { method: "POST", body: { code } }), { ...ctx, pc: { call: async () => ({ ok: false, locked: true }) } }, src)).status, 429);
+
+  // Sayfanın hafızası silinse de çerezle giriş geri gelir; eski ya da başka çerezle gelmez
+  const session = (cookie) => handlePanel(new Request("https://jarvis.x.workers.dev/panel/session", { headers: cookie ? { Cookie: cookie } : {} }), ctx, src);
+  assert.deepEqual(await (await session("baska=1; jarvis_giris=anahtar")).json(), { key: "anahtar" });
+  assert.equal((await session("jarvis_giris=eski-anahtar")).status, 401);
+  assert.equal((await session("")).status, 401);
 
   assert.equal((await handlePanel(req("/panel/chat", { method: "POST", body: { text: "selam" } }), ctx, src)).status, 401);
   assert.deepEqual(await (await handlePanel(req("/panel/chat", { method: "POST", key: "anahtar", body: { text: "selam" } }), ctx, src)).json(), { replies: ["Cevap: <b>selam</b>"] });
@@ -165,9 +186,13 @@ test("uygulama dosyaları, kodla giriş ve sohbet", async () => {
 
   const msg = await cmdPanel("", { ...ctx, origin: "https://jarvis.x.workers.dev" });
   assert.match(msg, /Ana Ekrana Ekle/);
-  assert.match(msg, /<code>WXYZ-2345<\/code>/);
-  await cmdPanel("yenile", { ...ctx, origin: "https://jarvis.x.workers.dev" });
+  assert.ok(msg.includes(`<code>${code}</code>`), "mesajda sabit giriş kodu");
+  assert.ok((await cmdPanel("", { ...ctx, origin: "https://jarvis.x.workers.dev" })).includes(`<code>${code}</code>`), "yeniden /panel aynı kodu verir");
+  const renewed = await cmdPanel("yenile", { ...ctx, origin: "https://jarvis.x.workers.dev" });
+  assert.ok(!renewed.includes(`<code>${code}</code>`), "yenileyince kod değişir");
+  assert.ok(renewed.includes(`<code>${await loginCode(ctx.kv.values.get(PANEL_KEY))}</code>`));
   assert.ok(calls.some(([op]) => op === "pushclear"), "yenilenince eski cihazların bildirimi kesilir");
+  assert.ok(calls.some(([op]) => op === "lreset"), "yenilenince yanlış deneme kilidi kalkar");
 });
 
 test("Jarvis'in kendiliğinden gönderdiği mesajlar bildirime çevrilir", async () => {

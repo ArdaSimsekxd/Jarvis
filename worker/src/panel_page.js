@@ -1545,7 +1545,7 @@ body[data-view=sheet] .sheet { display: block; animation: rise .22s var(--ease);
         waiting.remove(); mine.remove();
         if (c && convo === c) endConvo("");
         jarvis("idle");
-        if (err.message === "yetki") return gate("Giriş süren dolmuş. Telegram'da /panel yazıp gelen kodu gir.");
+        if (err.message === "yetki") return gate(RENEWED);
         bubble("bot", "Jarvis'e ulaşılamadı, biraz sonra yeniden dener misin?");
       })
       .then(function () { voiceBusy = false; pending--; });
@@ -1702,7 +1702,7 @@ body[data-view=sheet] .sheet { display: block; animation: rise .22s var(--ease);
       .catch(function (err) {
         waiting.remove();
         jarvis("idle");
-        if (err.message === "yetki") return gate("Giriş süren dolmuş. Telegram'da /panel yazıp gelen kodu gir.");
+        if (err.message === "yetki") return gate(RENEWED);
         bubble("bot", "Jarvis'e ulaşılamadı, biraz sonra yeniden dener misin?");
       })
       .then(function () { pending--; });
@@ -1845,9 +1845,28 @@ body[data-view=sheet] .sheet { display: block; animation: rise .22s var(--ease);
     });
   });
 
+  // Kayıtlı anahtar yoksa (Safari bir hafta açılmayan sitenin hafızasını silebiliyor) sunucunun bıraktığı giriş
+  // çerezinden geri alınır; çerez de yoksa ya da /panel yenile ile eskidiyse kod sorulur.
+  var RENEWED = "Giriş artık geçerli değil (/panel yenile yazılmış). Telegram'da Jarvis'e /panel yazıp gelen kodu gir.";
+  var restoring = false;
+  function restore(text) {
+    if (restoring) return;
+    restoring = true;
+    fetch("/panel/session", { cache: "no-store", credentials: "same-origin" })
+      .then(function (res) { return res.ok ? res.json() : null; })
+      .then(function (r) {
+        restoring = false;
+        if (!r || !r.key) return gate(text);
+        key = r.key;
+        try { localStorage.setItem(STORE, key); } catch (e) {}
+        load(); live();
+      })
+      .catch(function () { restoring = false; gate(text); });
+  }
+
   var loading = false;
   function load() {
-    if (!key) return gate();
+    if (!key) return restore();
     if (loading) return;
     loading = true;
     fetch("/panel/api", { headers: { Authorization: "Bearer " + key }, cache: "no-store" })
@@ -1867,7 +1886,7 @@ body[data-view=sheet] .sheet { display: block; animation: rise .22s var(--ease);
         syncChat();
       })
       .catch(function (err) {
-        if (err.message === "yetki") return gate("Bu bağlantı artık geçerli değil. Telegram'da Jarvis'e /panel yazıp yeni bağlantıyı aç.");
+        if (err.message === "yetki") { key = ""; return restore(RENEWED); }
         online(false);
         $("foot").textContent = "Jarvis'e ulaşılamadı, yeniden deneniyor…";
         if ($("app").classList.contains("hidden")) waiting();

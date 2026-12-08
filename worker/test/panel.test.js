@@ -201,8 +201,10 @@ test("panel: bağlantı düşünce kod sorulmaz, kayıtlı girişle kendiliğind
 });
 
 test("panel: kod kutusu yalnızca anahtar yoksa ya da /panel yenile ile geçersizse çıkar", async () => {
-  const none = runPage({ fetch: async () => assert.fail("anahtarsız istek atılmaz") });
+  const asked = [];
+  const none = runPage({ fetch: async (url) => { asked.push(url); return new Response("{}", { status: 401 }); } });
   await settle();
+  assert.deepEqual(asked, ["/panel/session"], "anahtarsız yalnızca giriş çerezi sorulur");
   assert.ok(!none.el("gate").classList.contains("hidden") && !none.el("gate").classList.contains("wait"));
 
   const { ctx } = panelCtx();
@@ -211,6 +213,18 @@ test("panel: kod kutusu yalnızca anahtar yoksa ya da /panel yenile ile geçersi
   assert.ok(!old.el("gate").classList.contains("hidden") && !old.el("gate").classList.contains("wait"), "yenilenmiş anahtar: kod kutusu");
   assert.equal(old.store.get("jarvis-panel-key"), undefined, "geçersiz anahtar silinir");
   assert.match(old.el("gateText").textContent, /artık geçerli değil/);
+});
+
+test("panel: sayfanın hafızası silinse de giriş çerezinden geri gelir, kod sorulmaz", async () => {
+  const { ctx } = panelCtx();
+  // Tarayıcı çerezi kendisi ekler; burada her isteğe elle eklenir
+  const page = runPage({
+    fetch: async (url, opts = {}) => handlePanel(new Request(`https://jarvis.x.workers.dev${url}`, { ...opts, headers: { ...(opts.headers ?? {}), Cookie: "jarvis_giris=dogru-anahtar" } }), ctx, SRC),
+  });
+  await settle();
+  assert.ok(page.el("gate").classList.contains("hidden"), "kod kutusu çıkmaz");
+  assert.ok(!page.el("app").classList.contains("hidden"), "panel açılır");
+  assert.equal(page.store.get("jarvis-panel-key"), "dogru-anahtar", "anahtar yeniden kaydedilir");
 });
 
 test("panel sayfası kendi sürümünü taşır; harcama ve dosyalar bölümü yok", () => {
