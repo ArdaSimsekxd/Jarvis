@@ -158,6 +158,9 @@ button.brow:hover .bt b { color: var(--acc); }
 
 #micState { flex: 0 0 auto; width: 100%; max-width: calc(var(--col) + 24px); margin: 0 auto; padding: 0 16px 6px; font-size: 13px; line-height: 1.4; color: var(--text-2); }
 #micState:empty { display: none; }
+/* Otobüs ve Tramvay: sohbetin parçası, yazma çubuğunun hemen üstünde hep görünür (bölüm açıkken de) */
+.near { flex: 0 0 auto; display: flex; gap: 8px; width: 100%; max-width: calc(var(--col) + 24px); margin: 0 auto;
+  padding: 2px max(12px, env(safe-area-inset-right)) 2px max(12px, env(safe-area-inset-left)); }
 .composer { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; width: 100%; max-width: calc(var(--col) + 24px); margin: 0 auto;
   padding: 4px max(12px, env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
 .pill { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; height: 52px; padding: 0 4px 0 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 26px;
@@ -333,10 +336,10 @@ body[data-view=sheet] .sheet { display: block; animation: rise .22s var(--ease);
   .chips { position: fixed; top: 0; bottom: 0; left: 0; width: 232px; flex-direction: column; gap: 2px; overflow-x: hidden; overflow-y: auto;
     padding: calc(20px + env(safe-area-inset-top)) 12px 16px; border-right: 1px solid var(--line); background: var(--side); }
   .chips::before { content: "Bölümler"; padding: 0 12px 10px; font-size: 12px; font-weight: 700; letter-spacing: .08em; color: var(--text-3); }
-  .chip { justify-content: flex-start; min-height: 44px; border-color: transparent; background: none; border-radius: 12px; }
-  .chip:hover { background: var(--surface); border-color: transparent; }
-  .chip.on { background: var(--acc-dim); border-color: transparent; }
-  .chip .badge, .chip .dot { margin-left: auto; }
+  .chips .chip { justify-content: flex-start; min-height: 44px; border-color: transparent; background: none; border-radius: 12px; }
+  .chips .chip:hover { background: var(--surface); border-color: transparent; }
+  .chips .chip.on { background: var(--acc-dim); border-color: transparent; }
+  .chips .chip .badge, .chips .chip .dot { margin-left: auto; }
 }
 /* "Hareketi azalt" açıkken geçişler ve açılma efektleri durur; Jarvis'in kendi yavaş dönüşleri sürer. */
 @media (prefers-reduced-motion: reduce) {
@@ -387,8 +390,6 @@ body[data-view=sheet] .sheet { display: block; animation: rise .22s var(--ease);
 
   <div class="stage">
     <nav class="chips" aria-label="Bölümler">
-      <button type="button" class="chip" id="bus" title="Yakınımdaki durağa gelen otobüsler (konumunu bir kez kullanır)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="15" rx="3"/><path d="M5 11h14"/><path d="M8 18v3"/><path d="M16 18v3"/></svg>Otobüs</button>
-      <button type="button" class="chip" id="tram" title="Yakınımdaki tramvay durağı (konumunu bir kez kullanır)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 2h8"/><path d="M12 2v4"/><rect x="6" y="6" width="12" height="12" rx="3"/><path d="M6 12h12"/><path d="M9 18l-2 3"/><path d="M15 18l2 3"/></svg>Tramvay</button>
       <button type="button" class="chip" data-go="s-bugun"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18"/><path d="M8 3v4"/><path d="M16 3v4"/></svg>Dersler</button>
       <button type="button" class="chip" data-go="s-odev"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 14l2 2 4-4"/></svg>Ödevler<span class="badge" id="nOdev"></span></button>
       <button type="button" class="chip" data-go="s-yakin"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5"/><path d="M9 2h6"/></svg>Yaklaşanlar</button>
@@ -456,6 +457,10 @@ body[data-view=sheet] .sheet { display: block; animation: rise .22s var(--ease);
   </div>
 
   <div id="micState" aria-live="polite"></div>
+  <div class="near" aria-label="Yakınımdaki duraklar">
+    <button type="button" class="chip" id="bus" title="Yakınımdaki durağa gelen otobüsler (konumunu bir kez kullanır)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="15" rx="3"/><path d="M5 11h14"/><path d="M8 18v3"/><path d="M16 18v3"/></svg>Otobüs</button>
+    <button type="button" class="chip" id="tram" title="Yakınımdaki tramvay durağı (konumunu bir kez kullanır)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 2h8"/><path d="M12 2v4"/><rect x="6" y="6" width="12" height="12" rx="3"/><path d="M6 12h12"/><path d="M9 18l-2 3"/><path d="M15 18l2 3"/></svg>Tramvay</button>
+  </div>
   <form class="composer" id="chatForm" autocomplete="off">
     <div class="pill">
       <input type="text" id="chatInput" placeholder="Jarvis'e yaz…" maxlength="1000" aria-label="Jarvis'e mesaj" enterkeyhint="send">
