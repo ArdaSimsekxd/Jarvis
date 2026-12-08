@@ -323,10 +323,10 @@ const json = (data, status = 200) => new Response(JSON.stringify(data), {
 // Açık kalmış sayfa /panel/api'den farklı bir sürüm görüp kendini yeniler ve bu notu açar; yeniden denemeye devam etmez.
 const CLOSED_HTML = `<!DOCTYPE html>
 <html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#141218"><meta name="robots" content="noindex"><title>Jarvis</title>
-<style>html,body{margin:0;height:100%;background:#141218;color:#F2EFF7;font:16px/1.5 -apple-system,system-ui,sans-serif}
+<meta name="theme-color" content="#07090b"><meta name="robots" content="noindex"><title>Jarvis</title>
+<style>html,body{margin:0;height:100%;background:#07090b;color:#e4ebef;font:16px/1.5 -apple-system,system-ui,sans-serif}
 main{min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;box-sizing:border-box}
-h1{margin:0 0 8px;font-size:20px;font-weight:600;color:#B9A4FF}p{margin:0;color:#A7A0B5}</style></head>
+h1{margin:0 0 8px;font-size:20px;font-weight:600;color:#8ecdf0}p{margin:0;color:#9aa8b1}</style></head>
 <body><main><h1>Jarvis paneli şimdilik kapalı</h1><p>Her şeye Telegram'dan ulaşabilirsin.</p></main></body></html>`;
 
 export function closedPanel(path) {
@@ -349,7 +349,7 @@ async function authorized(request, kv) {
 // /panel, /panel/api ve /panel/pc isteklerini karşılar. Bu yollardan biri değilse null.
 const MANIFEST = JSON.stringify({
   name: "Jarvis", short_name: "Jarvis", id: "/panel", start_url: "/panel", scope: "/panel", display: "standalone",
-  background_color: "#141218", theme_color: "#141218", lang: "tr",
+  background_color: "#07090b", theme_color: "#07090b", lang: "tr",
   icons: [
     { src: "/panel/icon-180.png", sizes: "180x180", type: "image/png" },
     { src: "/panel/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
