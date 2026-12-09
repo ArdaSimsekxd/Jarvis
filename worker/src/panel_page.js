@@ -547,6 +547,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
           <button type="button" id="notify">Bildirimler</button>
           <button type="button" id="voiceReply" class="keep">Sesli cevap: açık</button>
           <button type="button" id="voicePick" class="keep" title="Türkçe sesler arasında geçer">Ses: otomatik</button>
+          <button type="button" id="ringBtn" class="keep" title="Jarvis kendiliğinden bir şey yazınca (mail, hatırlatma, bulunan tarih) zil çalar">Zil sesi: açık</button>
           <button type="button" id="findPhone">Telefonumu bul</button>
           <button type="button" id="refresh">Yenile</button>
           <p class="foot" id="foot"></p>
@@ -1304,16 +1305,35 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
     $("cHomework").textContent = data.homework.length + " ödev";
   }
 
+  // "Sil": ilk dokunuş "Emin misin?" diye sorar, ikincisi siler ve paneli yeniler (zaten silinmişse de yeniler).
+  // Jarvis bir sonuç yazdıysa (fitness iptali) yazma çubuğunun üstünde görünür.
+  function delButton(url, body) {
+    var b = el("button", "mini", "Sil");
+    b.type = "button";
+    b.addEventListener("click", function () {
+      if (!b.classList.contains("warn")) { b.classList.add("warn"); b.textContent = "Emin misin?"; return; }
+      b.disabled = true; b.textContent = "…";
+      fetch(url, { method: "DELETE", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify(body) })
+        .then(function (res) { if (!res.ok && res.status !== 404) throw new Error("http"); return res.json().catch(function () { return {}; }); })
+        .then(function (r) { if (r && r.text) note(r.text); load(); })
+        .catch(function () { b.disabled = false; b.classList.remove("warn"); b.textContent = "Sil"; });
+    });
+    return b;
+  }
   function renderUpcoming(data) {
     var box = $("upcoming"), ul = el("ul", "list"), kinds = { tarih: "TARİH", hatirlatma: "HATIRLATMA", fitness: "FİTNESS" };
     box.textContent = "";
     $("cUpcoming").textContent = "";
     if (!data.upcoming.length) return empty(box, "Yaklaşan bir tarih, hatırlatma ya da randevu yok.");
     data.upcoming.forEach(function (u) {
-      var t = el("span");
+      var t = el("span"), w = el("span", "rem");
       if (kinds[u.kind]) t.appendChild(el("span", "kind", kinds[u.kind]));
       t.appendChild(document.createTextNode(u.text));
-      ul.appendChild(row(dayLabel(u.at), t, u.allDay ? "" : fTime.format(new Date(u.at)) + " · " + left(u.at)));
+      w.appendChild(t);
+      if (u.kind === "hatirlatma" && u.key) w.appendChild(delButton("/panel/reminder", { key: u.key }));
+      if (u.kind === "tarih" && u.id) w.appendChild(delButton("/panel/date", { id: u.id }));
+      if (u.kind === "fitness" && u.date) w.appendChild(delButton("/panel/fitness", { date: u.date }));   // sitede iptal edilir
+      ul.appendChild(row(dayLabel(u.at), w, u.allDay ? "" : fTime.format(new Date(u.at)) + " · " + left(u.at)));
     });
     box.appendChild(ul);
     $("cUpcoming").textContent = data.upcoming.length + " kayıt";
@@ -1741,16 +1761,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
     list.forEach(function (r) {
       var w = el("span", "rem");
       w.appendChild(el("span", null, r.text));
-      var b = el("button", "mini", "Sil");
-      b.type = "button";
-      b.addEventListener("click", function () {
-        if (!b.classList.contains("warn")) { b.classList.add("warn"); b.textContent = "Emin misin?"; return; }
-        b.disabled = true; b.textContent = "…";
-        fetch("/panel/reminder", { method: "DELETE", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify({ key: r.key }) })
-          .then(function (res) { if (!res.ok) throw new Error("http"); load(); })
-          .catch(function () { b.disabled = false; b.classList.remove("warn"); b.textContent = "Sil"; });
-      });
-      w.appendChild(b);
+      w.appendChild(delButton("/panel/reminder", { key: r.key }));
       ul.appendChild(row(dayLabel(r.at), w, fTime.format(new Date(r.at)) + " · " + left(r.at) + (r.auto ? " · maildeki tarihten" : "")));
     });
     box.appendChild(ul);
@@ -2169,15 +2180,49 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
         var same = log.length === history.length && log.every(function (h, i) { return h.w === history[i].w && h.t === history[i].t; });
         if (same) return;
         var seen = history.length ? Number(history[history.length - 1].at) || 0 : 0;
+        var fresh = seen ? log.filter(function (h) { return h.at > seen; }) : [];
         history = log;
         try { localStorage.setItem(CHAT, JSON.stringify(history)); } catch (e) {}
         drawChat();
         // Başka cihazdan yeni cevap geldiyse ve telefonda görünmüyorsa nokta yanar (ilk açılıştaki eski konuşma sayılmaz)
         var last = history[history.length - 1];
         if (seen && last && last.w === "bot" && last.at > seen) unread();
+        // Araya senin mesajın girmediyse kendiliğinden gelmiştir; açılıştaki ilk eşitlemede çalmaz (kapalıyken gelenler)
+        if (synced && fresh.length && fresh.every(function (h) { return h.w === "bot"; })) incoming(fresh.length);
       })
-      .catch(function () {});
+      .catch(function () {})
+      .then(function () { synced = true; });
   }
+
+  // ---------- zil: Jarvis kendiliğinden bir şey yazınca kısa bir zil çalar, arka plandayken sekmede sayı görünür ----------
+  var RING = "jarvis-zil", ringOn = true, bell = null, synced = false, missed = 0, TITLE = document.title;
+  try { ringOn = localStorage.getItem(RING) !== "0"; } catch (e) {}
+  // İki notalı, sönen bir zil; bir kez üretilir. Tarayıcı sesi ancak sayfaya bir kez dokunulduysa çalar.
+  function ring() {
+    if (!ringOn || typeof Audio !== "function") return;
+    if (!bell) {
+      var rate = 16000, n = rate, s = new Float32Array(n), i, t;
+      for (i = 0; i < n; i++) {
+        t = i / rate;
+        s[i] = 0.35 * Math.exp(-6 * t) * Math.sin(2 * Math.PI * 988 * t) + (t > 0.14 ? 0.35 * Math.exp(-5 * (t - 0.14)) * Math.sin(2 * Math.PI * 1319 * t) : 0);
+      }
+      bell = new Audio(URL.createObjectURL(wav([s], rate)));
+    }
+    try { bell.currentTime = 0; var p = bell.play(); if (p && p.catch) p.catch(function () {}); } catch (e) {}
+  }
+  function incoming(n) {
+    ring();
+    if (document.hidden) { missed += n; document.title = "(" + missed + ") " + TITLE; }
+  }
+  document.addEventListener("visibilitychange", function () { if (!document.hidden && missed) { missed = 0; document.title = TITLE; } });
+  function ringLabel() { $("ringBtn").textContent = "Zil sesi: " + (ringOn ? "açık" : "kapalı"); }
+  $("ringBtn").addEventListener("click", function () {
+    ringOn = !ringOn;
+    try { localStorage.setItem(RING, ringOn ? "1" : "0"); } catch (e) {}
+    ringLabel();
+    ring();   // açılınca nasıl çaldığı duyulsun
+  });
+  ringLabel();
 
   // ---------- sesli komut: kayıt tarayıcıda WAV'a (16 kHz, tek kanal) çevrilir, Jarvis yazıya çevirip cevaplar ----------
   var rec = null, recStart = 0, MAX_REC_MS = 60000, convo = null, voiceBusy = false, dictated = false;

@@ -7,7 +7,7 @@ from contextlib import redirect_stdout
 from unittest import mock
 
 from jarvis import panel_inbox, recent_mail
-from jarvis.agents import canvas_notifier
+from jarvis.agents import canvas_notifier, mail_notifier
 
 
 class FakeStore:
@@ -93,6 +93,26 @@ class PanelInboxTest(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 canvas_notifier.main()
         self.assertEqual(sent, ["📊 Not girildi", "📎 Yeni dosya: odev.pdf"])
+        self.assertEqual([i["t"] for i in json.loads(store.value)], sent)
+
+    def test_mail_messages_reach_panel_too(self):
+        store, sent = FakeStore(), []
+
+        def run(mailbox, send, state, **kw):
+            send("📧 <b>Yeni mail</b>")
+            return 1
+
+        env = {"ZIMBRA_EMAIL": "a@b", "ZIMBRA_PASSWORD": "p", "CLOUDFLARE_API_TOKEN": "cf"}
+        with mock.patch.dict(os.environ, env), \
+                mock.patch.object(mail_notifier, "skip_for_quiet_hours", return_value=False), \
+                mock.patch.object(mail_notifier, "Mailbox"), \
+                mock.patch.object(mail_notifier, "run", run), \
+                mock.patch.object(mail_notifier, "State"), \
+                mock.patch.object(mail_notifier.recent_mail, "BotStore", return_value=store), \
+                mock.patch.object(mail_notifier.telegram, "send", sent.append), \
+                redirect_stdout(io.StringIO()):
+            mail_notifier.main()
+        self.assertEqual(sent, ["📧 <b>Yeni mail</b>"])
         self.assertEqual([i["t"] for i in json.loads(store.value)], sent)
 
     def test_without_cloudflare_token_only_telegram(self):

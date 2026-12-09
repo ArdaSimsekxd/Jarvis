@@ -1,6 +1,6 @@
-"""Telegram'a giden Canvas bildirimlerini panele de taşır.
+"""Telegram'a giden Canvas ve mail bildirimlerini panele de taşır.
 
-Canvas ajanı mesajlarını doğrudan Telegram'a gönderir; panel (telefondaki Jarvis uygulaması) bunları göremez.
+Canvas ve mail ajanı mesajlarını doğrudan Telegram'a gönderir; panel (telefondaki Jarvis uygulaması) bunları göremez.
 Gönderilen mesajlar botun deposuna (Cloudflare KV) kısa bir kuyruk olarak yazılır. Bot 2 dakikada bir okur ve
 yenilerini panele bildirim ve sohbet satırı olarak geçirir (worker/src/index.js relayInbox). Burada bir şey
 bozulursa Telegram bildirimleri etkilenmez.

@@ -43,13 +43,58 @@ test("ödevler: teslim edilenler gizlenir, gecikenler işaretlenir", () => {
 
 test("yaklaşanlar: tarih notları, hatırlatmalar ve fitness birlikte sıralanır", () => {
   const items = upcomingItems({
-    notes: [{ kind: "tarih", day: "2026-11-24", text: "Staj başvurusu: Salı 24.11. Kaynak: mail" }, { kind: "tarih", day: "2026-11-01", text: "eski" }, { kind: "not", text: "x" }],
-    reminders: [{ at: NOW + H, text: "Hocaya mail at" }, { at: NOW + 2 * H, text: "📅 Staj (1 gün önce)", ev: 5 }, { at: NOW - H, text: "geçmiş" }],
+    notes: [{ id: 5, kind: "tarih", day: "2026-11-24", text: "Staj başvurusu: Salı 24.11. Kaynak: mail" }, { kind: "tarih", day: "2026-11-01", text: "eski" }, { kind: "not", text: "x" }],
+    reminders: [{ key: "rem:1", at: NOW + H, text: "Hocaya mail at" }, { at: NOW + 2 * H, text: "📅 Staj (1 gün önce)", ev: 5 }, { at: NOW - H, text: "geçmiş" }],
     fitness: [{ startMs: NOW + 30 * H, start: "13:00", end: "14:30" }],
   }, NOW);
   assert.deepEqual(items.map((i) => [i.kind, i.text]), [
     ["hatirlatma", "Hocaya mail at"], ["fitness", "Fitness 13:00–14:30"], ["tarih", "Staj başvurusu: Salı 24.11"],
   ]);
+  assert.deepEqual(items.map((i) => i.key ?? i.id ?? null), ["rem:1", null, 5], "hatırlatma ve tarih silinebilsin diye kimliğiyle gelir");
+  assert.equal(upcomingItems({ fitness: [{ date: "2026-11-24", startMs: NOW + H, start: "13:00", end: "14:30" }] }, NOW)[0].date, "2026-11-24");
+});
+
+test("yaklaşanlar: tarih panelden silinir, hatırlatmaları da gider; başka not bu yoldan silinmez", async () => {
+  const { ctx, sent } = panelCtx();
+  await ctx.kv.put("mem:notes", JSON.stringify({ notes: [{ id: 5, kind: "tarih", day: "2026-11-24", text: "Staj" }, { id: 6, kind: "not", text: "kitap" }] }));
+  const dropped = [];
+  ctx.dropReminders = async (id) => { dropped.push(id); return 1; };
+  const del = (body, key = "dogru-anahtar") => handlePanel(req("/panel/date", { method: "DELETE", key, body }), ctx, SRC);
+  assert.equal((await del({ id: 5 }, "yanlis")).status, 401);
+  assert.equal((await del({ id: 6 })).status, 404, "tarih olmayan not silinmez");
+  assert.equal((await del({ id: 5 })).status, 200);
+  assert.deepEqual(JSON.parse(await ctx.kv.get("mem:notes")).notes.map((n) => n.id), [6]);
+  assert.deepEqual(dropped, [5]);
+  assert.ok(sent.some(([op]) => op === "notify"), "açık paneller yenilenir");
+  assert.equal((await del({ id: 5 })).status, 404, "ikinci kez silinmez");
+  const { PANEL_HTML: page } = await import("../src/panel_page.js");
+  const up = page.slice(page.indexOf("function renderUpcoming("), page.indexOf("function agoDays("));
+  assert.match(up, /delButton\("\/panel\/reminder", \{ key: u\.key \}\)/);
+  assert.match(up, /delButton\("\/panel\/date", \{ id: u\.id \}\)/);
+  assert.match(up, /delButton\("\/panel\/fitness", \{ date: u\.date \}\)/);
+});
+
+test("yaklaşanlar: fitness randevusu panelden sitede iptal edilir, sonuç yazı olarak döner", async () => {
+  const { ctx, sent } = panelCtx();
+  const del = (body, key = "dogru-anahtar") => handlePanel(req("/panel/fitness", { method: "DELETE", key, body }), ctx, SRC);
+  assert.equal((await del({ date: "2026-11-24" }, "yanlis")).status, 401);
+  assert.equal((await del({ date: "yarın" })).status, 400);
+  // Gün yılıyla birlikte komuta çevrilir (aralıkta ocak günü geçmiş sayılmasın)
+  const asked = [];
+  ctx.booked = { url: "https://fitness.example", fetch: async (url) => { asked.push(url); return new Response("", { status: 503 }); } };
+  ctx.now = Date.UTC(2026, 11, 28, 9);
+  const jan = (await (await del({ date: "2027-01-05" })).json()).text;
+  assert.doesNotMatch(jan, /geçmişte/, "ocak günü gelecek yıl sayılır");
+  assert.match(jan, /ulaşamadım/);
+  assert.ok(asked.length, "siteye soruldu");
+  ctx.booked = null;
+  ctx.now = NOW;
+  // Fitness kurulmamışsa Telegram'daki gibi kurulum notu döner, hiçbir şey iptal edilmez
+  const r = await (await del({ date: "2026-11-24" })).json();
+  assert.equal(r.ok, true);
+  assert.match(r.text, /henüz kurulmamış/);
+  assert.doesNotMatch(r.text, /</, "panelde düz yazı");
+  assert.ok(sent.some(([op]) => op === "notify"));
 });
 
 test("mail ve menü özetleri", () => {
@@ -156,7 +201,7 @@ function runPage({ stored = null, fetch, extra = {} }) {
   const timers = [];
   const sandbox = {
     document: new Proxy({
-      getElementById: el, body: el("body"), hidden: false,
+      getElementById: el, body: el("body"), hidden: false, title: "Jarvis",
       querySelectorAll: () => [], addEventListener() {},
     }, { get: (t, k) => (k in t ? t[k] : anything) }),
     localStorage: storage(store), sessionStorage: storage(new Map()),
@@ -171,7 +216,7 @@ function runPage({ stored = null, fetch, extra = {} }) {
   };
   sandbox.window = sandbox;
   vm.runInNewContext(/<script>([\s\S]*?)<\/script>/.exec(PANEL_HTML)[1], sandbox);
-  return { el, store, timers };
+  return { el, store, timers, doc: sandbox.document };
 }
 const settle = () => new Promise((r) => setTimeout(r, 20));
 
@@ -432,6 +477,45 @@ test("panel: Google sesi yalnızca anahtarla ve Jarvis'te kuruluysa; ses listesi
   assert.ok(calls.at(-1).text.length < 700, "uzun yazı kısaltılır");
   const data = await (await handlePanel(req("/panel/api", { key: "dogru-anahtar" }), ctx, SRC)).json();
   assert.equal(data.voices[0], "Algieba");
+});
+
+test("panel: Jarvis kendiliğinden yazınca zil çalar, arka plandaysa sekmede sayı çıkar; sorunun cevabı ve açılış çalmaz", async () => {
+  const { ctx } = panelCtx();
+  const t0 = Date.now() - 60000;
+  const log = [{ w: "me", t: "selam", at: t0 }, { w: "bot", t: "Merhaba", at: t0 + 1 }];
+  const audios = [];
+  class Audio { constructor(src) { this.src = src; this.plays = 0; audios.push(this); } play() { this.plays += 1; return Promise.resolve(); } pause() {} }
+  const page = runPage({
+    stored: "dogru-anahtar",
+    extra: { Audio, URL: { createObjectURL: () => "blob:zil" }, Blob, Float32Array, Int16Array, DataView, ArrayBuffer },
+    fetch: async (url, opts) => {
+      if (url === "/panel/chat" && !opts?.method) return new Response(JSON.stringify({ log }));
+      return handlePanel(new Request(`https://jarvis.x.workers.dev${url}`, opts), ctx, SRC);
+    },
+  });
+  const rings = () => audios.filter((a) => a.src === "blob:zil").reduce((n, a) => n + a.plays, 0);
+  const refresh = async () => { page.el("refresh").listeners.click.forEach((fn) => fn({})); await settle(); };
+  await settle();
+  assert.equal(rings(), 0, "açılışta eski konuşma çalmaz");
+  assert.equal(page.el("ringBtn").textContent, "Zil sesi: açık");
+  log.push({ w: "bot", t: "⏰ <b>Hatırlatma</b>\nKütüphane", at: Date.now() });
+  await refresh();
+  assert.equal(rings(), 1, "kendiliğinden gelen satır çalar");
+  log.push({ w: "me", t: "saat kaç", at: Date.now() + 1 }, { w: "bot", t: "14:02", at: Date.now() + 2 });
+  await refresh();
+  assert.equal(rings(), 1, "başka cihazdaki sorunun cevabı çalmaz");
+  page.doc.hidden = true;
+  log.push({ w: "bot", t: "📧 Yeni mail", at: Date.now() + 3 }, { w: "bot", t: "📅 Tarih buldum", at: Date.now() + 4 });
+  await refresh();
+  assert.equal(rings(), 2);
+  assert.equal(page.doc.title, "(2) Jarvis", "arka plandayken sekmede kaç tane geldiği yazar");
+  page.el("ringBtn").listeners.click.forEach((fn) => fn({}));
+  assert.equal(page.el("ringBtn").textContent, "Zil sesi: kapalı");
+  assert.equal(page.store.get("jarvis-zil"), "0");
+  log.push({ w: "bot", t: "🌧 Yarın yağmur", at: Date.now() + 5 });
+  await refresh();
+  assert.equal(rings(), 2, "zil kapalıyken çalmaz");
+  assert.equal(page.doc.title, "(3) Jarvis", "sayı yine artar");
 });
 
 test("panelde mikrofon düğmesi var, kayıt WAV olarak gider", async () => {
