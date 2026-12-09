@@ -1,8 +1,8 @@
 // Jarvis panelinin sayfası. Sayfa veri içermez: verileri adresin # kısmındaki gizli anahtarla /panel/api'den okur.
 // Bütün yazılar textContent ile basılır (mail konusu gibi dışarıdan gelen yazılar HTML olarak çalışmaz).
-// Tasarım: bir cihazın ön paneli gibi. Siyah zemin, tek sinyal rengi (buz mavisi), ince çizgili ızgara, keskin köşeler;
-// yazılar Saira (metin) ve Rajdhani (etiketler, tuşlar, rakamlar). Ortada film Jarvis'inin yuvarlak çekirdeği binlerce
-// parçacıktan çizilir: imleç üstünden geçince parçacıklar savrulur, gidince yeniden birleşir; dinlerken gerçek ses
+// Tasarım: bir cihazın ön paneli gibi. Siyaha yakın zemin, tek sinyal rengi (kan kırmızısı), ince çizgili ızgara, keskin köşeler;
+// yazılar Saira (metin) ve Rajdhani (etiketler, tuşlar, rakamlar). Ortada Jarvis'in halkalı çekirdeği (içinde altıgen ve
+// dönen bir kristal) binlerce parçacıktan çizilir: imleç üstünden geçince parçacıklar savrulur, gidince yeniden birleşir; dinlerken gerçek ses
 // düzeyiyle büyür, düşünürken hızlanır. Altında bölümleri açan gösterge hücreleri, konuşma ise bir kayıt defteri gibi
 // (balon yok). Telefonda Panel ve Konuşma iki görünüm; geniş ekranda yan yana, açılan bölüm sağda. Geçişler animasyonlu.
 const PAGE = String.raw`<!doctype html>
@@ -11,7 +11,7 @@ const PAGE = String.raw`<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="robots" content="noindex">
-<meta name="theme-color" content="#041548">
+<meta name="theme-color" content="#080304">
 <meta name="color-scheme" content="dark">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -26,13 +26,14 @@ const PAGE = String.raw`<!doctype html>
 <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Michroma&family=Rajdhani:wght@500;600;700&family=Saira:wght@300;400;500;600&display=swap" rel="stylesheet">
 <style>
 :root {
-  /* Lacivert HUD ekranı: koyu mavi zemin, üstünde ince ızgara; tek sinyal rengi buz mavisi */
-  --bg: #041548; --cell: #082063; --cell-2: #0C2A7A; --side: #03113D;
-  --line: #12307A; --line-2: #1D4096;
-  --text: #EAF4FF; --text-2: #A6C1EA; --text-3: #7593C9;
-  --ice: #7FD6FF; --ice-dim: rgba(127, 214, 255, .12); --ice-line: rgba(127, 214, 255, .45); --ice-ink: #021238;
-  --grid: rgba(127, 214, 255, .055);
-  --amber: #E6AE4C; --red: #EF6B5C;
+  /* Stalker paleti: siyaha yakın zemin, koyu kızıl çizgiler, tek sinyal rengi kan kırmızısı (--sig).
+     --red tehlike rengidir; sinyalle karışmasın diye turuncuya kaçar */
+  --bg: #080304; --cell: #12070A; --cell-2: #1A0A0E; --side: #050203;
+  --line: #2C0D13; --line-2: #48131B;
+  --text: #F3E8E8; --text-2: #C6A1A4; --text-3: #9E7477;
+  --sig: #FF3040; --sig-dim: rgba(255, 48, 64, .12); --sig-line: rgba(255, 48, 64, .45); --sig-ink: #160204;
+  --grid: rgba(255, 48, 64, .045);
+  --amber: #E6AE4C; --red: #FF8040;
   /* Saira: okunaklı ama teknik metin yazısı. Rajdhani: etiketler, tuşlar ve rakamlar (HUD yazısı). Michroma: yalnızca JARVIS adı */
   --sans: "Saira", system-ui, -apple-system, "Segoe UI", sans-serif;
   --hud: "Rajdhani", "Saira", system-ui, sans-serif;
@@ -55,11 +56,11 @@ const PAGE = String.raw`<!doctype html>
 html { -webkit-text-size-adjust: 100%; }
 html, body { margin: 0; height: 100%; }
 body { overflow: hidden; color: var(--text);
-  background: radial-gradient(ellipse 70% 60% at 50% 38%, rgba(36, 92, 235, .3), rgba(36, 92, 235, 0) 70%),
+  background: radial-gradient(ellipse 70% 60% at 50% 38%, rgba(150, 12, 26, .32), rgba(150, 12, 26, 0) 70%),
     linear-gradient(var(--grid) 1px, transparent 1px) 0 0 / 40px 40px, linear-gradient(90deg, var(--grid) 1px, transparent 1px) 0 0 / 40px 40px, var(--bg); font: 400 15px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
-a { color: var(--ice); text-decoration: underline; text-decoration-color: var(--ice-line); text-underline-offset: 3px; transition: text-decoration-color .2s var(--ease); }
-a:hover { text-decoration-color: var(--ice); }
-:focus-visible { outline: 2px solid var(--ice); outline-offset: 2px; }
+a { color: var(--sig); text-decoration: underline; text-decoration-color: var(--sig-line); text-underline-offset: 3px; transition: text-decoration-color .2s var(--ease); }
+a:hover { text-decoration-color: var(--sig); }
+:focus-visible { outline: 2px solid var(--sig); outline-offset: 2px; }
 .hidden { display: none !important; }
 svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto; }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -79,10 +80,10 @@ button { display: inline-flex; align-items: center; justify-content: center; gap
 button:hover { border-color: var(--text-3); }
 button:active { background: var(--cell-2); transform: scale(.96); transition-duration: .06s; }
 button:disabled { opacity: .4; cursor: default; transform: none; }
-button.primary { background: var(--ice); border-color: var(--ice); color: var(--ice-ink); }
-button.primary:hover { box-shadow: 0 0 0 4px var(--ice-dim); }
+button.primary { background: var(--sig); border-color: var(--sig); color: var(--sig-ink); }
+button.primary:hover { box-shadow: 0 0 0 4px var(--sig-dim); }
 .mini { min-height: 34px; padding: 0 11px; font-size: 12px; letter-spacing: .14em; text-transform: uppercase; background: transparent; white-space: nowrap; flex: 0 0 auto; }
-.mini:hover { color: var(--ice); border-color: var(--ice-line); }
+.mini:hover { color: var(--sig); border-color: var(--sig-line); }
 .mini.warn { color: var(--red); border-color: var(--red); animation: pop .3s var(--spring); }
 .mini.wide { display: flex; width: 100%; margin-top: 14px; min-height: 44px; }
 @media (pointer: coarse) { .mini { min-height: 40px; } }
@@ -90,18 +91,18 @@ input[type=text], input[type=date] { min-width: 0; min-height: 48px; padding: 0 
   background: var(--cell); border: 1px solid var(--line-2); border-radius: 3px; outline: none; color-scheme: dark;
   transition: border-color .2s var(--ease), box-shadow .3s var(--ease); }
 input::placeholder { color: var(--text-3); }
-input[type=text]:focus, input[type=date]:focus { border-color: var(--ice-line); box-shadow: 0 0 0 3px var(--ice-dim); }
+input[type=text]:focus, input[type=date]:focus { border-color: var(--sig-line); box-shadow: 0 0 0 3px var(--sig-dim); }
 .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); flex: 0 0 auto; transition: background-color .3s var(--ease), box-shadow .3s var(--ease); }
-.dot.on { background: var(--ice); box-shadow: 0 0 0 3px var(--ice-dim); animation: beat 2.4s ease-in-out infinite; }
+.dot.on { background: var(--sig); box-shadow: 0 0 0 3px var(--sig-dim); animation: beat 2.4s ease-in-out infinite; }
 .dot.off { background: var(--red); }
-@keyframes beat { 50% { box-shadow: 0 0 0 5px rgba(127, 214, 255, 0); } }
+@keyframes beat { 50% { box-shadow: 0 0 0 5px rgba(255, 48, 64, 0); } }
 
 /* ---------- küçük Jarvis (üst şerit, giriş ekranı) ---------- */
 .jx { width: 26px; height: 26px; flex: 0 0 auto; overflow: visible; }
 .jx-r { fill: none; stroke: var(--text-3); stroke-width: 2.4; stroke-dasharray: 1 2.665; }
-.jx-a { fill: none; stroke: var(--ice); stroke-width: 2.4; stroke-linecap: round; }
+.jx-a { fill: none; stroke: var(--sig); stroke-width: 2.4; stroke-linecap: round; }
 .jx-s { transform-origin: 16px 16px; animation: spin 4.5s linear infinite; }
-.jx-c { fill: var(--ice); transform-origin: 16px 16px; animation: breathe 2.8s ease-in-out infinite alternate; }
+.jx-c { fill: var(--sig); transform-origin: 16px 16px; animation: breathe 2.8s ease-in-out infinite alternate; }
 @keyframes breathe { from { transform: scale(.8); opacity: .75; } to { transform: scale(1.08); opacity: 1; } }
 body.j-think .jx-s { animation-duration: .8s; }
 body.j-listen .jx-c { animation-duration: .45s; }
@@ -115,7 +116,7 @@ body.j-off .jx-c { fill: var(--text-3); }
 .core:active { background: none; transform: scale(.985); }
 .core:focus-visible { outline-offset: 6px; }
 .halo { position: absolute; inset: -8%; border-radius: 50%; pointer-events: none;
-  background: radial-gradient(closest-side, rgba(127, 214, 255, .11) 55%, rgba(127, 214, 255, 0) 100%); animation: halo 4.2s ease-in-out infinite alternate; }
+  background: radial-gradient(closest-side, rgba(255, 48, 64, .11) 55%, rgba(255, 48, 64, 0) 100%); animation: halo 4.2s ease-in-out infinite alternate; }
 @keyframes halo { from { opacity: .45; transform: scale(.96); } to { opacity: 1; transform: scale(1.02); } }
 body.j-think .halo, body.j-listen .halo { animation-duration: .9s; }
 body.j-off .halo { opacity: .25; animation: none; }
@@ -125,7 +126,7 @@ body.j-off .halo { opacity: .25; animation: none; }
   font: 700 calc(var(--core) * .2)/1 var(--hud); letter-spacing: .02em; color: var(--text); }
 .core.cv .clock { opacity: 0; }   /* parçacıklar çizerken saat yazısı yalnızca yedek */
 .cstate { position: absolute; left: 0; right: 0; top: 61%; text-align: center; pointer-events: none;
-  font: 600 11px var(--hud); letter-spacing: .26em; margin-right: -.26em; text-transform: uppercase; color: var(--ice); transition: color .3s var(--ease); }
+  font: 600 11px var(--hud); letter-spacing: .26em; margin-right: -.26em; text-transform: uppercase; color: var(--sig); transition: color .3s var(--ease); }
 .cstate.swap { animation: swap .5s var(--out); }
 @keyframes swap { from { opacity: 0; letter-spacing: .6em; } }
 body.j-off .cstate { color: var(--red); }
@@ -141,7 +142,7 @@ body.j-off .cstate { color: var(--red); }
 .brand { font: 400 12px/18px var(--wide); letter-spacing: .34em; color: var(--text); }
 .state { display: flex; align-items: center; gap: 7px; font: 600 12px/16px var(--hud); letter-spacing: .12em; text-transform: uppercase; color: var(--text-2); transition: color .3s var(--ease); }
 .state span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-body.j-listen .state, body.j-think .state, body.j-talk .state { color: var(--ice); }
+body.j-listen .state, body.j-think .state, body.j-talk .state { color: var(--sig); }
 .mute { flex: 0 0 auto; width: 44px; min-height: 44px; padding: 0; border: 0; background: none; border-radius: 3px; color: var(--text); }
 .mute:hover { border: 0; background: var(--cell); }
 .mute .no, .mute.off .on { display: none; }
@@ -161,8 +162,8 @@ body.j-listen .state, body.j-think .state, body.j-talk .state { color: var(--ice
 .syspanel > :nth-child(6) { animation-delay: .12s; } .syspanel > :nth-child(7) { animation-delay: .15s; } .syspanel > :nth-child(8) { animation-delay: .18s; }
 .sysrow { display: flex; align-items: center; gap: 10px; padding: 8px 10px; font: 600 12px var(--hud); letter-spacing: .14em; text-transform: uppercase; color: var(--text-2); }
 .syspanel hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
-.syspanel button { width: 100%; justify-content: flex-start; text-align: left; border-color: transparent; background: none; font: 400 14.5px var(--sans); letter-spacing: 0; box-shadow: inset 0 0 0 var(--ice); }
-.syspanel button:hover { background: var(--cell-2); border-color: transparent; box-shadow: inset 2px 0 0 var(--ice); padding-left: 20px; }
+.syspanel button { width: 100%; justify-content: flex-start; text-align: left; border-color: transparent; background: none; font: 400 14.5px var(--sans); letter-spacing: 0; box-shadow: inset 0 0 0 var(--sig); }
+.syspanel button:hover { background: var(--cell-2); border-color: transparent; box-shadow: inset 2px 0 0 var(--sig); padding-left: 20px; }
 .syspanel button { transition: background-color .18s var(--ease), box-shadow .25s var(--out), padding-left .25s var(--out), transform .22s var(--spring); }
 .foot { margin: 6px 10px 4px; font: 500 12px/1.4 var(--hud); letter-spacing: .03em; color: var(--text-3); }
 
@@ -172,8 +173,8 @@ body.j-listen .state, body.j-think .state, body.j-talk .state { color: var(--ice
 .modes button:hover { color: var(--text); border: 0; background: none; }
 .modes button:active { transform: none; }
 .modes button.on { color: var(--text); }
-.modes button.unread::after { content: ""; position: absolute; top: 10px; right: 10px; width: 6px; height: 6px; border-radius: 50%; background: var(--ice); animation: pop .4s var(--spring), beat 1.6s ease-in-out infinite; }
-.mbar { position: absolute; left: max(6px, env(safe-area-inset-left)); bottom: -1px; width: 112px; height: 2px; background: var(--ice); pointer-events: none;
+.modes button.unread::after { content: ""; position: absolute; top: 10px; right: 10px; width: 6px; height: 6px; border-radius: 50%; background: var(--sig); animation: pop .4s var(--spring), beat 1.6s ease-in-out infinite; }
+.mbar { position: absolute; left: max(6px, env(safe-area-inset-left)); bottom: -1px; width: 112px; height: 2px; background: var(--sig); pointer-events: none;
   transition: transform .45s var(--out); }
 body[data-mode=konusma] .mbar { transform: translateX(116px); }
 
@@ -199,18 +200,18 @@ body[data-mode=panel][data-view=sheet] .home { transform: scale(.95); opacity: .
 .cell:hover { background: var(--cell); border: 0; }
 .cell:active { transform: scale(.975); background: var(--cell-2); }
 .cell.on { background: var(--cell-2); }
-.cell.on .lab { color: var(--ice); }
+.cell.on .lab { color: var(--sig); }
 .cell.w3 { grid-column: span 3; }
 .cell.w4 { grid-column: span 4; }
 /* Seçilen hücrenin üstünde soldan sağa bir çizgi uzar */
-.cell::before { content: ""; position: absolute; left: 0; top: 0; width: 100%; height: 2px; background: var(--ice); transform: scaleX(0); transform-origin: left; transition: transform .5s var(--out); }
+.cell::before { content: ""; position: absolute; left: 0; top: 0; width: 100%; height: 2px; background: var(--sig); transform: scaleX(0); transform-origin: left; transition: transform .5s var(--out); }
 .cell.on::before { transform: scaleX(1); }
 /* Üzerine gelince dört köşede nişangâh işaretleri belirir */
 .cell::after { content: ""; position: absolute; inset: 6px; pointer-events: none; opacity: 0; transform: scale(1.06); transition: opacity .2s var(--ease), transform .35s var(--out);
-  background: linear-gradient(var(--ice), var(--ice)) left top / 9px 1px no-repeat, linear-gradient(var(--ice), var(--ice)) left top / 1px 9px no-repeat,
-    linear-gradient(var(--ice), var(--ice)) right top / 9px 1px no-repeat, linear-gradient(var(--ice), var(--ice)) right top / 1px 9px no-repeat,
-    linear-gradient(var(--ice), var(--ice)) left bottom / 9px 1px no-repeat, linear-gradient(var(--ice), var(--ice)) left bottom / 1px 9px no-repeat,
-    linear-gradient(var(--ice), var(--ice)) right bottom / 9px 1px no-repeat, linear-gradient(var(--ice), var(--ice)) right bottom / 1px 9px no-repeat; }
+  background: linear-gradient(var(--sig), var(--sig)) left top / 9px 1px no-repeat, linear-gradient(var(--sig), var(--sig)) left top / 1px 9px no-repeat,
+    linear-gradient(var(--sig), var(--sig)) right top / 9px 1px no-repeat, linear-gradient(var(--sig), var(--sig)) right top / 1px 9px no-repeat,
+    linear-gradient(var(--sig), var(--sig)) left bottom / 9px 1px no-repeat, linear-gradient(var(--sig), var(--sig)) left bottom / 1px 9px no-repeat,
+    linear-gradient(var(--sig), var(--sig)) right bottom / 9px 1px no-repeat, linear-gradient(var(--sig), var(--sig)) right bottom / 1px 9px no-repeat; }
 /* Fareyle üstüne gelince işaretler önce parçacıklardan kurulur (core.corners), çizgiler onlar inince belirir */
 @media (hover: hover) { .cell:hover::after { opacity: .75; transform: none; transition: opacity .25s var(--ease) .2s, transform .35s var(--out) .2s; } .cell:hover .lab { color: var(--text-2); } }
 .cell:focus-visible { outline-offset: -3px; }
@@ -221,7 +222,7 @@ body[data-mode=panel][data-view=sheet] .home { transform: scale(.95); opacity: .
 .big { display: block; max-width: 100%; font: 700 34px/1 var(--hud); letter-spacing: .02em; font-variant-numeric: tabular-nums; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: clip; transition: color .4s var(--ease); }
 .big.word { font: 500 15px/1.3 var(--sans); letter-spacing: 0; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .big.dim { color: var(--text-3); }
-.big.now, .big.soon { color: var(--ice); }
+.big.now, .big.soon { color: var(--sig); }
 .big.late { color: var(--red); }
 /* Değer değişince yeni değer aşağıdan yuvarlanarak gelir */
 .big.blip { animation: roll .6s var(--out); }
@@ -238,15 +239,15 @@ body[data-mode=panel][data-view=sheet] .home { transform: scale(.95); opacity: .
 .day + .line.me { margin-top: 0; border-top: 0; padding-top: 9px; }
 .who { display: flex; flex-direction: column; gap: 1px; padding-top: 2px; font: 600 12px/1.45 var(--hud); letter-spacing: .14em; text-transform: uppercase; color: var(--text-3); }
 .line .who b { font-weight: 700; }
-.line.bot .who b { color: var(--ice); }
+.line.bot .who b { color: var(--sig); }
 .who time { letter-spacing: .06em; }
 .txt { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
 .line.me .txt { color: var(--text-2); }
 .line.me .txt a { color: var(--text-2); }
 .txt b, .txt strong { font-weight: 600; }
-.txt code { font: 600 14.5px var(--hud); color: var(--ice); }
+.txt code { font: 600 14.5px var(--hud); color: var(--sig); }
 .line.wait .txt { color: var(--text-2); }
-.line.wait .txt::after { content: ""; display: inline-block; width: .55em; height: 1.05em; margin-left: 4px; vertical-align: -.15em; background: var(--ice); animation: caret 1s steps(1) infinite; }
+.line.wait .txt::after { content: ""; display: inline-block; width: .55em; height: 1.05em; margin-left: 4px; vertical-align: -.15em; background: var(--sig); animation: caret 1s steps(1) infinite; }
 @keyframes caret { 50% { opacity: 0; } }
 /* Yeni satır aşağıdan kayarak gelir; Jarvis'in cevabı yukarıdan aşağı satır satır basılır */
 .line.new { animation: rise .45s var(--out) both; }
@@ -263,27 +264,27 @@ body[data-mode=panel][data-view=sheet] .home { transform: scale(.95); opacity: .
   animation: rise .6s var(--out) both .1s; }
 .dockin { max-width: var(--col); margin: 0 auto; display: grid; gap: 8px; }
 #micState { font: 600 13px/1.45 var(--hud); letter-spacing: .03em; color: var(--text-2); animation: rise .35s var(--out); }
-#micState::before { content: "› "; color: var(--ice); }
+#micState::before { content: "› "; color: var(--sig); }
 #micState:empty { display: none; }
 /* Otobüs ve Tramvay: sohbetin parçası, yazma çubuğunun hemen üstünde hep görünür (bölüm açıkken de) */
 .near { display: flex; gap: 6px; }
 .key { min-height: 36px; padding: 0 12px 0 10px; gap: 7px; font-size: 12px; letter-spacing: .16em; text-transform: uppercase; color: var(--text-2); background: transparent; }
-.key:hover { color: var(--text); border-color: var(--ice-line); }
-.key svg.i { width: 15px; height: 15px; color: var(--ice); transition: transform .35s var(--spring); }
+.key:hover { color: var(--text); border-color: var(--sig-line); }
+.key svg.i { width: 15px; height: 15px; color: var(--sig); transition: transform .35s var(--spring); }
 .key:hover svg.i { transform: translateY(-2px); }
 @media (pointer: coarse) { .key { min-height: 40px; } }
 .composer { display: flex; align-items: center; gap: 8px; }
 .field { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; height: 52px; padding-right: 4px; background: var(--cell); border: 1px solid var(--line-2); border-radius: 3px;
   transition: border-color .2s var(--ease), box-shadow .3s var(--ease); }
-.field:focus-within { border-color: var(--ice-line); box-shadow: 0 0 0 3px var(--ice-dim); }
+.field:focus-within { border-color: var(--sig-line); box-shadow: 0 0 0 3px var(--sig-dim); }
 .field input[type=text] { flex: 1 1 auto; min-height: 44px; border: 0; background: none; box-shadow: none; }
 .send { flex: 0 0 auto; width: 44px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--text-2); }
-.send:hover { color: var(--ice); background: none; }
+.send:hover { color: var(--sig); background: none; }
 .send svg.i { transition: transform .3s var(--out); }
 .send:hover svg.i { transform: translateX(3px); }
-.mic { position: relative; flex: 0 0 auto; width: 52px; height: 52px; min-height: 52px; padding: 0; border-radius: 50%; background: var(--ice); border-color: var(--ice); color: var(--ice-ink);
+.mic { position: relative; flex: 0 0 auto; width: 52px; height: 52px; min-height: 52px; padding: 0; border-radius: 50%; background: var(--sig); border-color: var(--sig); color: var(--sig-ink);
   touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-.mic:hover { background: #B0E8FF; border-color: #B0E8FF; box-shadow: 0 0 0 5px var(--ice-dim); }
+.mic:hover { background: #FF6672; border-color: #FF6672; box-shadow: 0 0 0 5px var(--sig-dim); }
 .mic:active { transform: scale(.9); }
 .mic svg.i { width: 22px; height: 22px; stroke-width: 2; }
 /* Kayıt sırasında halka gerçek ses düzeyiyle büyür, dışarı doğru dalgalar yayılır */
@@ -294,7 +295,7 @@ body[data-mode=panel][data-view=sheet] .home { transform: scale(.95); opacity: .
 .mic.rec::before { animation: ping 1.4s var(--out) infinite; }
 @keyframes ping { from { transform: scale(1); opacity: .8; } to { transform: scale(1.9); opacity: 0; } }
 body.talking .mic:not(.rec) { animation: glow 1.4s ease-in-out infinite alternate; }
-@keyframes glow { from { box-shadow: 0 0 0 2px var(--ice-dim); } to { box-shadow: 0 0 0 9px rgba(127, 214, 255, .05); } }
+@keyframes glow { from { box-shadow: 0 0 0 2px var(--sig-dim); } to { box-shadow: 0 0 0 9px rgba(255, 48, 64, .05); } }
 
 /* ---------- bölüm sayfası: basılan göstergeden büyüyerek açılır, kapanınca ona geri küçülür ----------
    Telefonda tam ekran, geniş ekranda sağda yan panel. Kapalıyken kırpma sınırı (--t, --r, --b, --l) göstergenin yeridir,
@@ -310,27 +311,27 @@ body[data-view=sheet] .sheet { -webkit-clip-path: inset(0 0 0 0); clip-path: ins
 body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { opacity: 0; transform: translateY(16px); transition: opacity .18s var(--ease), transform .3s var(--ease); }
 /* Göstergeden bölümün yerine uçan ince çerçeve; köşelerinde nişangâh işaretleri, inince söner */
 .morph { position: fixed; left: 0; top: 0; width: 0; height: 0; z-index: 45; pointer-events: none; opacity: 0;
-  border: 1px solid var(--ice-line); background: rgba(127, 214, 255, .035);
+  border: 1px solid var(--sig-line); background: rgba(255, 48, 64, .035);
   transition: left var(--dur) var(--morph), top var(--dur) var(--morph), width var(--dur) var(--morph), height var(--dur) var(--morph), opacity .3s var(--ease) .42s; }
 /* Jarvis'ten kutulara uçan parçacıkların tuvali (tıklamaları engellemez) */
 .beams { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 44; pointer-events: none; }
 .morph::after { content: ""; position: absolute; inset: -2px;
-  background: linear-gradient(var(--ice), var(--ice)) left top / 14px 2px no-repeat, linear-gradient(var(--ice), var(--ice)) left top / 2px 14px no-repeat,
-    linear-gradient(var(--ice), var(--ice)) right top / 14px 2px no-repeat, linear-gradient(var(--ice), var(--ice)) right top / 2px 14px no-repeat,
-    linear-gradient(var(--ice), var(--ice)) left bottom / 14px 2px no-repeat, linear-gradient(var(--ice), var(--ice)) left bottom / 2px 14px no-repeat,
-    linear-gradient(var(--ice), var(--ice)) right bottom / 14px 2px no-repeat, linear-gradient(var(--ice), var(--ice)) right bottom / 2px 14px no-repeat; }
+  background: linear-gradient(var(--sig), var(--sig)) left top / 14px 2px no-repeat, linear-gradient(var(--sig), var(--sig)) left top / 2px 14px no-repeat,
+    linear-gradient(var(--sig), var(--sig)) right top / 14px 2px no-repeat, linear-gradient(var(--sig), var(--sig)) right top / 2px 14px no-repeat,
+    linear-gradient(var(--sig), var(--sig)) left bottom / 14px 2px no-repeat, linear-gradient(var(--sig), var(--sig)) left bottom / 2px 14px no-repeat,
+    linear-gradient(var(--sig), var(--sig)) right bottom / 14px 2px no-repeat, linear-gradient(var(--sig), var(--sig)) right bottom / 2px 14px no-repeat; }
 .sheetbar { position: sticky; top: 0; z-index: 2; padding: 2px max(6px, calc((100% - var(--col)) / 2 - 8px)); background: var(--bg); border-bottom: 1px solid var(--line); }
 .backbtn { position: relative; min-height: 44px; padding: 0 12px 0 6px; gap: 4px; border: 0; background: none; color: var(--text-2); font-size: 12px; letter-spacing: .18em; text-transform: uppercase; }
 .backbtn:hover { color: var(--text); border: 0; background: none; }
 .backbtn svg.i { transition: transform .3s var(--out); }
 .backbtn:hover svg.i { transform: translateX(-3px); }
 .backbtn .bl-d { display: none; }
-.backbtn.unread::after { content: ""; position: absolute; top: 12px; right: 2px; width: 6px; height: 6px; border-radius: 50%; background: var(--ice); animation: pop .4s var(--spring); }
+.backbtn.unread::after { content: ""; position: absolute; top: 12px; right: 2px; width: 6px; height: 6px; border-radius: 50%; background: var(--sig); animation: pop .4s var(--spring); }
 .sheetin { padding: 20px max(16px, calc((100% - var(--col)) / 2)) 40px; }
 .panel { display: none; min-width: 0; }
 .panel.active { display: block; }
 .panel h2 { position: relative; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0 0 22px; font: 600 25px/1.2 var(--sans); letter-spacing: -.01em; }
-.panel h2::after { content: ""; position: absolute; left: 0; bottom: -10px; width: 30px; height: 2px; background: var(--ice); transform-origin: left; }
+.panel h2::after { content: ""; position: absolute; left: 0; bottom: -10px; width: 30px; height: 2px; background: var(--sig); transform-origin: left; }
 /* Bölüm açılınca başlık, çizgisi ve satırlar sırayla gelir (veri tazelenince yeniden oynamaz) */
 .panel.fresh > * { animation: rise .6s var(--out) both .24s; }
 .panel.fresh > :nth-child(2) { animation-delay: .3s; } .panel.fresh > :nth-child(3) { animation-delay: .35s; } .panel.fresh > :nth-child(4) { animation-delay: .4s; }
@@ -345,14 +346,14 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
 .count { display: inline-flex; align-items: center; gap: 10px; font: 600 12px var(--hud); letter-spacing: .15em; text-transform: uppercase; color: var(--text-3); white-space: nowrap; }
 .list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
 .row { position: relative; display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 12px; align-items: baseline; padding: 13px 0; border-bottom: 1px solid var(--line); transition: background-color .2s var(--ease); }
-.row::before { content: ""; position: absolute; left: -10px; top: 12px; bottom: 12px; width: 2px; background: var(--ice); transform: scaleY(0); transition: transform .3s var(--out); }
+.row::before { content: ""; position: absolute; left: -10px; top: 12px; bottom: 12px; width: 2px; background: var(--sig); transform: scaleY(0); transition: transform .3s var(--out); }
 @media (hover: hover) { .row:hover::before { transform: none; } }
 .when { font: 600 13px var(--hud); letter-spacing: .03em; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .what { min-width: 0; overflow-wrap: anywhere; }
 .sub { display: block; margin-top: 3px; font-size: 13.5px; line-height: 1.45; color: var(--text-2); }
 .kind { display: block; margin-bottom: 3px; font: 600 11.5px var(--hud); letter-spacing: .15em; color: var(--text-3); }
 .row.past { opacity: .42; }
-.row.now .when { color: var(--ice); }
+.row.now .when { color: var(--sig); }
 .row.late .when { color: var(--red); }
 .tag { display: inline-block; margin-left: 8px; padding: 1px 6px; border: 1px solid currentColor; border-radius: 2px; font: 700 10.5px/1.5 var(--hud); letter-spacing: .12em; vertical-align: 2px; }
 .tag.late { color: var(--red); }
@@ -371,8 +372,8 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
 .ak { display: flex; align-items: center; gap: 14px; min-height: 52px; padding: 6px 0; border-bottom: 1px solid var(--line); transition: opacity .3s var(--ease); }
 .ak .tick { position: relative; flex: 0 0 auto; width: 22px; height: 22px; min-height: 22px; padding: 0; border-radius: 2px; border: 1px solid var(--text-3); background: none; font-size: 12px; color: transparent; }
 .ak .tick::after { content: ""; position: absolute; inset: -11px; }
-.ak .tick:hover { color: var(--ice); border-color: var(--ice); }
-.ak.done .tick { background: var(--ice); border-color: var(--ice); color: var(--ice-ink); animation: pop .35s var(--spring); }
+.ak .tick:hover { color: var(--sig); border-color: var(--sig); }
+.ak.done .tick { background: var(--sig); border-color: var(--sig); color: var(--sig-ink); animation: pop .35s var(--spring); }
 .ak .txt { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; white-space: normal; transition: color .3s var(--ease); }
 .ak.done .txt { text-decoration: line-through; color: var(--text-3); }
 .ak .age { flex: 0 0 auto; font: 500 12px var(--hud); color: var(--text-3); }
@@ -382,14 +383,14 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
 .mail b { display: block; font-weight: 600; }
 .mailpre { margin-top: 6px; font-size: 14px; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .mail .mini { margin-top: 10px; }
-.mailtext { margin-top: 10px; padding: 4px 0 4px 14px; border-left: 2px solid var(--ice-line); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.6; max-height: 60vh; overflow-y: auto; animation: rise .4s var(--out); }
+.mailtext { margin-top: 10px; padding: 4px 0 4px 14px; border-left: 2px solid var(--sig-line); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.6; max-height: 60vh; overflow-y: auto; animation: rise .4s var(--out); }
 
 /* bilgisayar: tuş takımı */
 .pcbox { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; padding: 13px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); font: 600 13px var(--hud); letter-spacing: .12em; text-transform: uppercase; }
 .actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); }
 .actions button { min-height: 62px; border: 0; border-radius: 0; background: var(--bg); font-size: 12.5px; letter-spacing: .16em; text-transform: uppercase; }
-.actions button:hover { background: var(--cell); color: var(--ice); }
-.actions button:active { background: var(--cell-2); color: var(--ice); }
+.actions button:hover { background: var(--cell); color: var(--sig); }
+.actions button:active { background: var(--cell-2); color: var(--sig); }
 
 /* anı defteri kartı */
 .anibox { display: flex; gap: 18px; align-items: center; margin-bottom: 14px; padding: 16px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
@@ -423,8 +424,8 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
 .gate.wait .wait-only { display: block; }
 .gate.wait .login-only { display: none; }
 .gate #gateRetry { margin-top: 18px; }
-.found { position: fixed; inset: 0; z-index: 90; display: grid; place-content: center; gap: 12px; padding: 24px; text-align: center; background: rgba(4, 21, 72, .96); animation: fade .3s var(--ease); }
-.found b { font: 700 48px var(--hud); letter-spacing: .04em; color: var(--ice); animation: pop .5s var(--spring); }
+.found { position: fixed; inset: 0; z-index: 90; display: grid; place-content: center; gap: 12px; padding: 24px; text-align: center; background: rgba(8, 3, 4, .96); animation: fade .3s var(--ease); }
+.found b { font: 700 48px var(--hud); letter-spacing: .04em; color: var(--sig); animation: pop .5s var(--spring); }
 .found span { font: 600 13px var(--hud); letter-spacing: .14em; text-transform: uppercase; color: var(--text-2); }
 
 /* ---------- Anı defteri: sayfaları çevrilen kâğıt defter ---------- */
@@ -436,7 +437,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
 .booktop, .bookbar { width: min(100%, 520px); display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .booktop { font-size: 12px; font-weight: 700; letter-spacing: .14em; color: var(--text-2); }
 .quick { display: flex; gap: 6px; }
-.bookbar input { flex: 1 1 auto; accent-color: #7FD6FF; }
+.bookbar input { flex: 1 1 auto; accent-color: var(--sig); }
 .bookbar .mini { min-width: 44px; min-height: 40px; font-size: 18px; }
 .bookhint { font-size: 12px; color: var(--text-3); }
 .stage2 { touch-action: none; -webkit-user-select: none; user-select: none; padding-left: 6px; }
@@ -461,7 +462,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
 .polaroid .ph { width: 100%; aspect-ratio: 4 / 5; background: #e9e2d3 center / cover no-repeat; }
 .polaroid.wide .ph { aspect-ratio: 4 / 3; }
 .polaroid::before, .polaroid::after { content: ""; position: absolute; top: -10px; width: 70px; height: 22px; box-shadow: 0 1px 3px rgba(0, 0, 0, .12); }
-.polaroid::before { left: -14px; transform: rotate(-32deg); background: rgba(127, 214, 255, .45); }
+.polaroid::before { left: -14px; transform: rotate(-32deg); background: rgba(255, 48, 64, .45); }
 .polaroid::after { right: -14px; transform: rotate(30deg); background: rgba(255, 197, 107, .45); }
 .pcap { position: relative; max-height: 3.4em; overflow: hidden; overflow-wrap: anywhere; font: 500 25px/1.12 "Caveat", cursive; text-align: center; color: #2f2620; }
 .pnum { position: absolute; bottom: 10px; right: 16px; font: 500 18px "Caveat", cursive; color: #9a8570; }
@@ -470,10 +471,10 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
 .pend { justify-content: center; gap: 14px; text-align: center; }
 .pend .big2 { position: relative; font: 700 34px/1.1 "Caveat", cursive; color: #4b3a2e; }
 .pend button { position: relative; color: #2d5a78; border-color: rgba(45, 90, 120, .4); background: rgba(255, 255, 255, .55); }
-.cover { background: radial-gradient(120% 90% at 30% 20%, #16222b, #07090b 70%); color: var(--ice); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; }
-.cover::before { content: ""; position: absolute; inset: 14px 14px 14px 22px; border: 1px solid rgba(127, 214, 255, .3); border-radius: 3px; pointer-events: none; }
+.cover { background: radial-gradient(120% 90% at 30% 20%, #16222b, #07090b 70%); color: var(--sig); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; }
+.cover::before { content: ""; position: absolute; inset: 14px 14px 14px 22px; border: 1px solid rgba(255, 48, 64, .3); border-radius: 3px; pointer-events: none; }
 .cover::after { background: linear-gradient(to right, rgba(0, 0, 0, .45), rgba(0, 0, 0, 0) 9%) !important; opacity: 1 !important; }
-.cover .crest { width: 84px; height: 84px; border-radius: 50%; border: 1px solid var(--ice-line); display: grid; place-items: center; font: 700 30px var(--sans); color: var(--text); }
+.cover .crest { width: 84px; height: 84px; border-radius: 50%; border: 1px solid var(--sig-line); display: grid; place-items: center; font: 700 30px var(--sans); color: var(--text); }
 .cover h3 { margin: 0; font: 700 17px var(--sans); letter-spacing: .26em; color: var(--text); }
 .cover p { margin: 0; font: 500 26px "Caveat", cursive; color: #cfe8f5; }
 .cover .meta { font-size: 12px; font-weight: 600; letter-spacing: .1em; color: var(--text-2); }
@@ -493,7 +494,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
     transform: none !important; opacity: 1 !important; visibility: visible !important; pointer-events: auto !important; }
   .deck { display: contents; }
   /* Sütunlar 5 ve 4 göstergeyi eşit boyda tutsun diye 20 satır: solda her biri 4, sağda 5 satır */
-  .deck .cell { grid-column: 1; grid-row: span 4; padding: 12px 16px; gap: 3px; background: rgba(3, 17, 61, .6); border: 0; border-right: 1px solid var(--line-2); border-bottom: 1px solid var(--line-2);
+  .deck .cell { grid-column: 1; grid-row: span 4; padding: 12px 16px; gap: 3px; background: rgba(5, 2, 3, .6); border: 0; border-right: 1px solid var(--line-2); border-bottom: 1px solid var(--line-2);
     transition: background-color .25s var(--ease), transform .22s var(--spring), filter .5s var(--ease) .3s, scale .6s var(--out) .3s, visibility 0s; }
   .deck .cell.rt { grid-column: 3; grid-row: span 5; border-right: 0; border-left: 1px solid var(--line-2); }
   .deck .cell:hover { background: var(--cell); }
@@ -531,7 +532,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
   body[data-view=log] .logx { opacity: 1; visibility: visible; transition: opacity .3s var(--ease) .5s, visibility 0s; }
   /* Sohbet kapalıyken gelen cevap: yazma çubuğunda nokta yanar */
   .field.unread { position: relative; }
-  .field.unread::after { content: ""; position: absolute; top: -4px; right: -4px; width: 9px; height: 9px; border-radius: 50%; background: var(--ice); animation: pop .4s var(--spring), beat 1.6s ease-in-out infinite; }
+  .field.unread::after { content: ""; position: absolute; top: -4px; right: -4px; width: 9px; height: 9px; border-radius: 50%; background: var(--sig); animation: pop .4s var(--spring), beat 1.6s ease-in-out infinite; }
   .backbtn .bl-m { display: none; }
   .backbtn .bl-d { display: inline; }
 }
@@ -787,8 +788,8 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
     // Derinlik: Jarvis bir yere bakınca iç katmanlar dıştakilerden çok kayar (göz gibi; birim, tam bakışta)
     var DEPTH = [1.5, 1, 2.5, 3, 5, 5, 6, 4, 9, 7, 6, 0, 7];
     var rot = new Float32Array(G), gc = new Float32Array(G), gs = new Float32Array(G), gr = new Float32Array(G), ga = new Float32Array(G);
-    // Küre noktalarının enlemi (boylamı ha'da) ve öne bakma payı (-1 arka, 1 ön): step() hesaplar, draw() soluklaştırır
-    var gla = new Float32Array(CAP), gdz = new Float32Array(CAP);
+    // Kristal noktalarının birim küredeki 3B yeri ve öne bakma payı (-1 arka, 1 ön): step() döndürüp izdüşürür, draw() soluklaştırır
+    var gX = new Float32Array(CAP), gY = new Float32Array(CAP), gZ = new Float32Array(CAP), gdz = new Float32Array(CAP);
     // Koordinatlar 400 birimlik bir kare içinde, merkez (200, 200); tuval her yandan 40 birim taşar
     function add(r, a, grp, c, size, alpha) {
       if (N >= CAP) return;
@@ -803,6 +804,13 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
     function arc(r, from, len, step, grp, c, size, alpha) {
       var n = Math.max(1, Math.round(len * r / step));
       for (var k = 0; k < n; k++) add(r, from + len * (k + 0.5) / n, grp, c, size, alpha);
+    }
+    // Altıgen: köşe yarıçapı r, köşeleri 0, 60, ... derecede (üstü ve altı düz); kenarlar boyunca step birim arayla
+    function hex(r, step, grp, c, size, alpha) {
+      for (var e = 0, n = Math.round(r / step); e < 6; e++) {
+        var x0 = Math.cos(e * TAU / 6) * r, y0 = Math.sin(e * TAU / 6) * r, x1 = Math.cos((e + 1) * TAU / 6) * r, y1 = Math.sin((e + 1) * TAU / 6) * r;
+        for (var k = 0; k < n; k++) { var X = x0 + (x1 - x0) * k / n, Y = y0 + (y1 - y0) * k / n; add(Math.sqrt(X * X + Y * Y), Math.atan2(Y, X), grp, c, size, alpha); }
+      }
     }
     var k, j;
     for (k = 0; k < 72; k++) {   // ölçek: 72 çentik, her 30 derecede uzun ve parlak
@@ -820,18 +828,32 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
     arc(120, 3.14, 0.33, 1.8, SCAN, 0, 1.6, 0.85);
     arc(118.5, 0, 1.25, 1.7, THINK, 0, 1.8, 1);
     arc(121.5, 0, 1.25, 1.7, THINK, 0, 1.8, 1);
-    arc(104, 0, TAU, 2.5, BREATH, 0, 1.3, 0.5);
-    arc(98, 0, TAU, 2.6, DISC, 1, 1.1, 0.45);
+    hex(110, 2.5, BREATH, 0, 1.3, 0.5);   // ortası yuvarlak değil: iki altıgen
+    hex(99, 2.6, DISC, 1, 1.1, 0.45);
     // Nişan işareti: dış halkanın üstünde, Jarvis'in baktığı ya da basılan kutuyu gösterir
     arc(205, -0.17, 0.34, 1.5, AIM, 0, 1.6, 1);
     arc(208.5, -0.1, 0.2, 1.5, AIM, 0, 1.6, 1);
     add(199.5, 0, AIM, 0, 2.2, 1); add(202, -0.012, AIM, 0, 2, 1); add(202, 0.012, AIM, 0, 2, 1);
     for (k = 0; k < 120; k++) add(14 + Math.random() * 76, Math.random() * TAU, DUST, 0, 1, 0.22);
-    // Küre: noktalardan 7 enlem ve 12 boylam çizgisi, arası seyrek noktalarla dolu; saatin arkasında döner
-    function dot(la, lo, alpha) { add(88, lo, GLOBE, 0, 1.6, alpha); gla[N - 1] = la; }
-    for (k = -3; k <= 3; k++) { n = Math.round(Math.cos(k * Math.PI / 8) * 64); for (j = 0; j < n; j++) dot(k * Math.PI / 8, j * TAU / n, 1); }
-    for (k = 0; k < 12; k++) for (j = 2; j < 38; j++) dot(-Math.PI / 2 + j * Math.PI / 40, k * TAU / 12, 1);
-    for (k = 0; k < 520; k++) dot(Math.asin(2 * (k + 0.5) / 520 - 1), k * 2.39996, 0.5);   // altın açı: küreye eşit dağılır
+    // Kristal: noktalardan bir ikosahedron (12 köşe, 30 kenar, yüzlerinde seyrek noktalar); saatin arkasında döner
+    function dot(X, Y, Z, size, alpha) { add(88 * Math.sqrt(X * X + Z * Z), Math.atan2(X, Z), GLOBE, 0, size, alpha); gX[N - 1] = X; gY[N - 1] = Y; gZ[N - 1] = Z; }
+    var PH = (1 + Math.sqrt(5)) / 2, VL = Math.sqrt(1 + PH * PH), V = [], e1, e2, e3;
+    for (k = -1; k <= 1; k += 2) for (j = -1; j <= 1; j += 2) V.push([0, k / VL, j * PH / VL], [k / VL, j * PH / VL, 0], [j * PH / VL, 0, k / VL]);
+    function edge(u, v) { var d0 = u[0] - v[0], d1 = u[1] - v[1], d2 = u[2] - v[2]; return Math.abs(d0 * d0 + d1 * d1 + d2 * d2 - 4 / (VL * VL)) < 0.01; }
+    for (e1 = 0; e1 < 12; e1++) {
+      dot(V[e1][0], V[e1][1], V[e1][2], 2.6, 1);
+      for (e2 = e1 + 1; e2 < 12; e2++) {
+        if (!edge(V[e1], V[e2])) continue;
+        for (j = 1; j < 36; j++) dot(V[e1][0] + (V[e2][0] - V[e1][0]) * j / 36, V[e1][1] + (V[e2][1] - V[e1][1]) * j / 36, V[e1][2] + (V[e2][2] - V[e1][2]) * j / 36, 1.5, 0.9);
+        for (e3 = e2 + 1; e3 < 12; e3++) {
+          if (!edge(V[e1], V[e3]) || !edge(V[e2], V[e3])) continue;
+          for (j = 0; j < 14; j++) {   // yüz: üç köşenin rastgele ağırlıklı ortası
+            var w1 = Math.random(), w2 = Math.random() * (1 - w1), w3 = 1 - w1 - w2;
+            dot(V[e1][0] * w1 + V[e2][0] * w2 + V[e3][0] * w3, V[e1][1] * w1 + V[e2][1] * w2 + V[e3][1] * w3, V[e1][2] * w1 + V[e2][2] * w2 + V[e3][2] * w3, 1.2, 0.3);
+          }
+        }
+      }
+    }
     var T0 = N, TN = CAP - N;   // kalan parçacıklar saatin rakamlarını çizer
     for (k = 0; k < TN; k++) add(Math.random() * 30, Math.random() * TAU, TEXT, 2, 1.35, 0);
 
@@ -899,8 +921,8 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
       gr[BREATH] = 1 + lvl * 0.32 + (speaking ? 0.03 * Math.sin(now / 90) : 0.02 * Math.sin(now / 573));
       ga[THINK] = think; ga[SCAN] *= 1 - think * 0.5;
       gr[GLOBE] = 1 + lvl * 0.12 + (speaking ? 0.025 * Math.sin(now / 90) : 0);
-      // Küre üstten hafif eğik görünür, baktığı yöne doğru döner
-      var tl = -0.38 + gzy * 0.5, gC = Math.cos(tl), gS = Math.sin(tl), gL = rot[GLOBE] + gzx * 0.8, gM = 88 * gr[GLOBE];
+      // Kristal üstten hafif eğik görünür, baktığı yöne doğru döner
+      var tl = -0.38 + gzy * 0.5, gC = Math.cos(tl), gS = Math.sin(tl), gL = rot[GLOBE] + gzx * 0.8, gM = 88 * gr[GLOBE], lC = Math.cos(gL), lS = Math.sin(gL);
       pvx *= 0.7; pvy *= 0.7;
       for (i = 0; i < N; i++) {
         var gq = gp[i], tx, ty;
@@ -909,7 +931,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
           tx = 200 + hx[i] + gzx * dep; ty = 200 + hy[i] + gzy * dep;
           if (lvl > 0.02) { tx += Math.sin(now / 37 + rn[i] * 40) * lvl * 2.5; ty += Math.cos(now / 41 + rn[i] * 50) * lvl * 2.5; }
         } else if (gq === GLOBE) {
-          var cb = Math.cos(gla[i]), lo = ha[i] + gL, X3 = cb * Math.sin(lo), Y3 = Math.sin(gla[i]), Z3 = cb * Math.cos(lo);
+          var X3 = gX[i] * lC + gZ[i] * lS, Y3 = gY[i], Z3 = gZ[i] * lC - gX[i] * lS;
           gdz[i] = Y3 * gS + Z3 * gC;
           tx = 200 + X3 * gM + gzx * dep; ty = 200 + (Y3 * gC - Z3 * gS) * gM + gzy * dep;
         } else {
@@ -935,8 +957,11 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
     }
 
     // Çizim: parçacıklar renk ve parlaklığa göre kovalara ayrılır, her kova tek seferde boyanır
-    var COL = ["#7FD6FF", "#4D86E0", "#EAF4FF"], DIM = ["#3E5C93", "#324B7A", "#7F99C6"];
+    var COL = ["#FF3040", "#A0131F", "#FFE2DE"], DIM = ["#7C2028", "#5C161C", "#A07E80"];
     var cnt = new Uint16Array(27), pos = new Uint16Array(27), cw = 0, dpr = 1, disc = null;
+    // Ortadaki altıgen dolgu (400 birimlik karede, merkez 200, 200) ve koyu kızıl degradesi
+    function hexPath(c, r) { c.beginPath(); for (var k = 0; k < 6; k++) c.lineTo(200 + Math.cos(k * TAU / 6) * r, 200 + Math.sin(k * TAU / 6) * r); c.closePath(); }
+    function discGrad(c) { var d = c.createRadialGradient(200, 175, 8, 200, 200, 98); d.addColorStop(0, "#4A0A12"); d.addColorStop(1, "#140306"); return d; }
     function draw(now) {
       var w = cv.clientWidth || 0;
       if (w !== cw) { cw = w; dpr = Math.min(2, window.devicePixelRatio || 1); cv.width = Math.round(w * dpr); cv.height = Math.round(w * dpr); disc = null; }
@@ -948,12 +973,12 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
       g.globalAlpha = 1;
       g.clearRect(0, 0, cv.width, cv.height);
       g.setTransform(s, 0, 0, s, 40 * s, 40 * s);
-      if (!disc) { disc = g.createRadialGradient(200, 175, 8, 200, 200, 98); disc.addColorStop(0, "#0F3AA8"); disc.addColorStop(1, "#051A5E"); }
-      // Yer değiştirirken parçacıklar ve disk üstteki tuvalde kayar; burada yalnızca varmış parçacıklar çizilir
+      if (!disc) disc = discGrad(g);
+      // Yer değiştirirken burada yalnızca inmiş parçacıklar çizilir; altıgen son 400 ms'de, yapı kurulurken belirir
       var moving = fB && now < fEnd;
       g.save(); g.translate(gzx * 6, gzy * 6);
-      if (moving) g.globalAlpha = 0;   // disk o sırada üstteki tuvalde kayar
-      g.fillStyle = disc; g.beginPath(); g.arc(200, 200, 97, 0, TAU); g.fill();
+      if (moving) g.globalAlpha = Math.max(0, 1 - (fEnd - now) / 400);
+      g.fillStyle = disc; hexPath(g, 97); g.fill();
       g.restore();
       cnt.fill(0);
       for (i = 0; i < N; i++) {
@@ -961,7 +986,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
         if (!al[i] || moving && now < fDe[i] + fDu[i]) { bk[i] = 0; cnt[0]++; continue; }
         a = al[i] * ga[q];
         if (q === TRACK) a = (fr[i] <= secF ? 0.9 : 0.13) * ga[q];   // geçen saniyeler parlak
-        else if (q === GLOBE) a *= 0.12 + 0.44 * (gdz[i] + 1);   // kürenin arkası soluk
+        else if (q === GLOBE) a *= 0.12 + 0.44 * (gdz[i] + 1);   // kristalin arkası soluk
         else if (q < SCAN || q === BREATH) {   // tarayan ışığın arkasındaki halkalar parlar
           var dd = ((sweep - ha[i] - rot[q]) % TAU + TAU) % TAU;
           if (dd < 0.9) a += (1 - dd / 0.9) * 0.4 * ga[q];
@@ -1058,51 +1083,54 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
       runBeams();
     }
     function runBeams() { if (!bRun) { bRun = true; bLast = 0; window.requestAnimationFrame(beamFrame); } }
-    // ---------- yer değiştirme: Jarvis parçacıklarıyla birlikte düz bir çizgide yeni yerine kayar ----------
-    // Her görünen parçacık eski yerinden (fAx, fAy) yeni yerine dümdüz gider: fDe kalkış, fDu süre. Hepsi aşağı yukarı birlikte
-    // kalkar, böylece çember biçimini koruyarak kayar ve küçülür; küçük farklar onu parçacık parçacık gösterir. Varış noktası her karede parçacığın Jarvis'teki o anki
-    // yeridir (halkalar dönse de iniş kesintisiz). Yoldayken üstteki tuvalde çizilir, vardığı an Jarvis'in kendi tuvaline geçer;
-    // ortadaki disk de onlarla birlikte kayar (fDa: diskin çıkış yeri).
-    var fAx = new Float32Array(CAP), fAy = new Float32Array(CAP), fDe = new Float64Array(CAP), fDu = new Float32Array(CAP);   // fDe: performance.now(), günler sonra da hassas
-    var fB = null, fT0 = 0, fEnd = 0, fDa = null;
+    // ---------- yer değiştirme: Jarvis parçalarına ayrılıp yeni yerine akar, orada parçacık parçacık yeniden kurulur ----------
+    // Her görünen parçacık eski yerinden (fAx, fAy) yeni yerine gider: fDe kalkış, fDu süre. Kalkışlar dağınıktır (hedefe bakan
+    // kenar önce): Jarvis bir bütün olarak kaymaz, kenarından çözülür. Yolda parçacıklar iki merkezi birleştiren eksene (fC)
+    // toplanıp bir akış olur (fJ: akıştaki yanal yeri), sonra yeni yerlerine açılır. Varış noktası her karede parçacığın Jarvis'teki
+    // o anki yeridir (halkalar dönse de iniş kesintisiz); vardığı an Jarvis'in kendi tuvaline geçer, yapı inenlerle kurulur.
+    // Ortadaki altıgen eski yerinde söner (fO), yenisinde son parçacıklarla belirir (draw()).
+    var fAx = new Float32Array(CAP), fAy = new Float32Array(CAP), fJ = new Float32Array(CAP), fDe = new Float64Array(CAP), fDu = new Float32Array(CAP);   // fDe: performance.now(), günler sonra da hassas
+    var fB = null, fO = null, fT0 = 0, fEnd = 0, fC = [0, 0, 1, 0], fGrad = null;
     function onScreen(r, i) { var k = r.width / 400; return [r.left + x[i] * k, r.top + y[i] * k]; }
     function fpos(i, now) {
       var B = onScreen(fB, i), t = (now - fDe[i]) / fDu[i];
       if (t <= 0) return [fAx[i], fAy[i]];
-      var e = ease(Math.min(1, t));
-      return [fAx[i] + (B[0] - fAx[i]) * e, fAy[i] + (B[1] - fAy[i]) * e];
+      var e = ease(Math.min(1, t)), px = fAx[i] + (B[0] - fAx[i]) * e, py = fAy[i] + (B[1] - fAy[i]) * e;
+      // Eksene uzaklık yolun ortasında en az (akış), uçlarda tam (Jarvis'in biçimi)
+      var dx = fC[2] - fC[0], dy = fC[3] - fC[1], L = Math.sqrt(dx * dx + dy * dy) || 1, nx = -dy / L, ny = dx / L;
+      var off = (px - fC[0]) * nx + (py - fC[1]) * ny, s = Math.sin(Math.PI * e), to = off * (1 - 0.6 * s) + fJ[i] * s;
+      return [px + (to - off) * nx, py + (to - off) * ny];
     }
-    // Diskin o anki yeri: merkezi ve yarıçapı (kutunun 400 biriminde 97 birim)
-    function discAt(now) {
-      var e = ease(Math.max(0, Math.min(1, (now - fT0) / Math.max(1, fEnd - fT0 - 20)))), k = fB.width / 400;
-      var bx = fB.left + fB.width / 2, by = fB.top + fB.height / 2, br = 97 * k;
-      return { x: fDa.x + (bx - fDa.x) * e, y: fDa.y + (by - fDa.y) * e, r: fDa.r + (br - fDa.r) * e };
-    }
-    // a, b: Jarvis'in eski ve yeni kutusu. Kayma yarıda kesilirse yoldaki parçacıklar ve disk bulundukları yerden yeni hedefe döner.
+    // a, b: Jarvis'in eski ve yeni kutusu; dönen değer süredir (ms). Yarıda kesilirse yoldaki parçacıklar bulundukları yerden yeni hedefe döner.
     function move(a, b) {
-      if (!bg || !a || !b || !(a.width > 0) || !(b.width > 0)) return;
-      var now = window.performance.now(), live = fB && now < fEnd, end = 0;
-      fDa = live ? discAt(now) : { x: a.left + a.width / 2, y: a.top + a.height / 2, r: 97 * a.width / 400 };
+      if (!bg || !a || !b || !(a.width > 0) || !(b.width > 0)) return 0;
+      var now = window.performance.now(), live = fB && now < fEnd, end = now;
+      var ax = a.left + a.width / 2, ay = a.top + a.height / 2, bx = b.left + b.width / 2, by = b.top + b.height / 2;
+      var dx = bx - ax, dy = by - ay, L = Math.sqrt(dx * dx + dy * dy) || 1;
       for (var i = 0; i < N; i++) {
         var A = live && now < fDe[i] + fDu[i] ? fpos(i, now) : onScreen(a, i);
-        fAx[i] = A[0]; fAy[i] = A[1];
-        fDe[i] = now + Math.random() * 16;
-        fDu[i] = 690 + Math.random() * 30;
+        var p = Math.max(-1, Math.min(1, ((A[0] - ax) * dx + (A[1] - ay) * dy) / L / (a.width / 2)));   // 1: hedefe bakan kenar
+        fAx[i] = A[0]; fAy[i] = A[1]; fJ[i] = (Math.random() - 0.5) * 0.12 * a.width;
+        fDe[i] = now + (1 - p) * 110 + Math.random() * 200;
+        fDu[i] = 520 + Math.random() * 300;
         end = Math.max(end, fDe[i] + fDu[i]);
       }
-      fB = b; fT0 = now; fEnd = end;
+      fC = [ax, ay, bx, by]; fO = live ? null : a; fB = b; fT0 = now; fEnd = end;
       flash = Math.max(flash, 0.35);
       runBeams(); wake();
+      return end - now;
     }
-    // Kayan disk ve parçacıklar: parçacıklar renk ve parlaklık kümelerine ayrılıp küme küme boyanır (iz yok: Jarvis'in
-    // hepsi aynı noktaya doğru küçülürken izler üst üste binip kuyruklu yıldız gibi görünüyordu). Soluk olanlar yolda çizilmez.
+    // Yoldaki parçacıklar renk ve parlaklık kümelerine ayrılıp küme küme boyanır. İz yok: izler akışta üst üste binip çizgi gibi
+    // görünüyordu. Soluk olanlar yolda çizilmez, inince belirir. Çıkış yerindeki altıgen ilk 300 ms'de söner.
     var FA = [0.25, 0.55, 0.9];
     function drawFlight(now) {
       if (!fB || now >= fEnd) return;
-      var k = fB.width / 400, h = Math.max(1.3, 1.6 * k), i, j, a, P, D = discAt(now), q = [[], [], [], [], [], [], [], [], []];
-      var dg = bg.createRadialGradient(D.x, D.y - D.r * 0.26, D.r * 0.08, D.x, D.y, D.r);
-      dg.addColorStop(0, "#0F3AA8"); dg.addColorStop(1, "#051A5E");
-      bg.globalAlpha = 1; bg.fillStyle = dg; bg.beginPath(); bg.arc(D.x, D.y, D.r, 0, TAU); bg.fill();
+      var k = fB.width / 400, h = Math.max(1.3, 1.6 * k), i, j, a, P, q = [[], [], [], [], [], [], [], [], []];
+      if (fO && now - fT0 < 300) {
+        if (!fGrad) fGrad = discGrad(bg);
+        bg.save(); bg.globalAlpha = 1 - (now - fT0) / 300; bg.translate(fO.left, fO.top); bg.scale(fO.width / 400, fO.width / 400);
+        bg.fillStyle = fGrad; hexPath(bg, 97); bg.fill(); bg.restore();
+      }
       for (i = 0; i < N; i++) {
         a = al[i] * ga[gp[i]];
         if (a < 0.05 || now >= fDe[i] + fDu[i]) continue;
@@ -1123,7 +1151,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
       if (bc.width !== Math.round(w * d) || bc.height !== Math.round(h * d)) { bc.width = Math.round(w * d); bc.height = Math.round(h * d); }
       bg.setTransform(d, 0, 0, d, 0, 0);
       bg.clearRect(0, 0, w, h);
-      bg.strokeStyle = "#7FD6FF"; bg.fillStyle = "#EAF4FF"; bg.lineCap = "round";
+      bg.strokeStyle = "#FF3040"; bg.fillStyle = "#FFE2DE"; bg.lineCap = "round";
       beams.forEach(function (b) {
         b.age += dt;
         bg.beginPath();
@@ -1214,7 +1242,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
           if (a <= 0) return;
           var p = at2(q, f.inward ? 1 - Math.pow(1 - u, 3) : u * (2 - u));
           bg.globalAlpha = Math.min(1, a) * (q.hot ? 1 : 0.7);
-          bg.fillStyle = q.hot ? "#EAF4FF" : "#7FD6FF";
+          bg.fillStyle = q.hot ? "#FFE2DE" : "#FF3040";
           bg.fillRect(p[0] - 0.9, p[1] - 0.9, 1.8, 1.8);
         });
         if (f.age > f.end) f.gone = true;
@@ -2214,8 +2242,8 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
     if (side) b.setAttribute("data-side", side); else b.removeAttribute("data-side");
     b.classList.add("jmove");
     clearTimeout(moveTimer);
-    moveTimer = setTimeout(function () { b.classList.remove("jmove"); }, 1000);
-    core.move(a, c.getBoundingClientRect());   // .hero'nun transform'u geçişsiz: yeni yer hemen ölçülür
+    var d = core.move(a, c.getBoundingClientRect());   // .hero'nun transform'u geçişsiz: yeni yer hemen ölçülür
+    moveTimer = setTimeout(function () { b.classList.remove("jmove"); }, (d || 0) + 150);   // .hero'nun transform'u geçişsiz: yeni yer hemen ölçülür
   }
   function go(v, push) {
     if (v === "log" ? !wide() : v !== "chat" && !($(v) && $(v).classList.contains("panel"))) v = "chat";

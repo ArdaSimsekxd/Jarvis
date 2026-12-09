@@ -879,8 +879,11 @@ test("panel: bilgisayarda Jarvis ortada, bölüm ve sohbet kendi tarafında var 
   const place = page.slice(page.indexOf("function place("), page.indexOf("function go("));
   assert.match(place, /classList\.contains\("rt"\) \? "r" : "l"/);
   assert.match(place, /core\.move\(a, c\.getBoundingClientRect\(\)\)/, "Jarvis'in yeri parçacıklarıyla değişir");
-  const fpos = page.slice(page.indexOf("function fpos("), page.indexOf("function discAt("));
-  assert.match(fpos, /return \[fAx\[i\] \+ \(B\[0\] - fAx\[i\]\) \* e, fAy\[i\] \+ \(B\[1\] - fAy\[i\]\) \* e\];/, "parçacıklar zıplamadan düz çizgide kayar");
+  const fpos = page.slice(page.indexOf("function fpos("), page.indexOf("function drawFlight("));
+  assert.match(fpos, /s = Math\.sin\(Math\.PI \* e\), to = off \* \(1 - 0\.6 \* s\)/, "Jarvis yuvarlak kaymaz: parçacıklar yolda bir akışa toplanır");
+  assert.match(fpos, /fDe\[i\] = now \+ \(1 - p\) \* 110 \+ Math\.random\(\) \* 200;/, "parçacıklar dağınık kalkar, yapı hedefte inenlerle kurulur");
+  assert.match(page, /hex\(99, 2\.6, DISC,/, "Jarvis'in ortası altıgen");
+  assert.match(page, /g\.fillStyle = disc; hexPath\(g, 97\); g\.fill\(\);/, "ortadaki dolgu da altıgen");
   assert.match(page, /if \(ev\.pointerType === "mouse"\) core\.corners\(r, true\);/, "fareyle gelinen göstergenin köşe işaretleri parçacıklardan kurulur");
   assert.match(page, /function showChat\(\) \{\s*if \(wide\(\)\) \{ go\("log", true\); return; \}/, "bilgisayarda soru sorulunca sohbet açılır");
   assert.match(page, /\["focus", "click", "input"\]\.forEach[\s\S]{0,140}showChat\(\)/, "sohbet çubuğuna basınca sohbet açılır");
