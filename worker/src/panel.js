@@ -321,6 +321,18 @@ const json = (data, status = 200) => new Response(JSON.stringify(data), {
   status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex" },
 });
 
+// Cevabın Google sesi aynı yanıtta gelir (audio): panel ayrıca /panel/say'e gitmez, cevap bir gidiş-dönüş daha erken duyulur.
+// voice: panelin seçtiği Google sesi; sesli cevap kapalıysa ya da telefonun sesi seçiliyse gelmez. Ses çıkmazsa cevap sessiz gider.
+async function withAudio(r, voice, ctx) {
+  if (!voice || !r.say || !ctx.tts) return r;
+  try {
+    return { ...r, audio: await ctx.tts(r.say, String(voice)) };
+  } catch (err) {
+    console.error("panel sesi üretilemedi", err?.message);
+    return r;
+  }
+}
+
 // Panel kapalıyken /panel ile başlayan her adrese verilen cevap: veri okunmaz, giriş yapılmaz, bildirime abone olunmaz.
 // Açık kalmış sayfa /panel/api'den farklı bir sürüm görüp kendini yeniler ve bu notu açar; yeniden denemeye devam etmez.
 const CLOSED_HTML = `<!DOCTYPE html>
@@ -580,7 +592,7 @@ export async function handlePanel(request, ctx, src) {
     try {
       const replies = await src.chat(text, location, ["bus", "tram"].includes(body.only) ? body.only : null);
       // Mikrofonla söylenip gönderilen mesaj: cevabın sesli okunacak hâli de döner
-      return json(body.sesli === true ? { replies, say: sayText(replies) } : { replies });
+      return json(body.sesli === true ? await withAudio({ replies, say: sayText(replies) }, body.ses, ctx) : { replies });
     } catch (err) {
       console.error("uygulama sohbeti cevaplanamadı", err?.message);
       return json({ replies: ["Şu an cevap veremedim, biraz sonra yeniden dener misin?"] });
@@ -605,7 +617,7 @@ export async function handlePanel(request, ctx, src) {
         return json(text ? { text } : { text: "", error: deaf });
       }
       const r = await src.voice(bytes);
-      return json(r.text ? r : { text: "", replies: [deaf] });
+      return json(r.text ? await withAudio(r, new URL(request.url).searchParams.get("ses"), ctx) : { text: "", replies: [deaf] });
     } catch (err) {
       console.error("panel sesi çevrilemedi", err?.message);
       return json(only ? { text: "", error: failed } : { text: "", replies: [failed] });

@@ -394,6 +394,26 @@ test("panelde mikrofon düğmesinin kaydı yalnızca yazıya çevrilir; sohbet s
   assert.equal("say" in (await (await chat({ text: "yarın derslerim ne" })).json()), false);
 });
 
+test("panel: Google sesi istenirse cevabın sesi aynı yanıtta gelir; ses çıkmazsa cevap sessiz gider", async () => {
+  const { ctx } = panelCtx();
+  const calls = [];
+  let broken = false;
+  ctx.tts = async (text, voice) => { calls.push({ text, voice }); if (broken) throw new Error("x"); return "TVAz"; };
+  const src = { ...SRC, voice: async () => ({ text: "saat kaç", replies: ["14:02"], say: "14:02" }), chat: async () => ["Tamam."] };
+  const voice = (q) => handlePanel(new Request(`https://j.example/panel/voice${q}`, {
+    method: "POST", headers: { Authorization: "Bearer dogru-anahtar", "Content-Type": "audio/wav" }, body: wavBytes(),
+  }), ctx, src);
+  assert.deepEqual(await (await voice("?ses=Algieba")).json(), { text: "saat kaç", replies: ["14:02"], say: "14:02", audio: "TVAz" });
+  assert.deepEqual(calls, [{ text: "14:02", voice: "Algieba" }]);
+  assert.equal("audio" in (await (await voice("")).json()), false, "ses istenmediyse üretilmez");
+  assert.equal(calls.length, 1);
+  const chat = (body) => handlePanel(req("/panel/chat", { method: "POST", key: "dogru-anahtar", body }), ctx, src);
+  assert.equal((await (await chat({ text: "x", sesli: true, ses: "Kore" })).json()).audio, "TVAz");
+  assert.equal("audio" in (await (await chat({ text: "x", ses: "Kore" })).json()), false, "sesli değilse ses yok");
+  broken = true;
+  assert.deepEqual(await (await voice("?ses=Algieba")).json(), { text: "saat kaç", replies: ["14:02"], say: "14:02" });
+});
+
 test("panel: Google sesi yalnızca anahtarla ve Jarvis'te kuruluysa; ses listesi panel verisinde gelir", async () => {
   const { ctx } = panelCtx();
   const said = (body, key = "dogru-anahtar") => handlePanel(req("/panel/say", { method: "POST", key, body }), ctx, SRC);
@@ -411,7 +431,7 @@ test("panel: Google sesi yalnızca anahtarla ve Jarvis'te kuruluysa; ses listesi
   await said({ text: "x".repeat(5000) });
   assert.ok(calls.at(-1).text.length < 700, "uzun yazı kısaltılır");
   const data = await (await handlePanel(req("/panel/api", { key: "dogru-anahtar" }), ctx, SRC)).json();
-  assert.equal(data.voices[0], "Charon");
+  assert.equal(data.voices[0], "Algieba");
 });
 
 test("panelde mikrofon düğmesi var, kayıt WAV olarak gider", async () => {
@@ -467,7 +487,7 @@ function voicePage(answers, { chatAnswers = [], tts = null } = {}) {
       node.onaudioprocess?.({ inputBuffer: { duration: 4096 / 48000, getChannelData: () => new Float32Array(4096).fill(a) } });
     }
   };
-  // Konuşma: önce oda sessizliği, sonra konuşma, sonra 1,3 saniyeyi aşan sessizlik
+  // Konuşma: önce oda sessizliği, sonra konuşma, sonra 1 saniyeyi aşan sessizlik
   const sentence = () => { feed(0.001, 3); feed(0.2, 3); feed(0.001, 16); };
   const runTimer = (ms) => { const t = page.timers.filter((x) => x.ms === ms).at(-1); assert.ok(t, `${ms} ms sayacı`); t.fn(); };
   // Mikrofona dokun, konuş, yeniden dokun (kayıt en az 0,6 saniye sürmeli)
@@ -563,7 +583,7 @@ test("panel: Jarvis'te Google sesi varsa cevabı o okur, gelmezse telefonun sesi
     { text: "hava nasıl", replies: ["🌤 3°C"], say: "Şu an 3 derece." },
   ], { tts: async (text, voice) => { if (broken) throw new Error("x"); said.push({ text, voice }); return "TVAz"; } });
   await settle();
-  assert.equal(v.page.el("voicePick").textContent, "Ses: Charon (Google)", "Google sesi varsayılan");
+  assert.equal(v.page.el("voicePick").textContent, "Ses: Algieba (Google)", "Google sesi varsayılan");
   const player = v.players[0];
   // Konuşma modu: Jarvis'e dokununca ses öğesi bir sessizlikle açılır (iPhone), cevap Google sesiyle çalınır
   v.fire("core", "click");
@@ -571,7 +591,8 @@ test("panel: Jarvis'te Google sesi varsa cevabı o okur, gelmezse telefonun sesi
   assert.equal(player.played[0], "blob:sessizlik");
   v.sentence();
   await settle();
-  assert.deepEqual(said, [{ text: "Yarın 2 ders.", voice: "Charon" }]);
+  assert.deepEqual(v.urls, ["/panel/voice?ses=Algieba"], "seçili ses Jarvis'e söylenir");
+  assert.deepEqual(said, [{ text: "Yarın 2 ders.", voice: "Algieba" }], "ses yanıtta gelmediyse ayrıca istenir");
   assert.equal(player.played.at(-1), "data:audio/mpeg;base64,TVAz");
   assert.equal(v.spoken.length, 0, "telefonun sesi susar");
   assert.ok(v.page.el("body").classList.contains("j-talk"));
@@ -591,11 +612,51 @@ test("panel: Jarvis'te Google sesi varsa cevabı o okur, gelmezse telefonun sesi
   broken = false;
   v.fire("voicePick", "click");
   await settle();
-  assert.equal(v.page.el("voicePick").textContent, "Ses: Iapetus (Google)");
-  assert.equal(v.page.store.get("jarvis-ses-secimi"), "google:Iapetus");
-  assert.deepEqual(said.at(-1), { text: "Merhaba, ben Jarvis. Bu sesle konuşacağım.", voice: "Iapetus" });
-  for (let i = 0; i < 7; i += 1) v.fire("voicePick", "click");
+  assert.equal(v.page.el("voicePick").textContent, "Ses: Sadaltager (Google)");
+  assert.equal(v.page.store.get("jarvis-sesi"), "google:Sadaltager");
+  assert.deepEqual(said.at(-1), { text: "Merhaba, ben Jarvis. Bu sesle konuşacağım.", voice: "Sadaltager" });
+  for (let i = 0; i < 8; i += 1) v.fire("voicePick", "click");
   assert.equal(v.page.el("voicePick").textContent, "Ses: Yelda", "Google seslerinden sonra telefonun sesleri gelir");
+});
+
+test("panel: cevabın sesi yanıtta geldiyse ayrıca istenmeden çalar; sessiz düğmesi konuşma modunda da okumayı keser", async () => {
+  const said = [];
+  const v = voicePage([
+    { text: "yarın derslerim ne", replies: ["📚 Yarın 2 ders"], say: "Yarın 2 ders.", audio: "SEFaSVI=" },
+    { text: "hava nasıl", replies: ["🌤 3°C"], say: "Şu an 3 derece.", audio: "SEFaSVI=" },
+  ], { tts: async (text, voice) => { said.push({ text, voice }); return "TVAz"; } });
+  await settle();
+  const mute = v.page.el("mute"), player = v.players[0], body = v.page.el("body");
+  assert.ok(!mute.classList.contains("off"));
+  v.fire("core", "click");
+  await settle();
+  v.sentence();
+  await settle();
+  assert.equal(player.played.at(-1), "data:audio/mpeg;base64,SEFaSVI=");
+  assert.equal(said.length, 0, "ses yanıtta geldi, ayrıca istenmedi");
+  // Okurken susturulur: okuma kesilir, menüdeki ayar da kapanır, Jarvis yeniden dinler
+  v.fire("mute", "click");
+  assert.ok(mute.classList.contains("off"));
+  assert.ok(player.paused, "okuma kesildi");
+  assert.equal(v.page.el("voiceReply").textContent, "Sesli cevap: kapalı");
+  assert.equal(v.page.store.get("jarvis-ses"), "0");
+  v.runTimer(250);
+  await settle();
+  assert.equal(v.streams.length, 2);
+  // Sessizken cevap yazıyla gelir, okunmaz, Jarvis hemen yeniden dinler; ses de istenmez
+  const played = player.played.length;
+  v.sentence();
+  await settle();
+  assert.equal(v.urls.at(-1), "/panel/voice");
+  assert.equal(player.played.length, played, "okunmadı");
+  assert.equal(v.spoken.length, 0);
+  assert.ok(!body.classList.contains("j-talk"));
+  v.runTimer(250);
+  await settle();
+  assert.equal(v.streams.length, 3, "hemen yeniden dinler");
+  v.fire("mute", "click");
+  assert.ok(!mute.classList.contains("off"));
+  assert.equal(v.page.el("voiceReply").textContent, "Sesli cevap: açık");
 });
 
 test("panel: konuşma modu sustuğunu anlar, cevabı okur, yeniden dinler; sessizlikte ve 'teşekkürler'de kapanır", async () => {
@@ -613,7 +674,7 @@ test("panel: konuşma modu sustuğunu anlar, cevabı okur, yeniden dinler; sessi
   assert.match(v.page.el("micState").textContent, /Konuşma modu: dinliyorum/);
   v.sentence();
   await settle();
-  assert.equal(v.sent.length, 1, "1,3 saniye susunca kendiliğinden gönderdi");
+  assert.equal(v.sent.length, 1, "1 saniye susunca kendiliğinden gönderdi");
   assert.ok(v.streams[0].stopped);
   assert.equal(v.contexts[0].closed, false, "konuşma sürerken ses bağlamı açık kalır");
   assert.deepEqual(v.spoken.map((x) => x.text), ["Yarın 2 ders."]);
