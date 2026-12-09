@@ -237,7 +237,9 @@ Programı değiştirdikten sonra botun yeni programı görmesi için **Actions**
 
 Menü `data/menu.json` dosyasında durur. Her ay yemek listesi maille resim olarak geldiğinde mail ajanı resmi kendisi okur (OCR), dosyayı günceller ve Telegram'a haber verir. Okuma neredeyse hatasızdır ama resimdeki "+" işaretini ya da tek bir harfi yanlış okuyabilir; yanlış bir satır görürsen `data/menu.json` içinde elle düzeltebilirsin.
 
-Son gelen listeyi yeniden okutmak için: **Actions** > **Canvas bildirimleri** > **Run workflow** > "Gelen kutusundaki son yemek listesini yeniden oku" kutusunu işaretle.
+Liste geldiği anda bir sebeple işlenmezse yeni ay yine kaçmaz: menüde bugün ve sonrası kalmadığında (ayın ilk günü, ya da ayın son hafta sonu) mail ajanı saatte bir gelen kutusundaki son yemek listesini kendisi bulup okur. Aynı maili bir kez okur; yeni ayın listesi henüz gelmediyse geldiği ilk saatte alır.
+
+Son gelen listeyi elle yeniden okutmak için: **Actions** > **Canvas bildirimleri** > **Run workflow** > "Gelen kutusundaki son yemek listesini yeniden oku" kutusunu işaretle.
 
 ## Kurulum (yaklaşık 15 dakika)
 
