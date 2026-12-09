@@ -68,8 +68,10 @@ export function sayText(replies) {
 }
 
 // Panelin sesi: Google Cloud Text-to-Speech'in Chirp 3 HD Türkçe sesleri (ayda 1 milyon harf ücretsiz). Anahtar
-// (GOOGLE_TTS_KEY) yoksa panel telefonun kendi sesiyle okur. İlki varsayılandır; erkek sesler önde.
-export const CLOUD_VOICES = ["Charon", "Iapetus", "Orus", "Algenib", "Schedar", "Rasalgethi", "Kore", "Aoede"];
+// (GOOGLE_TTS_KEY) yoksa panel telefonun kendi sesiyle okur. İlki varsayılandır; erkek sesler önde. Algieba yumuşak ve akıcı,
+// Sadaltager bilgili, Achird samimi okur; Charon haber spikeri gibi düz kaldığı için geride.
+export const CLOUD_VOICES = ["Algieba", "Sadaltager", "Achird", "Umbriel", "Charon", "Iapetus", "Orus", "Kore", "Aoede"];
+const SPEAKING_RATE = 1.15;   // 1 Google'ın doğal hızı; sohbet için biraz yavaş kalıyordu
 const TTS_URL = "https://texttospeech.googleapis.com/v1/text:synthesize";
 
 // Yazıyı MP3'e çevirir; base64 döner. Anahtar adreste değil başlıkta gider (kayıtlara düşmesin).
@@ -81,7 +83,7 @@ export async function cloudSpeech(fetchFn, key, text, voice) {
     body: JSON.stringify({
       input: { text: String(text).slice(0, MAX_SPOKEN + 40) },
       voice: { languageCode: "tr-TR", name: `tr-TR-Chirp3-HD-${name}` },
-      audioConfig: { audioEncoding: "MP3" },
+      audioConfig: { audioEncoding: "MP3", speakingRate: SPEAKING_RATE },
     }),
     signal: AbortSignal.timeout(10000),
   });

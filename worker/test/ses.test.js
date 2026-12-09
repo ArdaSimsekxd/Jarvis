@@ -146,7 +146,7 @@ test("ses: Google'ın Türkçe Chirp 3 HD sesi; anahtar başlıkta gider, bilinm
   assert.deepEqual(JSON.parse(init.body), {
     input: { text: "Yarın 2 ders." },
     voice: { languageCode: "tr-TR", name: "tr-TR-Chirp3-HD-Orus" },
-    audioConfig: { audioEncoding: "MP3" },
+    audioConfig: { audioEncoding: "MP3", speakingRate: 1.15 },
   });
   await cloudSpeech(ok, "k", "Merhaba", "<script>");
   assert.equal(JSON.parse(calls[1].init.body).voice.name, `tr-TR-Chirp3-HD-${CLOUD_VOICES[0]}`);
