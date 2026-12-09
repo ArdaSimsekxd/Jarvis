@@ -211,7 +211,8 @@ body[data-mode=panel][data-view=sheet] .home { transform: scale(.95); opacity: .
     linear-gradient(var(--ice), var(--ice)) right top / 9px 1px no-repeat, linear-gradient(var(--ice), var(--ice)) right top / 1px 9px no-repeat,
     linear-gradient(var(--ice), var(--ice)) left bottom / 9px 1px no-repeat, linear-gradient(var(--ice), var(--ice)) left bottom / 1px 9px no-repeat,
     linear-gradient(var(--ice), var(--ice)) right bottom / 9px 1px no-repeat, linear-gradient(var(--ice), var(--ice)) right bottom / 1px 9px no-repeat; }
-@media (hover: hover) { .cell:hover::after { opacity: .75; transform: none; } .cell:hover .lab { color: var(--text-2); } }
+/* Fareyle üstüne gelince işaretler önce parçacıklardan kurulur (core.corners), çizgiler onlar inince belirir */
+@media (hover: hover) { .cell:hover::after { opacity: .75; transform: none; transition: opacity .25s var(--ease) .2s, transform .35s var(--out) .2s; } .cell:hover .lab { color: var(--text-2); } }
 .cell:focus-visible { outline-offset: -3px; }
 @keyframes boot { 0% { opacity: 0; transform: translateY(14px); } 45% { opacity: .7; } 55% { opacity: .25; } 70% { opacity: 1; } 100% { opacity: 1; transform: none; } }
 .cell:nth-child(2) { animation-delay: .05s; } .cell:nth-child(3) { animation-delay: .1s; } .cell:nth-child(4) { animation-delay: .15s; }
@@ -486,7 +487,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
    dağılır (data-side: yüzeyin tarafı). Kapanınca Jarvis ortaya döner, göstergeler parçacıklarla yeniden toplanır. */
 .logx { display: none; }
 @media (min-width: 1100px) {
-  :root { --sidew: clamp(250px, 21vw, 330px); --core: clamp(200px, min(calc(100vh - 400px), calc((100vw - 2 * var(--sidew)) * .7)), 520px); }
+  :root { --sidew: clamp(250px, 21vw, 330px); --core: clamp(220px, min(calc(100vh - 300px), calc((100vw - 2 * var(--sidew)) * .8)), 680px); }
   .modes { display: none; }
   .home { display: grid; grid-template-columns: var(--sidew) minmax(0, 1fr) var(--sidew); grid-template-rows: repeat(20, minmax(0, 1fr)); grid-auto-flow: row dense; overflow: hidden;
     transform: none !important; opacity: 1 !important; visibility: visible !important; pointer-events: auto !important; }
@@ -770,7 +771,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
   // Yalnızca görünürken çizer: telefonda Konuşma'dayken, bir bölüm açıkken ya da uygulama arka plandayken durur.
   var core = (function () {
     var nop = function () {};
-    var none = { text: nop, wake: nop, level: nop, burst: nop, pulse: nop, look: nop, away: nop, reach: nop, absorb: nop, emit: nop, make: nop, unmake: nop, move: nop, spark: nop, shown: function () { return false; }, dragged: function () { return false; } };
+    var none = { text: nop, wake: nop, level: nop, burst: nop, pulse: nop, look: nop, away: nop, reach: nop, absorb: nop, emit: nop, make: nop, unmake: nop, move: nop, corners: nop, spark: nop, shown: function () { return false; }, dragged: function () { return false; } };
     var cv = $("coreCv"), host = $("core"), g = null;
     try { g = window.requestAnimationFrame && cv.getContext ? cv.getContext("2d") : null; } catch (e) { g = null; }
     if (!g) return none;
@@ -948,10 +949,10 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
       g.clearRect(0, 0, cv.width, cv.height);
       g.setTransform(s, 0, 0, s, 40 * s, 40 * s);
       if (!disc) { disc = g.createRadialGradient(200, 175, 8, 200, 200, 98); disc.addColorStop(0, "#0F3AA8"); disc.addColorStop(1, "#051A5E"); }
-      // Yer değiştirirken parçacıklar üstteki tuvalde uçar; burada yalnızca varmış olanlar çizilir, disk de son yarım saniyede belirir
+      // Yer değiştirirken parçacıklar ve disk üstteki tuvalde kayar; burada yalnızca varmış parçacıklar çizilir
       var moving = fB && now < fEnd;
       g.save(); g.translate(gzx * 6, gzy * 6);
-      if (moving) g.globalAlpha = Math.max(0, Math.min(1, (now - fEnd + 500) / 500));
+      if (moving) g.globalAlpha = 0;   // disk o sırada üstteki tuvalde kayar
       g.fillStyle = disc; g.beginPath(); g.arc(200, 200, 97, 0, TAU); g.fill();
       g.restore();
       cnt.fill(0);
@@ -1057,62 +1058,60 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
       runBeams();
     }
     function runBeams() { if (!bRun) { bRun = true; bLast = 0; window.requestAnimationFrame(beamFrame); } }
-    // ---------- yer değiştirme: Jarvis bir yerden ötekine parçacık parçacık uçar, varınca yeniden birleşir ----------
-    // Her görünen parçacık eski yerinden (fAx, fAy) kendi kavisiyle (fCx, fCy) yeni yerine uçar: fDe kalkış, fDu süre.
-    // Varış noktası her karede parçacığın Jarvis'teki o anki yeridir, halkalar dönmeye devam etse de iniş kesintisiz olur.
-    // Uçarken üstteki tuvalde çizilir; vardığı an Jarvis'in kendi tuvaline geçer.
-    var fAx = new Float32Array(CAP), fAy = new Float32Array(CAP), fCx = new Float32Array(CAP), fCy = new Float32Array(CAP);
-    var fDe = new Float32Array(CAP), fDu = new Float32Array(CAP), fB = null, fEnd = 0;
+    // ---------- yer değiştirme: Jarvis parçacıklarıyla birlikte düz bir çizgide yeni yerine kayar ----------
+    // Her görünen parçacık eski yerinden (fAx, fAy) yeni yerine dümdüz gider: fDe kalkış, fDu süre. Hepsi aşağı yukarı birlikte
+    // kalkar, böylece çember biçimini koruyarak kayar ve küçülür; küçük farklar onu parçacık parçacık gösterir. Varış noktası her karede parçacığın Jarvis'teki o anki
+    // yeridir (halkalar dönse de iniş kesintisiz). Yoldayken üstteki tuvalde çizilir, vardığı an Jarvis'in kendi tuvaline geçer;
+    // ortadaki disk de onlarla birlikte kayar (fDa: diskin çıkış yeri).
+    var fAx = new Float32Array(CAP), fAy = new Float32Array(CAP), fDe = new Float64Array(CAP), fDu = new Float32Array(CAP);   // fDe: performance.now(), günler sonra da hassas
+    var fB = null, fT0 = 0, fEnd = 0, fDa = null;
     function onScreen(r, i) { var k = r.width / 400; return [r.left + x[i] * k, r.top + y[i] * k]; }
-    // Yol: kalkışta yana kavis (fCx, fCy), inişte Jarvis'in dışından merkezine doğru: parçacıklar çemberi dıştan kurar
     function fpos(i, now) {
       var B = onScreen(fB, i), t = (now - fDe[i]) / fDu[i];
       if (t <= 0) return [fAx[i], fAy[i]];
-      var e = ease(Math.min(1, t)), u = 1 - e, ox = fB.left + fB.width / 2, oy = fB.top + fB.height / 2;
-      var c1x = fAx[i] + (B[0] - fAx[i]) * 0.35 + fCx[i], c1y = fAy[i] + (B[1] - fAy[i]) * 0.35 + fCy[i];
-      var c2x = B[0] + (B[0] - ox) * 0.9, c2y = B[1] + (B[1] - oy) * 0.9;
-      var k0 = u * u * u, k1 = 3 * u * u * e, k2 = 3 * u * e * e, k3 = e * e * e;
-      return [k0 * fAx[i] + k1 * c1x + k2 * c2x + k3 * B[0], k0 * fAy[i] + k1 * c1y + k2 * c2y + k3 * B[1]];
+      var e = ease(Math.min(1, t));
+      return [fAx[i] + (B[0] - fAx[i]) * e, fAy[i] + (B[1] - fAy[i]) * e];
     }
-    // a, b: Jarvis'in eski ve yeni kutusu. Hedefe bakan yüzdeki parçacıklar önce kalkar; uçuş yarıda kesilirse
-    // havadaki parçacıklar bulundukları yerden yeni hedefe döner.
+    // Diskin o anki yeri: merkezi ve yarıçapı (kutunun 400 biriminde 97 birim)
+    function discAt(now) {
+      var e = ease(Math.max(0, Math.min(1, (now - fT0) / Math.max(1, fEnd - fT0 - 20)))), k = fB.width / 400;
+      var bx = fB.left + fB.width / 2, by = fB.top + fB.height / 2, br = 97 * k;
+      return { x: fDa.x + (bx - fDa.x) * e, y: fDa.y + (by - fDa.y) * e, r: fDa.r + (br - fDa.r) * e };
+    }
+    // a, b: Jarvis'in eski ve yeni kutusu. Kayma yarıda kesilirse yoldaki parçacıklar ve disk bulundukları yerden yeni hedefe döner.
     function move(a, b) {
       if (!bg || !a || !b || !(a.width > 0) || !(b.width > 0)) return;
       var now = window.performance.now(), live = fB && now < fEnd, end = 0;
-      var ax = a.left + a.width / 2, ay = a.top + a.height / 2, dx = b.left + b.width / 2 - ax, dy = b.top + b.height / 2 - ay;
-      var len = Math.sqrt(dx * dx + dy * dy) || 1, ux = dx / len, uy = dy / len;
+      fDa = live ? discAt(now) : { x: a.left + a.width / 2, y: a.top + a.height / 2, r: 97 * a.width / 400 };
       for (var i = 0; i < N; i++) {
-        if (al[i] * ga[gp[i]] < 0.05) { fDe[i] = 0; fDu[i] = 1; continue; }
         var A = live && now < fDe[i] + fDu[i] ? fpos(i, now) : onScreen(a, i);
-        var p = Math.max(-1, Math.min(1, ((A[0] - ax) * ux + (A[1] - ay) * uy) / (a.width / 2)));
-        var bend = (Math.random() - 0.5) * 0.5 * len;
-        fAx[i] = A[0]; fAy[i] = A[1]; fCx[i] = -uy * bend; fCy[i] = ux * bend;
-        fDe[i] = now + (1 - p) * 160 + Math.random() * 160;
-        fDu[i] = 560 + Math.random() * 420;
+        fAx[i] = A[0]; fAy[i] = A[1];
+        fDe[i] = now + Math.random() * 16;
+        fDu[i] = 690 + Math.random() * 30;
         end = Math.max(end, fDe[i] + fDu[i]);
       }
-      fB = b; fEnd = end;
+      fB = b; fT0 = now; fEnd = end;
       flash = Math.max(flash, 0.35);
       runBeams(); wake();
     }
-    // Uçan parçacıklar: rengine göre tek seferde boyanır, arkalarında kısa bir iz kalır
+    // Kayan disk ve parçacıklar: parçacıklar renk ve parlaklık kümelerine ayrılıp küme küme boyanır (iz yok: Jarvis'in
+    // hepsi aynı noktaya doğru küçülürken izler üst üste binip kuyruklu yıldız gibi görünüyordu). Soluk olanlar yolda çizilmez.
+    var FA = [0.25, 0.55, 0.9];
     function drawFlight(now) {
       if (!fB || now >= fEnd) return;
-      var k = fB.width / 400, h = Math.max(1.3, 1.6 * k), i, c, P, Q;
-      bg.beginPath();
+      var k = fB.width / 400, h = Math.max(1.3, 1.6 * k), i, j, a, P, D = discAt(now), q = [[], [], [], [], [], [], [], [], []];
+      var dg = bg.createRadialGradient(D.x, D.y - D.r * 0.26, D.r * 0.08, D.x, D.y, D.r);
+      dg.addColorStop(0, "#0F3AA8"); dg.addColorStop(1, "#051A5E");
+      bg.globalAlpha = 1; bg.fillStyle = dg; bg.beginPath(); bg.arc(D.x, D.y, D.r, 0, TAU); bg.fill();
       for (i = 0; i < N; i++) {
-        if (now < fDe[i] || now >= fDe[i] + fDu[i]) continue;
-        P = fpos(i, now); Q = fpos(i, now - 45);
-        bg.moveTo(Q[0], Q[1]); bg.lineTo(P[0], P[1]);
+        a = al[i] * ga[gp[i]];
+        if (a < 0.05 || now >= fDe[i] + fDu[i]) continue;
+        P = fpos(i, now); q[cl[i] * 3 + (a < 0.3 ? 0 : a < 0.65 ? 1 : 2)].push(P[0] - h / 2, P[1] - h / 2);
       }
-      bg.globalAlpha = 0.35; bg.lineWidth = 1; bg.strokeStyle = COL[0]; bg.stroke();
-      bg.globalAlpha = 0.9;
-      for (c = 0; c < 3; c++) {
-        bg.fillStyle = COL[c]; bg.beginPath();
-        for (i = 0; i < N; i++) {
-          if (cl[i] !== c || now >= fDe[i] + fDu[i]) continue;
-          P = fpos(i, now); bg.rect(P[0] - h / 2, P[1] - h / 2, h, h);
-        }
+      for (j = 0; j < 9; j++) {
+        if (!q[j].length) continue;
+        bg.globalAlpha = FA[j % 3]; bg.fillStyle = COL[(j / 3) | 0]; bg.beginPath();
+        for (i = 0; i < q[j].length; i += 2) bg.rect(q[j][i], q[j][i + 1], h, h);
         bg.fill();
       }
     }
@@ -1170,30 +1169,35 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
     // yüzey bu sırada yukarıdan aşağı belirir (CSS). Kapanınca bölüm parçacıklara dağılıp söner. Hiçbiri sohbetin üstünden geçmez.
     var dust = [];
     // Çerçevenin noktaları; gap: kenar boyunca noktalar arası piksel (büyüdükçe daha az parçacık)
-    function edges(r, bar, gap) {
-      var pts = [], s = 8, L = 16;
-      function line(x0, y0, x1, y1, d) {
-        var n = Math.max(1, Math.round(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) / d));
-        for (var k = 0; k <= n; k++) pts.push([x0 + (x1 - x0) * k / n, y0 + (y1 - y0) * k / n]);
-      }
-      line(r.left + 0.5, r.top, r.left + 0.5, r.bottom, gap);
-      line(r.right - 0.5, r.top, r.right - 0.5, r.bottom, gap);   // soldaki yüzeyin iç kenarı sağdadır
-      if (bar > 0) line(r.left, r.top + bar, r.right, r.top + bar, gap * 1.4);
+    // Bir doğru boyunca d piksel arayla noktalar
+    function seg(pts, x0, y0, x1, y1, d) {
+      var n = Math.max(1, Math.round(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) / d));
+      for (var k = 0; k <= n; k++) pts.push([x0 + (x1 - x0) * k / n, y0 + (y1 - y0) * k / n]);
+    }
+    // Dört köşedeki nişangâh işaretleri: kenardan s içeride, L uzunluğunda
+    function brackets(pts, r, s, L, d) {
       [[r.left + s, r.top + s, 1, 1], [r.right - s, r.top + s, -1, 1], [r.left + s, r.bottom - s, 1, -1], [r.right - s, r.bottom - s, -1, -1]].forEach(function (c) {
-        line(c[0], c[1], c[0] + c[2] * L, c[1], 3);
-        line(c[0], c[1], c[0], c[1] + c[3] * L, 3);
+        seg(pts, c[0], c[1], c[0] + c[2] * L, c[1], d);
+        seg(pts, c[0], c[1], c[0], c[1] + c[3] * L, d);
       });
       return pts;
     }
+    function edges(r, bar, gap) {
+      var pts = [];
+      seg(pts, r.left + 0.5, r.top, r.left + 0.5, r.bottom, gap);
+      seg(pts, r.right - 0.5, r.top, r.right - 0.5, r.bottom, gap);   // soldaki yüzeyin iç kenarı sağdadır
+      if (bar > 0) seg(pts, r.left, r.top + bar, r.right, r.top + bar, gap * 1.4);
+      return brackets(pts, r, 8, 16, 3);
+    }
     function inside(r, pad) { return [r.left + pad + Math.random() * (r.width - 2 * pad), r.top + pad + Math.random() * (r.height - 2 * pad)]; }
     // list: [başlangıç, varış] çiftleri. inward: belirip yerine oturur, stay ms kalır, sonra söner; değilse yol boyunca söner.
-    // spread: parçacıkların en geç kaç ms sonra yola çıkacağı
-    function scatter(list, inward, stay, spread) {
+    // spread: parçacıkların en geç kaç ms sonra yola çıkacağı; base: yol süresi (verilmezse içe 380, dışa 520 ms ve üstü)
+    function scatter(list, inward, stay, spread, base) {
       if (!bg || !list.length) return;
       var end = 0, parts = list.map(function (p) {
         var A = p[0], B = p[1], dx = B[0] - A[0], dy = B[1] - A[1], len = Math.sqrt(dx * dx + dy * dy) || 1, bend = (Math.random() - 0.5) * 0.6 * len;
         var q = { ax: A[0], ay: A[1], bx: B[0], by: B[1], cx: (A[0] + B[0]) / 2 - dy / len * bend, cy: (A[1] + B[1]) / 2 + dx / len * bend,
-          delay: Math.random() * spread, dur: (inward ? 380 : 520) + Math.random() * 260, hot: Math.random() < 0.22 };
+          delay: Math.random() * spread, dur: (base || (inward ? 380 : 520)) + Math.random() * (base ? base / 2 : 260), hot: Math.random() < 0.22 };
         end = Math.max(end, q.delay + q.dur);
         return q;
       });
@@ -1276,6 +1280,14 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
         var pts = edges(r, 0, 12);
         for (var k = 0; k < (n || 110); k++) pts.push(inside(r, 20));
         blowOut(pts, 60, [0, -24], 160);
+      },
+      // İmleç bir göstergeye gelince köşe işaretleri çevreden uçan parçacıklarla kurulur, çıkınca parçacıklara dağılır
+      // (CSS'teki işaretler parçacıklar indikten sonra belirir)
+      corners: function (r, on) {
+        if (!bg || !r || !(r.width > 0)) return;
+        var pts = brackets([], r, 6, 9, 1.5);
+        if (on) scatter(pts.map(function (P) { var a = Math.random() * TAU, d = 12 + Math.random() * 30; return [[P[0] + Math.cos(a) * d, P[1] + Math.sin(a) * d], P]; }), true, 120, 90, 200);
+        else blowOut(pts, 26, [0, 0], 50);
       },
       // Bilgisayarda Jarvis yer değiştirir (a, b: eski ve yeni kutusu): parçacıklar yeni yere uçup orada birleşir
       move: move,
@@ -2292,8 +2304,12 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
     else core.reach(hit.getBoundingClientRect(), hit.classList.contains("cell"));
   });
   Array.prototype.forEach.call(document.querySelectorAll(".cell"), function (c) {
-    c.addEventListener("pointerenter", function () { var r = c.getBoundingClientRect(); core.look(r.left + r.width / 2, r.top + r.height / 2, true); });
-    c.addEventListener("pointerleave", function () { core.away(); });
+    c.addEventListener("pointerenter", function (ev) {
+      var r = c.getBoundingClientRect();
+      core.look(r.left + r.width / 2, r.top + r.height / 2, true);
+      if (ev.pointerType === "mouse") core.corners(r, true);
+    });
+    c.addEventListener("pointerleave", function (ev) { core.away(); if (ev.pointerType === "mouse") core.corners(c.getBoundingClientRect(), false); });
   });
   // Bilgisayarda bakışı imleci izler; imleç pencereden çıkınca kendi başına gezinir
   document.addEventListener("pointermove", function (ev) { if (ev.pointerType === "mouse") core.look(ev.clientX, ev.clientY, false); });
