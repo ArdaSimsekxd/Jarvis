@@ -878,7 +878,10 @@ test("panel: bilgisayarda Jarvis ortada, bölüm ve sohbet kendi tarafında var 
   assert.match(morph, /if \(wide\(\)\) \{[\s\S]*?core\.unmake\(old\)[\s\S]*?core\.make\(r, [\s\S]*?return;\s*\}/, "geniş ekranda çerçeve göstergeden uçmaz, yerinde kurulur");
   const place = page.slice(page.indexOf("function place("), page.indexOf("function go("));
   assert.match(place, /classList\.contains\("rt"\) \? "r" : "l"/);
-  assert.match(place, /core\.move\(a, c\.getBoundingClientRect\(\)\)/, "Jarvis kaymaz: parçacıkları yeni yerine uçup birleşir");
+  assert.match(place, /core\.move\(a, c\.getBoundingClientRect\(\)\)/, "Jarvis'in yeri parçacıklarıyla değişir");
+  const fpos = page.slice(page.indexOf("function fpos("), page.indexOf("function discAt("));
+  assert.match(fpos, /return \[fAx\[i\] \+ \(B\[0\] - fAx\[i\]\) \* e, fAy\[i\] \+ \(B\[1\] - fAy\[i\]\) \* e\];/, "parçacıklar zıplamadan düz çizgide kayar");
+  assert.match(page, /if \(ev\.pointerType === "mouse"\) core\.corners\(r, true\);/, "fareyle gelinen göstergenin köşe işaretleri parçacıklardan kurulur");
   assert.match(page, /function showChat\(\) \{\s*if \(wide\(\)\) \{ go\("log", true\); return; \}/, "bilgisayarda soru sorulunca sohbet açılır");
   assert.match(page, /\["focus", "click", "input"\]\.forEach[\s\S]{0,140}showChat\(\)/, "sohbet çubuğuna basınca sohbet açılır");
   assert.match(page, /if \(wide\(\) && hit\.closest\("#sheet, #chatlog"\)\) core\.spark\(/, "yüzeyin içindeki tuşa akış Jarvis'ten gelmez");
