@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  BASE, BUS_KEY, INDEX_KEY, busLocation, crawlBus, cmdOtobus, formatStop, groupByLine, learnLines, mentionedStop, nearestStops, parseArrivals,
-  parseMapStops, parseStops, stopCode, titleTr,
+  BASE, BUS_KEY, INDEX_KEY, busLocation, crawlBus, cmdOtobus, formatStop, groupByLine, learnLines, mentionedLine, mentionedStop, nearestStops, parseArrivals,
+  parseMapStops, parseStops, splitLine, stopCode, titleTr,
 } from "../src/bus.js";
 import { toSteps } from "../src/brain.js";
 import { handleMessage } from "../src/index.js";
@@ -115,6 +115,35 @@ test("otobüs: durak numarasıyla sorulur, adı siteden gelir, hatların durakla
   const again = fakeCtx({ kv: ctx.kv });
   await cmdOtobus("7548", again);
   assert.equal(again.calls.filter((c) => c.url.startsWith(MAP)).length, 0);
+});
+
+test("otobüs: belli bir hat sorulunca yalnız o hat, dakika ve saatiyle", async () => {
+  assert.deepEqual(splitLine("1 250"), { stop: "1", line: "250" });
+  assert.deepEqual(splitLine("9 nolu durak 485 hattı"), { stop: "9", line: "485" });
+  assert.deepEqual(splitLine("okul 250"), { stop: "okul", line: "250" });
+  assert.equal(splitLine("7548"), null);
+  assert.equal(splitLine("9 nolu durak"), null);
+  const ctx = fakeCtx({ kv: fakeKv({ [BUS_KEY]: JSON.stringify({ stops: [{ id: "7548", label: "okul" }] }) }) });
+  const text = await cmdOtobus("7548 485", ctx);
+  assert.match(text, /\(7548\) · 13:12\n<b>485<\/b> Şehir Merkezi - Ertuğrul Gazi Mah\. - Camikebir · 13 dk \(13:25\), 23 dk \(13:35\)$/);
+  assert.doesNotMatch(text, /448/, "başka hat gösterilmez");
+  assert.match(await cmdOtobus("okul 485", ctx), /^🚌 <b>okul durağı<\/b> \(7548\)[^]*13 dk \(13:25\)/);
+  // Hat şu an yaklaşmıyorsa söylenir, yaklaşanlar yine gösterilir
+  const none = await cmdOtobus("7548 250", ctx);
+  assert.match(none, /<b>250<\/b> şu an bu durağa yaklaşmıyor\. Yalnızca yola çıkmış otobüsleri görebiliyorum, tarife saatlerini değil\.\nYaklaşanlar:\n<b>448<\/b>/);
+});
+
+test("otobüs: cümledeki hat yakalanır, planlayıcı unutsa ya da durak sansa da", () => {
+  assert.equal(mentionedLine("1. duraktan en yakın 250 ne zaman geçiyor?"), "250");
+  assert.equal(mentionedLine("250'nin 1. duraktan geçtiği saatler"), "250");
+  assert.equal(mentionedLine("15 hattı kaçta gelir"), "15");
+  for (const text of ["9. durağa ne zaman gelir", "5 dakika sonra gelir mi", "durak 7548 ne zaman gelir", "saat 14:30 gelir"]) {
+    assert.equal(mentionedLine(text), null, text);
+  }
+  const msg = "1. duraktan en yakın 250 ne zaman geçiyor?";
+  assert.deepEqual(["1 250", "1. durak", "250", ""].map((metin) => toSteps([{ ad: "otobus", metin }], NOW, msg)[0].args), ["1 250", "1 250", "1 250", "1 250"]);
+  assert.equal(toSteps([{ ad: "otobus", metin: "okul" }], NOW, "okul durağından 250 kaçta geçer")[0].args, "okul 250");
+  assert.equal(toSteps([{ ad: "otobus", metin: "9" }], NOW, "9. duraktayım")[0].args, "9", "hat sorulmadıysa bütün hatlar");
 });
 
 test("otobüs: kaydet, adla sor, sil", async () => {

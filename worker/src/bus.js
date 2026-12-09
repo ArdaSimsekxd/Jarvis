@@ -29,14 +29,15 @@ export const BUS_HELP = [
   "🚌 <b>Otobüs</b>",
   "<code>/otobus 7548</code> durağa yaklaşan otobüsler (durak numarası tabelada ve kayseriulasim.com'da yazar)",
   "<code>/otobus ekle 7548 okul</code> durağı adıyla kaydet · <code>/otobus okul</code> o durak",
+  "<code>/otobus 1 250</code> o duraktan yalnız 250: kaç dakikada ve saat kaçta · <code>/otobus okul 250</code>",
   "<code>/otobus</code> kayıtlı durakların hepsi · <code>/otobus sil okul</code> · <code>/otobus ara erkilet</code> durak arama",
   "Konumunu gönderirsen (Telegram'da 📎 → Konum, panelde 🚌) en yakın durağa gelen otobüsleri gösteririm.",
-  "Normal cümle de olur: \"okul durağına otobüs ne zaman gelir?\", \"9. duraktayım\"",
+  "Normal cümle de olur: \"okul durağına otobüs ne zaman gelir?\", \"9. duraktayım\", \"1. duraktan 250 ne zaman geçer?\"",
 ].join("\n");
 
 // Durak numarası tek başına mı yazılmış: "9", "9.", "9 nolu", "9 numaralı durak", "durak 9", "7548'e" -> "9" / "7548".
 // Durak adı ("okul") ya da başka bir şeyse null.
-const CODE_FILLER = /^(durak\w*|durag\w*|no|nolu|numara\w*|otobus\w*|hat|hatlar\w*)$/;
+const CODE_FILLER = /^(durak\w*|durag\w*|no|nolu|numara\w*|otobus\w*|hat\w*)$/;
 export function stopCode(text) {
   const words = plain(text).replace(/['’]\S*/g, " ").replace(/[^\p{L}\d ]/gu, " ").split(/\s+/).filter((w) => w && !CODE_FILLER.test(w));
   return words.length === 1 && /^\d{1,6}$/.test(words[0]) ? String(Number(words[0])) : null;
@@ -56,6 +57,21 @@ export function mentionedStop(text) {
     if (m) return String(Number(m[1]));
   }
   return null;
+}
+
+// "1 250", "okul 250", "9 nolu durak 250 hattı": sondaki hat kodu ve önündeki durak -> { stop: "1", line: "250" }.
+// Hat yoksa null. Hat kodunda rakam vardır ("250", "15"); durak adı ("okul") hat sayılmaz.
+const LINE_CODE = /^[a-z]?\d{1,3}[a-z]?$/;
+export function splitLine(text) {
+  const words = plain(text).replace(/['’]\S*/g, " ").replace(/[^\p{L}\d ]/gu, " ").split(/\s+/).filter((w) => w && !CODE_FILLER.test(w));
+  return words.length >= 2 && LINE_CODE.test(words.at(-1)) ? { stop: words.slice(0, -1).join(" "), line: words.at(-1) } : null;
+}
+
+// Cümlede belli bir hat soruluyor mu: "en yakın 250 ne zaman geçiyor", "250'nin geçtiği saatler", "15 hattı kaçta gelir".
+// Sayının ardından "'nin" ya da bir geliş sözcüğü gelmeli; "9. durağa ne zaman", "5 dakika sonra gelir" hat sayılmaz. Dönen: hat ya da null.
+const LINE_MENTION = /(?<![\w.,:])(\d{1,3}) (?:(?:nin|in|un|nun) |(?:(?:e|a|ye|ya|i|u|numarali|nolu|hat\w*|otobus\w*) )*(?:ne zaman|kac|gec|gel|saat|bekle|yaklas))/;
+export function mentionedLine(text) {
+  return LINE_MENTION.exec(plain(text).replace(/['’]/g, " ").replace(/\s+/g, " "))?.[1] ?? null;
 }
 
 const getHeaders = () => { const { "Content-Type": _, ...h } = HEADERS; return h; };
@@ -105,6 +121,7 @@ export function groupByLine(arrivals) {
 }
 
 const minText = (m) => (m <= 0 ? "geliyor" : `${m} dk`);
+const hhmm = (ms) => { const p = trParts(ms); return `${String(p.hh).padStart(2, "0")}:${String(p.mm).padStart(2, "0")}`; };
 
 export async function fetchArrivals(ctx, id) {
   const name = `otobus:${id}`;
@@ -158,12 +175,20 @@ export async function stopName(ctx, id) {
   }
 }
 
-export function formatStop(stop, arrivals, nowMs) {
-  const p = trParts(nowMs);
-  const time = `${String(p.hh).padStart(2, "0")}:${String(p.mm).padStart(2, "0")}`;
+// line verilirse yalnızca o hat: her gelişin kaç dakikada ve saat kaçta olacağı
+export function formatStop(stop, arrivals, nowMs, line = null) {
+  const time = hhmm(nowMs);
   const title = stop.label ? `${esc(stop.label)} durağı` : stop.name ? esc(stop.name) : "Durak";
   const far = Number.isFinite(stop.km) ? ` · ${stop.km < 1 ? `${Math.round(stop.km * 1000 / 10) * 10}\u00a0m` : `${stop.km.toFixed(1)}\u00a0km`} uzakta` : "";
-  const head = `🚌 <b>${title}</b> (${esc(stop.id)}) · ${time}${far}`;
+  let head = `🚌 <b>${title}</b> (${esc(stop.id)}) · ${time}${far}`;
+  if (line) {
+    const mine = arrivals.filter((a) => plain(a.code) === line);
+    if (mine.length) return `${head}\n<b>${esc(mine[0].code)}</b> ${esc(mine[0].name)} · ${mine.map((a) => (a.min <= 0 ? "geliyor" : `${a.min} dk (${hhmm(nowMs + a.min * 60000)})`)).join(", ")}`;
+    // Site yalnızca yola çıkmış otobüsleri verir; tarife (sefer saatleri) bilinmiyor
+    head += `\n<b>${esc(line.toUpperCase())}</b> şu an bu durağa yaklaşmıyor. Yalnızca yola çıkmış otobüsleri görebiliyorum, tarife saatlerini değil.`;
+    if (!arrivals.length) return head;
+    head += "\nYaklaşanlar:";
+  }
   if (!arrivals.length) return `${head}\nŞu an bu durağa yaklaşan otobüs görünmüyor.`;
   const rows = groupByLine(arrivals).slice(0, 8).map((l) => {
     const icon = l.type === "tram" ? "🚋 " : "";
@@ -289,7 +314,7 @@ function findStop(stops, word) {
 }
 
 // Durakların geliş süreleri. Gelen hatların durakları da (yavaş yavaş) öğrenilir: konumla arama için.
-async function arrivalsText(ctx, stops, learn = true) {
+async function arrivalsText(ctx, stops, line = null) {
   const out = [];
   const codes = [];
   for (const stop of stops) {
@@ -297,13 +322,13 @@ async function arrivalsText(ctx, stops, learn = true) {
       const arrivals = await fetchArrivals(ctx, stop.id);
       codes.push(...arrivals.filter((x) => x.type === "bus").map((x) => x.code));
       const named = stop.label || stop.name ? stop : { ...stop, name: await stopName(ctx, stop.id) };
-      out.push(formatStop(named, arrivals, ctx.now));
+      out.push(formatStop(named, arrivals, ctx.now, line));
     } catch (err) {
       console.error("otobüs bilgisi alınamadı", err?.message);
       out.push(`🚌 <b>${esc(stop.label || stop.name || stop.id)}</b>: Kayseri Ulaşım'a şu an ulaşamadım, birazdan yeniden dener misin?`);
     }
   }
-  if (learn && codes.length) await learnLines(ctx, codes, null, stops.length > 1 ? 4 : LINES_PER_ASK).catch((err) => console.error("hatlar öğrenilemedi", err?.message));
+  if (codes.length) await learnLines(ctx, codes, null, stops.length > 1 ? 4 : LINES_PER_ASK).catch((err) => console.error("hatlar öğrenilemedi", err?.message));
   return out.join("\n\n");
 }
 
@@ -361,6 +386,12 @@ async function busTest(ctx, id) {
   return out.join("\n\n");
 }
 
+// Durak numarası ("9", "9 nolu durak") ya da kayıtlı durağın adı -> durak; bilinmiyorsa null
+function pickStop(stops, text) {
+  const id = stopCode(text);
+  return id ? stops.find((s) => s.id === id) ?? { id, label: "" } : findStop(stops, text);
+}
+
 const stopLine = (s) => `<code>${esc(s.id)}</code> ${esc(s.name)}`;
 
 // "/otobus" komutu
@@ -406,11 +437,12 @@ export async function cmdOtobus(args, ctx) {
   if (["konum", "yer", "yakin", "yakinimdaki", "yakindaki"].includes(first) || plain(raw) === "en yakin") {
     return `📍 Konumunu gönderirsen en yakın durağa gelen otobüsleri gösteririm: ${HOW_LOCATION}`;
   }
-  const id = stopCode(raw);   // "9", "9.", "9 nolu durak"
-  if (id) return arrivalsText(ctx, [stops.find((s) => s.id === id) ?? { id, label: "" }]);
   if (raw) {
-    const stop = findStop(stops, raw);
+    const stop = pickStop(stops, raw);
     if (stop) return arrivalsText(ctx, [stop]);
+    const want = splitLine(raw);   // "1 250", "okul 250": o duraktan yalnız o hat
+    const at = want && pickStop(stops, want.stop);
+    if (at) return arrivalsText(ctx, [at], want.line);
     return stops.length
       ? `"${esc(raw)}" adında kayıtlı durak yok. Kayıtlılar: ${stops.map((s) => `<code>${esc(s.label)}</code>`).join(", ")}\nDurak aramak için: <code>/otobus ara ${esc(raw.slice(0, 20))}</code>`
       : `Henüz kayıtlı durak yok. Durak aramak için: <code>/otobus ara ${esc(raw.slice(0, 20))}</code>\n\n${BUS_HELP}`;
