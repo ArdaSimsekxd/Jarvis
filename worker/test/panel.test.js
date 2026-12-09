@@ -878,7 +878,7 @@ test("panel: bilgisayarda Jarvis ortada, bölüm ve sohbet kendi tarafında var 
   assert.match(morph, /if \(wide\(\)\) \{[\s\S]*?core\.unmake\(old\)[\s\S]*?core\.make\(r, [\s\S]*?return;\s*\}/, "geniş ekranda çerçeve göstergeden uçmaz, yerinde kurulur");
   const place = page.slice(page.indexOf("function place("), page.indexOf("function go("));
   assert.match(place, /classList\.contains\("rt"\) \? "r" : "l"/);
-  assert.match(place, /core\.slide\(/, "Jarvis kayarken parçacık akar");
+  assert.match(place, /core\.move\(a, c\.getBoundingClientRect\(\)\)/, "Jarvis kaymaz: parçacıkları yeni yerine uçup birleşir");
   assert.match(page, /function showChat\(\) \{\s*if \(wide\(\)\) \{ go\("log", true\); return; \}/, "bilgisayarda soru sorulunca sohbet açılır");
   assert.match(page, /\["focus", "click", "input"\]\.forEach[\s\S]{0,140}showChat\(\)/, "sohbet çubuğuna basınca sohbet açılır");
   assert.match(page, /if \(wide\(\) && hit\.closest\("#sheet, #chatlog"\)\) core\.spark\(/, "yüzeyin içindeki tuşa akış Jarvis'ten gelmez");
