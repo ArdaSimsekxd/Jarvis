@@ -863,13 +863,25 @@ test("panel: bilgisayarda Jarvis konuşurken sesle araya girilir; iPhone'da ayar
   assert.equal(phone.streams.length, 2, "okurken mikrofon açık");
 });
 
-test("panel: bilgisayarda bölüm sağda yerinde var olur, sohbetin üstünden bir şey geçmez", async () => {
+test("panel: bilgisayarda Jarvis ortada, bölüm ve sohbet kendi tarafında var olur, Jarvis öbür yana kayar", async () => {
   const { PANEL_HTML: page } = await import("../src/panel_page.js");
   const wideCss = page.slice(page.indexOf("@media (min-width: 1100px)"));
+  assert.match(wideCss, /\.deck \{ display: contents; \}/, "göstergeler Jarvis'in iki yanındaki sütunlara dağılır");
+  assert.match(wideCss, /\.deck \.cell\.rt \{ grid-column: 3;/);
+  assert.match(wideCss, /body\[data-side=l\] \.hero \{ transform: translateX\(/, "sol yüzey açılınca Jarvis sağa kayar");
+  assert.match(wideCss, /body\[data-side=r\] \.hero \{ transform: translateX\(/);
+  assert.match(wideCss, /body\[data-sheet=r\] \.sheet \{ left: var\(--sidew\); right: 0;/, "sağdaki göstergenin bölümü sağda açılır");
   assert.match(wideCss, /\.sheet \{ -webkit-clip-path: inset\(0 0 100% 0\); clip-path: inset\(0 0 100% 0\); opacity: 0;/, "kapalı bölüm göstergeye değil, kendi yerine kırpılır");
-  const morph = page.slice(page.indexOf("function morph("), page.indexOf("function go("));
-  assert.match(morph, /if \(wide\(\)\) \{[\s\S]*?core\.unmake\(r\)[\s\S]*?core\.make\(r, [\s\S]*?return;\s*\}/, "geniş ekranda çerçeve göstergeden uçmaz");
-  assert.match(page, /if \(wide\(\) && hit\.closest\("#sheet"\)\) core\.spark\(/, "bölümün içindeki tuşa akış soldaki Jarvis'ten gelmez");
+  assert.match(wideCss, /body\[data-mode\]\[data-view=log\] \.log \{ opacity: 1;/, "sohbet yalnızca açılınca görünür");
+  assert.equal([...page.matchAll(/class="cell[^"]* rt"/g)].length, 4, "sağ sütunda 4 gösterge");
+  const morph = page.slice(page.indexOf("function morph("), page.indexOf("function surface("));
+  assert.match(morph, /if \(wide\(\)\) \{[\s\S]*?core\.unmake\(old\)[\s\S]*?core\.make\(r, [\s\S]*?return;\s*\}/, "geniş ekranda çerçeve göstergeden uçmaz, yerinde kurulur");
+  const place = page.slice(page.indexOf("function place("), page.indexOf("function go("));
+  assert.match(place, /classList\.contains\("rt"\) \? "r" : "l"/);
+  assert.match(place, /core\.slide\(/, "Jarvis kayarken parçacık akar");
+  assert.match(page, /function showChat\(\) \{\s*if \(wide\(\)\) \{ go\("log", true\); return; \}/, "bilgisayarda soru sorulunca sohbet açılır");
+  assert.match(page, /\["focus", "click", "input"\]\.forEach[\s\S]{0,140}showChat\(\)/, "sohbet çubuğuna basınca sohbet açılır");
+  assert.match(page, /if \(wide\(\) && hit\.closest\("#sheet, #chatlog"\)\) core\.spark\(/, "yüzeyin içindeki tuşa akış Jarvis'ten gelmez");
   // Çekirdeğin işlevleri aynı yerde durur: yeni bir yardımcı çizim döngüsünün (frame) adını alınca Jarvis hiç çizilmiyordu
   const start = page.indexOf("var core = (function");
   const names = [...page.slice(start, page.indexOf("})();", start)).matchAll(/\bfunction (\w+)\(/g)].map((m) => m[1]);
