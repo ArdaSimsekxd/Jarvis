@@ -11,7 +11,7 @@ const PAGE = String.raw`<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="robots" content="noindex">
-<meta name="theme-color" content="#07090b">
+<meta name="theme-color" content="#041548">
 <meta name="color-scheme" content="dark">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -26,10 +26,12 @@ const PAGE = String.raw`<!doctype html>
 <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Michroma&family=Rajdhani:wght@500;600;700&family=Saira:wght@300;400;500;600&display=swap" rel="stylesheet">
 <style>
 :root {
-  --bg: #07090B; --cell: #0B1014; --cell-2: #111921; --side: #090C0F;
-  --line: #182129; --line-2: #26323C;
-  --text: #E4EBEF; --text-2: #9AA8B1; --text-3: #6C7A83;
-  --ice: #8ECDF0; --ice-dim: rgba(142, 205, 240, .1); --ice-line: rgba(142, 205, 240, .42); --ice-ink: #05121A;
+  /* Lacivert HUD ekranı: koyu mavi zemin, üstünde ince ızgara; tek sinyal rengi buz mavisi */
+  --bg: #041548; --cell: #082063; --cell-2: #0C2A7A; --side: #03113D;
+  --line: #12307A; --line-2: #1D4096;
+  --text: #EAF4FF; --text-2: #A6C1EA; --text-3: #7593C9;
+  --ice: #7FD6FF; --ice-dim: rgba(127, 214, 255, .12); --ice-line: rgba(127, 214, 255, .45); --ice-ink: #021238;
+  --grid: rgba(127, 214, 255, .055);
   --amber: #E6AE4C; --red: #EF6B5C;
   /* Saira: okunaklı ama teknik metin yazısı. Rajdhani: etiketler, tuşlar ve rakamlar (HUD yazısı). Michroma: yalnızca JARVIS adı */
   --sans: "Saira", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -47,12 +49,14 @@ const PAGE = String.raw`<!doctype html>
   --core: clamp(180px, calc(100vh - 600px), min(62vw, 260px));
 }
 * { box-sizing: border-box; }
-/* Kaydırma çubuğu hiç görünmez (Windows'taki gri, oklu çubuk panelin siyah zeminine uymuyor); kaydırma yine çalışır */
+/* Kaydırma çubuğu hiç görünmez (Windows'taki gri, oklu çubuk panelin koyu zeminine uymuyor); kaydırma yine çalışır */
 * { scrollbar-width: none; }
 *::-webkit-scrollbar { display: none; width: 0; height: 0; }
 html { -webkit-text-size-adjust: 100%; }
 html, body { margin: 0; height: 100%; }
-body { overflow: hidden; background: var(--bg); color: var(--text); font: 400 15px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
+body { overflow: hidden; color: var(--text);
+  background: radial-gradient(ellipse 70% 60% at 50% 38%, rgba(36, 92, 235, .3), rgba(36, 92, 235, 0) 70%),
+    linear-gradient(var(--grid) 1px, transparent 1px) 0 0 / 40px 40px, linear-gradient(90deg, var(--grid) 1px, transparent 1px) 0 0 / 40px 40px, var(--bg); font: 400 15px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
 a { color: var(--ice); text-decoration: underline; text-decoration-color: var(--ice-line); text-underline-offset: 3px; transition: text-decoration-color .2s var(--ease); }
 a:hover { text-decoration-color: var(--ice); }
 :focus-visible { outline: 2px solid var(--ice); outline-offset: 2px; }
@@ -90,7 +94,7 @@ input[type=text]:focus, input[type=date]:focus { border-color: var(--ice-line); 
 .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); flex: 0 0 auto; transition: background-color .3s var(--ease), box-shadow .3s var(--ease); }
 .dot.on { background: var(--ice); box-shadow: 0 0 0 3px var(--ice-dim); animation: beat 2.4s ease-in-out infinite; }
 .dot.off { background: var(--red); }
-@keyframes beat { 50% { box-shadow: 0 0 0 5px rgba(142, 205, 240, 0); } }
+@keyframes beat { 50% { box-shadow: 0 0 0 5px rgba(127, 214, 255, 0); } }
 
 /* ---------- küçük Jarvis (üst şerit, giriş ekranı) ---------- */
 .jx { width: 26px; height: 26px; flex: 0 0 auto; overflow: visible; }
@@ -111,7 +115,7 @@ body.j-off .jx-c { fill: var(--text-3); }
 .core:active { background: none; transform: scale(.985); }
 .core:focus-visible { outline-offset: 6px; }
 .halo { position: absolute; inset: -8%; border-radius: 50%; pointer-events: none;
-  background: radial-gradient(closest-side, rgba(142, 205, 240, .11) 55%, rgba(142, 205, 240, 0) 100%); animation: halo 4.2s ease-in-out infinite alternate; }
+  background: radial-gradient(closest-side, rgba(127, 214, 255, .11) 55%, rgba(127, 214, 255, 0) 100%); animation: halo 4.2s ease-in-out infinite alternate; }
 @keyframes halo { from { opacity: .45; transform: scale(.96); } to { opacity: 1; transform: scale(1.02); } }
 body.j-think .halo, body.j-listen .halo { animation-duration: .9s; }
 body.j-off .halo { opacity: .25; animation: none; }
@@ -278,7 +282,7 @@ body[data-mode=panel][data-view=sheet] .home { transform: scale(.95); opacity: .
 .send:hover svg.i { transform: translateX(3px); }
 .mic { position: relative; flex: 0 0 auto; width: 52px; height: 52px; min-height: 52px; padding: 0; border-radius: 50%; background: var(--ice); border-color: var(--ice); color: var(--ice-ink);
   touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-.mic:hover { background: #A9DAF5; border-color: #A9DAF5; box-shadow: 0 0 0 5px var(--ice-dim); }
+.mic:hover { background: #B0E8FF; border-color: #B0E8FF; box-shadow: 0 0 0 5px var(--ice-dim); }
 .mic:active { transform: scale(.9); }
 .mic svg.i { width: 22px; height: 22px; stroke-width: 2; }
 /* Kayıt sırasında halka gerçek ses düzeyiyle büyür, dışarı doğru dalgalar yayılır */
@@ -289,7 +293,7 @@ body[data-mode=panel][data-view=sheet] .home { transform: scale(.95); opacity: .
 .mic.rec::before { animation: ping 1.4s var(--out) infinite; }
 @keyframes ping { from { transform: scale(1); opacity: .8; } to { transform: scale(1.9); opacity: 0; } }
 body.talking .mic:not(.rec) { animation: glow 1.4s ease-in-out infinite alternate; }
-@keyframes glow { from { box-shadow: 0 0 0 2px var(--ice-dim); } to { box-shadow: 0 0 0 9px rgba(142, 205, 240, .05); } }
+@keyframes glow { from { box-shadow: 0 0 0 2px var(--ice-dim); } to { box-shadow: 0 0 0 9px rgba(127, 214, 255, .05); } }
 
 /* ---------- bölüm sayfası: basılan göstergeden büyüyerek açılır, kapanınca ona geri küçülür ----------
    Telefonda tam ekran, geniş ekranda sağda yan panel. Kapalıyken kırpma sınırı (--t, --r, --b, --l) göstergenin yeridir,
@@ -305,7 +309,7 @@ body[data-view=sheet] .sheet { -webkit-clip-path: inset(0 0 0 0); clip-path: ins
 body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { opacity: 0; transform: translateY(16px); transition: opacity .18s var(--ease), transform .3s var(--ease); }
 /* Göstergeden bölümün yerine uçan ince çerçeve; köşelerinde nişangâh işaretleri, inince söner */
 .morph { position: fixed; left: 0; top: 0; width: 0; height: 0; z-index: 45; pointer-events: none; opacity: 0;
-  border: 1px solid var(--ice-line); background: rgba(142, 205, 240, .035);
+  border: 1px solid var(--ice-line); background: rgba(127, 214, 255, .035);
   transition: left var(--dur) var(--morph), top var(--dur) var(--morph), width var(--dur) var(--morph), height var(--dur) var(--morph), opacity .3s var(--ease) .42s; }
 /* Jarvis'ten kutulara uçan parçacıkların tuvali (tıklamaları engellemez) */
 .beams { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 44; pointer-events: none; }
@@ -418,20 +422,20 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
 .gate.wait .wait-only { display: block; }
 .gate.wait .login-only { display: none; }
 .gate #gateRetry { margin-top: 18px; }
-.found { position: fixed; inset: 0; z-index: 90; display: grid; place-content: center; gap: 12px; padding: 24px; text-align: center; background: rgba(7, 9, 11, .96); animation: fade .3s var(--ease); }
+.found { position: fixed; inset: 0; z-index: 90; display: grid; place-content: center; gap: 12px; padding: 24px; text-align: center; background: rgba(4, 21, 72, .96); animation: fade .3s var(--ease); }
 .found b { font: 700 48px var(--hud); letter-spacing: .04em; color: var(--ice); animation: pop .5s var(--spring); }
 .found span { font: 600 13px var(--hud); letter-spacing: .14em; text-transform: uppercase; color: var(--text-2); }
 
 /* ---------- Anı defteri: sayfaları çevrilen kâğıt defter ---------- */
 .bookwrap { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
   padding: calc(10px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom)); overflow: hidden;
-  background: radial-gradient(900px 700px at 50% 45%, #0f1a22, var(--bg) 70%); }
+  background: radial-gradient(900px 700px at 50% 45%, #0B2A80, var(--bg) 70%); }
 .bookwrap.show { animation: bookin .35s var(--ease); }
 @keyframes bookin { from { opacity: 0; transform: scale(.97); } }
 .booktop, .bookbar { width: min(100%, 520px); display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .booktop { font-size: 12px; font-weight: 700; letter-spacing: .14em; color: var(--text-2); }
 .quick { display: flex; gap: 6px; }
-.bookbar input { flex: 1 1 auto; accent-color: #8ECDF0; }
+.bookbar input { flex: 1 1 auto; accent-color: #7FD6FF; }
 .bookbar .mini { min-width: 44px; min-height: 40px; font-size: 18px; }
 .bookhint { font-size: 12px; color: var(--text-3); }
 .stage2 { touch-action: none; -webkit-user-select: none; user-select: none; padding-left: 6px; }
@@ -456,7 +460,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
 .polaroid .ph { width: 100%; aspect-ratio: 4 / 5; background: #e9e2d3 center / cover no-repeat; }
 .polaroid.wide .ph { aspect-ratio: 4 / 3; }
 .polaroid::before, .polaroid::after { content: ""; position: absolute; top: -10px; width: 70px; height: 22px; box-shadow: 0 1px 3px rgba(0, 0, 0, .12); }
-.polaroid::before { left: -14px; transform: rotate(-32deg); background: rgba(142, 205, 240, .45); }
+.polaroid::before { left: -14px; transform: rotate(-32deg); background: rgba(127, 214, 255, .45); }
 .polaroid::after { right: -14px; transform: rotate(30deg); background: rgba(255, 197, 107, .45); }
 .pcap { position: relative; max-height: 3.4em; overflow: hidden; overflow-wrap: anywhere; font: 500 25px/1.12 "Caveat", cursive; text-align: center; color: #2f2620; }
 .pnum { position: absolute; bottom: 10px; right: 16px; font: 500 18px "Caveat", cursive; color: #9a8570; }
@@ -466,7 +470,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
 .pend .big2 { position: relative; font: 700 34px/1.1 "Caveat", cursive; color: #4b3a2e; }
 .pend button { position: relative; color: #2d5a78; border-color: rgba(45, 90, 120, .4); background: rgba(255, 255, 255, .55); }
 .cover { background: radial-gradient(120% 90% at 30% 20%, #16222b, #07090b 70%); color: var(--ice); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; }
-.cover::before { content: ""; position: absolute; inset: 14px 14px 14px 22px; border: 1px solid rgba(142, 205, 240, .3); border-radius: 3px; pointer-events: none; }
+.cover::before { content: ""; position: absolute; inset: 14px 14px 14px 22px; border: 1px solid rgba(127, 214, 255, .3); border-radius: 3px; pointer-events: none; }
 .cover::after { background: linear-gradient(to right, rgba(0, 0, 0, .45), rgba(0, 0, 0, 0) 9%) !important; opacity: 1 !important; }
 .cover .crest { width: 84px; height: 84px; border-radius: 50%; border: 1px solid var(--ice-line); display: grid; place-items: center; font: 700 30px var(--sans); color: var(--text); }
 .cover h3 { margin: 0; font: 700 17px var(--sans); letter-spacing: .26em; color: var(--text); }
@@ -483,7 +487,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
   .modes { display: none; }
   #app { left: 380px; transition: right var(--dur) var(--morph); }
   .home { position: fixed; top: 0; bottom: 0; left: 0; right: auto; width: 380px; padding-top: env(safe-area-inset-top);
-    border-right: 1px solid var(--line); background: var(--side); }
+    border-right: 1px solid var(--line); background: rgba(3, 17, 61, .72); }
   .home, .log { transform: none !important; opacity: 1 !important; visibility: visible !important; pointer-events: auto !important; }
   .hero { padding: 22px 16px 14px; }
   .deck { grid-auto-rows: minmax(74px, 1fr); }
@@ -749,17 +753,19 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
     try { g = window.requestAnimationFrame && cv.getContext ? cv.getContext("2d") : null; } catch (e) { g = null; }
     if (!g) return none;
     host.classList.add("cv");
-    var TAU = Math.PI * 2, CAP = 5600, N = 0;
+    var TAU = Math.PI * 2, CAP = 6800, N = 0;
     var hx = new Float32Array(CAP), hy = new Float32Array(CAP), ha = new Float32Array(CAP), fr = new Float32Array(CAP);
     var x = new Float32Array(CAP), y = new Float32Array(CAP), vx = new Float32Array(CAP), vy = new Float32Array(CAP);
     var sz = new Float32Array(CAP), al = new Float32Array(CAP), rn = new Float32Array(CAP);
     var gp = new Uint8Array(CAP), cl = new Uint8Array(CAP), bk = new Uint8Array(CAP), order = new Uint16Array(CAP);
     // Parça grupları ve dönme hızları (tur/saniye; eksi: ters yön)
-    var STILL = 0, TICKS = 1, SEG = 2, DOTS = 3, SCAN = 4, THINK = 5, BREATH = 6, TRACK = 7, TEXT = 8, DUST = 9, DISC = 10, AIM = 11, G = 12;
-    var SPEED = [0, 1 / 180, -1 / 70, 1 / 110, 1 / 9, 1 / 0.9, 0, 0, 0, 1 / 40, 0, 0];
+    var STILL = 0, TICKS = 1, SEG = 2, DOTS = 3, SCAN = 4, THINK = 5, BREATH = 6, TRACK = 7, TEXT = 8, DUST = 9, DISC = 10, AIM = 11, GLOBE = 12, G = 13;
+    var SPEED = [0, 1 / 180, -1 / 70, 1 / 110, 1 / 9, 1 / 0.9, 0, 0, 0, 1 / 40, 0, 0, 1 / 30];
     // Derinlik: Jarvis bir yere bakınca iç katmanlar dıştakilerden çok kayar (göz gibi; birim, tam bakışta)
-    var DEPTH = [1.5, 1, 2.5, 3, 5, 5, 6, 4, 9, 7, 6, 0];
+    var DEPTH = [1.5, 1, 2.5, 3, 5, 5, 6, 4, 9, 7, 6, 0, 7];
     var rot = new Float32Array(G), gc = new Float32Array(G), gs = new Float32Array(G), gr = new Float32Array(G), ga = new Float32Array(G);
+    // Küre noktalarının enlemi (boylamı ha'da) ve öne bakma payı (-1 arka, 1 ön): step() hesaplar, draw() soluklaştırır
+    var gla = new Float32Array(CAP), gdz = new Float32Array(CAP);
     // Koordinatlar 400 birimlik bir kare içinde, merkez (200, 200); tuval her yandan 40 birim taşar
     function add(r, a, grp, c, size, alpha) {
       if (N >= CAP) return;
@@ -780,6 +786,8 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
       var major = k % 6 === 0, r0 = major ? 176 : 185, n = major ? 8 : 4;
       for (j = 0; j < n; j++) add(r0 + (195 - r0) * j / (n - 1), k * TAU / 72, TICKS, major ? 2 : 1, major ? 1.7 : 1.4, major ? 0.95 : 0.7);
     }
+    for (k = 0; k < 12; k++) for (j = 0; j < 3; j++) for (n = -j; n <= j; n++) add(213 + j * 2.6, (k + 0.5) * TAU / 12 + n * 0.0105, TICKS, 0, 1.5, 0.9);   // dış çemberde içe bakan 12 üçgen
+    arc(211, 0, TAU, 3.4, STILL, 1, 1.1, 0.3);   // üçgenlerin oturduğu ince dış çember
     arc(172, 0, TAU, 3.4, STILL, 1, 1.1, 0.35);
     var dash = [170, 22, 64, 22, 36, 22, 250, 22, 96, 22, 150, 22, 80, 27.31], run = 0;   // bölümlü halka: eski Jarvis'teki dizilim
     for (k = 0; k < dash.length; k++) { if (k % 2 === 0) arc(160, run / 160, dash[k] / 160, 2.3, SEG, 0, 1.8, 0.55); run += dash[k]; }
@@ -796,6 +804,11 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
     arc(208.5, -0.1, 0.2, 1.5, AIM, 0, 1.6, 1);
     add(199.5, 0, AIM, 0, 2.2, 1); add(202, -0.012, AIM, 0, 2, 1); add(202, 0.012, AIM, 0, 2, 1);
     for (k = 0; k < 120; k++) add(14 + Math.random() * 76, Math.random() * TAU, DUST, 0, 1, 0.22);
+    // Küre: noktalardan 7 enlem ve 12 boylam çizgisi, arası seyrek noktalarla dolu; saatin arkasında döner
+    function dot(la, lo, alpha) { add(88, lo, GLOBE, 0, 1.6, alpha); gla[N - 1] = la; }
+    for (k = -3; k <= 3; k++) { n = Math.round(Math.cos(k * Math.PI / 8) * 64); for (j = 0; j < n; j++) dot(k * Math.PI / 8, j * TAU / n, 1); }
+    for (k = 0; k < 12; k++) for (j = 2; j < 38; j++) dot(-Math.PI / 2 + j * Math.PI / 40, k * TAU / 12, 1);
+    for (k = 0; k < 520; k++) dot(Math.asin(2 * (k + 0.5) / 520 - 1), k * 2.39996, 0.5);   // altın açı: küreye eşit dağılır
     var T0 = N, TN = CAP - N;   // kalan parçacıklar saatin rakamlarını çizer
     for (k = 0; k < TN; k++) add(Math.random() * 30, Math.random() * TAU, TEXT, 2, 1.35, 0);
 
@@ -807,7 +820,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
       var pts = [];
       try {
         if (!tg) { tc.width = 400; tc.height = 160; tg = tc.getContext("2d"); }
-        var fs = 132, font = function (p) { return "700 " + p + "px Rajdhani, Saira, sans-serif"; };
+        var fs = 112, font = function (p) { return "700 " + p + "px Rajdhani, Saira, sans-serif"; };
         tg.clearRect(0, 0, 400, 160);
         tg.font = font(fs);
         var w = tg.measureText(str).width;
@@ -862,6 +875,9 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
       gr[TICKS] = 1 + lvl * 0.04; gr[SEG] = 1 + lvl * 0.07; gr[DOTS] = 1 + lvl * 0.05;
       gr[BREATH] = 1 + lvl * 0.32 + (speaking ? 0.03 * Math.sin(now / 90) : 0.02 * Math.sin(now / 573));
       ga[THINK] = think; ga[SCAN] *= 1 - think * 0.5;
+      gr[GLOBE] = 1 + lvl * 0.12 + (speaking ? 0.025 * Math.sin(now / 90) : 0);
+      // Küre üstten hafif eğik görünür, baktığı yöne doğru döner
+      var tl = -0.38 + gzy * 0.5, gC = Math.cos(tl), gS = Math.sin(tl), gL = rot[GLOBE] + gzx * 0.8, gM = 88 * gr[GLOBE];
       pvx *= 0.7; pvy *= 0.7;
       for (i = 0; i < N; i++) {
         var gq = gp[i], tx, ty;
@@ -869,6 +885,10 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
         if (gq === TEXT) {
           tx = 200 + hx[i] + gzx * dep; ty = 200 + hy[i] + gzy * dep;
           if (lvl > 0.02) { tx += Math.sin(now / 37 + rn[i] * 40) * lvl * 2.5; ty += Math.cos(now / 41 + rn[i] * 50) * lvl * 2.5; }
+        } else if (gq === GLOBE) {
+          var cb = Math.cos(gla[i]), lo = ha[i] + gL, X3 = cb * Math.sin(lo), Y3 = Math.sin(gla[i]), Z3 = cb * Math.cos(lo);
+          gdz[i] = Y3 * gS + Z3 * gC;
+          tx = 200 + X3 * gM + gzx * dep; ty = 200 + (Y3 * gC - Z3 * gS) * gM + gzy * dep;
         } else {
           var m = gr[gq];
           // Baktığı kutunun yönünde halkalar hafifçe dışarı şişer
@@ -892,7 +912,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
     }
 
     // Çizim: parçacıklar renk ve parlaklığa göre kovalara ayrılır, her kova tek seferde boyanır
-    var COL = ["#8ECDF0", "#71808A", "#E4EBEF"], DIM = ["#5D6A73", "#4A565E", "#9AA8B1"];
+    var COL = ["#7FD6FF", "#4D86E0", "#EAF4FF"], DIM = ["#3E5C93", "#324B7A", "#7F99C6"];
     var cnt = new Uint16Array(27), pos = new Uint16Array(27), cw = 0, dpr = 1, disc = null;
     function draw(now) {
       var w = cv.clientWidth || 0;
@@ -905,7 +925,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
       g.globalAlpha = 1;
       g.clearRect(0, 0, cv.width, cv.height);
       g.setTransform(s, 0, 0, s, 40 * s, 40 * s);
-      if (!disc) { disc = g.createRadialGradient(200, 175, 8, 200, 200, 98); disc.addColorStop(0, "#121D25"); disc.addColorStop(1, "#07090B"); }
+      if (!disc) { disc = g.createRadialGradient(200, 175, 8, 200, 200, 98); disc.addColorStop(0, "#0F3AA8"); disc.addColorStop(1, "#051A5E"); }
       g.save(); g.translate(gzx * 6, gzy * 6);
       g.fillStyle = disc; g.beginPath(); g.arc(200, 200, 97, 0, TAU); g.fill();
       g.restore();
@@ -915,6 +935,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
         if (!al[i]) { bk[i] = 0; cnt[0]++; continue; }
         a = al[i] * ga[q];
         if (q === TRACK) a = (fr[i] <= secF ? 0.9 : 0.13) * ga[q];   // geçen saniyeler parlak
+        else if (q === GLOBE) a *= 0.12 + 0.44 * (gdz[i] + 1);   // kürenin arkası soluk
         else if (q < SCAN || q === BREATH) {   // tarayan ışığın arkasındaki halkalar parlar
           var dd = ((sweep - ha[i] - rot[q]) % TAU + TAU) % TAU;
           if (dd < 0.9) a += (1 - dd / 0.9) * 0.4 * ga[q];
@@ -1019,7 +1040,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
       if (bc.width !== Math.round(w * d) || bc.height !== Math.round(h * d)) { bc.width = Math.round(w * d); bc.height = Math.round(h * d); }
       bg.setTransform(d, 0, 0, d, 0, 0);
       bg.clearRect(0, 0, w, h);
-      bg.strokeStyle = "#8ECDF0"; bg.fillStyle = "#E4EBEF"; bg.lineCap = "round";
+      bg.strokeStyle = "#7FD6FF"; bg.fillStyle = "#EAF4FF"; bg.lineCap = "round";
       beams.forEach(function (b) {
         b.age += dt;
         bg.beginPath();
@@ -1103,7 +1124,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
           if (a <= 0) return;
           var p = at2(q, f.inward ? 1 - Math.pow(1 - u, 3) : u * (2 - u));
           bg.globalAlpha = Math.min(1, a) * (q.hot ? 1 : 0.7);
-          bg.fillStyle = q.hot ? "#E4EBEF" : "#8ECDF0";
+          bg.fillStyle = q.hot ? "#EAF4FF" : "#7FD6FF";
           bg.fillRect(p[0] - 0.9, p[1] - 0.9, 1.8, 1.8);
         });
         if (f.age > f.end) f.gone = true;
