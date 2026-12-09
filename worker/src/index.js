@@ -228,16 +228,19 @@ export async function transcribeAudio(env, bytes, hint = "") {
 
 // Paneldeki sesli komut: yazıya çevrilir, sohbet gibi cevaplanır. say: cevabın sesli okunacak hâli.
 // "Teşekkürler", "iyi geceler" gibi bitiş sözleri yapay zekâya gitmez; end: true konuşma modunu kapatır.
+// ms: yazıya çevirme ve düşünme süreleri (panel seslendirme süresini ekleyip kayda yazar; konuşma modunu hızlandırmak için)
 async function appVoice(env, c, bytes, ctx) {
+  const started = Date.now();
   const text = await transcribeAudio(env, bytes, speechHint(c.schedule));
+  const heard = Date.now();
   if (!text) return { text: "", replies: [] };
   if (isGoodbye(text)) {
     const bye = goodbyeReply(text, await personaOn(c.kv).catch(() => true));
     await appLog(env, [{ w: "me", t: `🎙 ${text}` }, { w: "bot", t: esc(bye) }]);
     return { text, replies: [esc(bye)], say: bye, end: true };
   }
-  const replies = await appChat(env, c, text, ctx, null, `🎙 ${text}`);
-  return { text, replies, say: sayText(replies) };
+  const replies = await appChat(env, { ...c, voice: true }, text, ctx, null, `🎙 ${text}`);
+  return { text, replies, say: sayText(replies), ms: { yazi: heard - started, dusunme: Date.now() - heard } };
 }
 
 // Fotoğrafı yapay zekâya okutur: { desc, text }. Asıl model hata verirse yedek modelle bir kez daha dener.
@@ -802,7 +805,7 @@ export default {
     if (url.pathname.startsWith("/kestirme/")) {
       const c = context(env, Date.now(), url.origin);
       // "Hey Siri, Jarvis": Siri'nin yazıya çevirdiği soru panel sohbeti gibi cevaplanır, cevabı Siri okur
-      if (/^\/kestirme\/sor\/?$/.test(url.pathname)) return handleAsk(request, c, (text) => appChat(env, c, text, ctx, null, `🗣 ${text}`));
+      if (/^\/kestirme\/sor\/?$/.test(url.pathname)) return handleAsk(request, c, (text) => appChat(env, { ...c, voice: true }, text, ctx, null, `🗣 ${text}`));
       return handleKestirme(request, c, {
         reminders: () => listReminders(env.KV),
         homework: () => pendingHomework(c),

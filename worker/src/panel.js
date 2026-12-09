@@ -638,7 +638,11 @@ export async function handlePanel(request, ctx, src) {
         return json(text ? { text } : { text: "", error: deaf });
       }
       const r = await src.voice(bytes);
-      return json(r.text ? await withAudio(r, new URL(request.url).searchParams.get("ses"), ctx) : { text: "", replies: [deaf] });
+      const spoke = Date.now();
+      const out = r.text ? await withAudio(r, new URL(request.url).searchParams.get("ses"), ctx) : { text: "", replies: [deaf] };
+      // Konuşma modunun hangi adımı yavaş: yalnızca süreler (ms) yazılır, söylenen ve cevap yazılmaz
+      if (r.ms) console.log("sesli tur süreleri", JSON.stringify({ ...r.ms, ses: Date.now() - spoke }));
+      return json(out);
     } catch (err) {
       console.error("panel sesi çevrilemedi", err?.message);
       return json(only ? { text: "", error: failed } : { text: "", replies: [failed] });

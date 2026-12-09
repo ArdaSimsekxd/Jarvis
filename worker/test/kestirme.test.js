@@ -273,6 +273,7 @@ test("siri: /siri kurulum adımlarını ve kestirmelerle aynı anahtarlı bağla
   assert.match(text, /Girdi İste/);
   assert.match(text, /anahtar <b>metin<\/b>/);
   assert.match(text, /Metni Seslendir/);
+  assert.match(text, /<b>Sürekli konuşma<\/b>[^\n]*<b>Yinele<\/b>[^\n]*<b>Bu Kestirmeyi Durdur<\/b>/);
   assert.match(await cmdKestirme("", { kv, origin: "https://jarvis.example" }), /\/siri$/);
   assert.equal(kv.values.get(KESTIRME_KEY), key, "aynı anahtar");
   assert.deepEqual(toSteps([{ ad: "siri" }], at(5, 10)).map((x) => [x.command, x.args]), [["siri", ""]]);

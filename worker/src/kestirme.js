@@ -287,6 +287,8 @@ export async function cmdSiri(args, ctx) {
     "",
     `🔗 <code>${esc(`${ctx.origin}/kestirme/sor?k=${key}`)}</code>`,
     "",
+    "<b>Sürekli konuşma</b> (isteğe bağlı): 2–4. adımları <b>Yinele</b> (Repeat) eyleminin içine al, sayıyı 20 yap. Siri her cevaptan sonra yeniden \"Efendim?\" diye sorar; ekran kilitliyken ve kulaklıkla da sürer. Bitirmek için 4. adımın altına <b>Eğer</b> (If) ekle: <b>Sağlanan Girdi</b> <b>şunu içerir</b> <b>teşekkür</b> ise <b>Bu Kestirmeyi Durdur</b> (Stop This Shortcut). Sonra \"teşekkürler\" demen ya da hiçbir şey söylememen yeter.",
+    "",
     "Konuşman iPhone'da yazıya çevrilir; yazarak sormakla aynı kotayı harcar. Uzun cevapların başını okur, tamamını Telegram'a yazarım. Silme gibi işlerde yine onay isterim: yeniden \"Hey Siri, Jarvis\" deyip \"evet\" demen yeter.",
     "İpucu: Kestirmeyi <b>Eylem Düğmesi</b>'ne ya da Ayarlar › Erişilebilirlik › Dokunma › <b>Arkaya Dokun</b>'a da atayabilirsin. Siri \"Jarvis\" adını tanımazsa kestirmeye \"Jarvis'e sor\" gibi bir ad ver.",
     "Bağlantı sana özel, /kestirme bağlantılarıyla aynı anahtarı kullanır. Paylaştıysan: <code>/kestirme yenile</code>",
