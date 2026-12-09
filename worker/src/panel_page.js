@@ -547,6 +547,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
           <button type="button" id="notify">Bildirimler</button>
           <button type="button" id="voiceReply" class="keep">Sesli cevap: açık</button>
           <button type="button" id="voicePick" class="keep" title="Türkçe sesler arasında geçer">Ses: otomatik</button>
+          <button type="button" id="bargeBtn" class="keep" title="Konuşma modunda Jarvis konuşurken söze girince susar ve seni dinler. iPhone'da kulaklıkla aç: hoparlörde mikrofon açıkken ses kısılır.">Sesle araya gir: açık</button>
           <button type="button" id="ringBtn" class="keep" title="Jarvis kendiliğinden bir şey yazınca (mail, hatırlatma, bulunan tarih) zil çalar">Zil sesi: açık</button>
           <button type="button" id="findPhone">Telefonumu bul</button>
           <button type="button" id="refresh">Yenile</button>
@@ -2228,6 +2229,20 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
   var rec = null, recStart = 0, MAX_REC_MS = 60000, convo = null, voiceBusy = false, dictated = false;
   var END_SILENCE_MS = 1000, NO_SPEECH_MS = 8000, VAD_MIN = 0.012;
   var CONVO_HINT = "Konuşma modu: dinliyorum… Bitirmek için mikrofona dokun ya da \"teşekkürler\" de.";
+  var BARGE_HINT = "Konuşuyorum… Araya girmek için konuşman yeterli.";
+  // Sesle araya girme: Jarvis konuşurken mikrofon açık kalır, konuşmaya başlayınca susar. iPhone'un kendi hoparlöründe
+  // mikrofon açıkken ses ahizeye geçip kısılıyor (WebKit hatası); orada varsayılan kapalı, kulaklıkla menüden açılır.
+  var BARGE = "jarvis-araya-gir", IOS = false, bargeOn;
+  try { IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1); } catch (e) {}
+  bargeOn = !IOS;
+  try { var bargeSaved = localStorage.getItem(BARGE); if (bargeSaved) bargeOn = bargeSaved === "1"; } catch (e) {}
+  function bargeLabel() { $("bargeBtn").textContent = "Sesle araya gir: " + (bargeOn ? "açık" : "kapalı"); }
+  $("bargeBtn").addEventListener("click", function () {
+    bargeOn = !bargeOn;
+    try { localStorage.setItem(BARGE, bargeOn ? "1" : "0"); } catch (e) {}
+    bargeLabel();
+  });
+  bargeLabel();
   function micState(t) { $("micState").textContent = t || ""; }
   // Menüden yapılan işlerin sonucu (bildirimler, telefonumu bul): yazma çubuğunun üstünde kısa bir süre görünür
   var noteTimer = null;
@@ -2288,18 +2303,39 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
     if (!r.heard && r.t >= NO_SPEECH_MS) return "none";
     return "";
   }
+  // Jarvis konuşurken araya girildi mi: yankının kalanı tetiklemesin diye eşik yüksek, ses 0,3 saniye sürmeli
+  function barged(r, data, ms) {
+    var v = level(data);
+    r.floor = Math.min(r.floor, v);
+    r.run = v > Math.max(VAD_MIN * 3, r.floor * 6) ? r.run + ms : 0;
+    return r.run >= 300;
+  }
+  // Araya girme kaydı asıl dinlemeye döner. heard: kullanıcı araya girdi, sözünün başı kayıtta kalır; değilse Jarvis
+  // sözünü bitirdi, o ana kadarki ses (Jarvis'in yankısı) atılır.
+  function listen(r, heard) {
+    r.barge = false;
+    if (!heard) r.chunks = [];
+    r.t = 0; r.run = 0; r.quiet = 0; r.heard = !!heard;
+    clearTimeout(r.timer);   // 1 dakikalık sınır Jarvis'in konuştuğu süreyi saymasın
+    r.timer = setTimeout(function () { if (rec === r) stopRec(true); }, MAX_REC_MS);
+    jarvis("listen");
+    micState(CONVO_HINT);
+  }
   function closeAc(ac) { try { var p = ac.close(); if (p && p.catch) p.catch(function () {}); } catch (e) {} }
   // reuse: konuşma modunda bir önceki turun ses bağlamı (iPhone yeni bağlamı ancak bir dokunuşun içinde açar)
-  function startRec(reuse) {
+  // barge: Jarvis konuşurken açılan kayıt; yalnızca araya girilip girilmediğini dinler (listen ile asıl dinlemeye döner)
+  function startRec(reuse, barge) {
     if (rec) return;
     var AC = window.AudioContext || window.webkitAudioContext;
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !AC) { endConvo(); micState("Bu tarayıcı mikrofonu desteklemiyor."); return; }
     var ac = reuse || new AC();   // dokunuşun içinde açılmalı (iPhone)
-    var me = rec = { ac: ac, chunks: [], stream: null, node: null, src: null, timer: null, auto: !!reuse, t: 0, floor: 1, run: 0, quiet: 0, heard: false };
+    var me = rec = { ac: ac, chunks: [], stream: null, node: null, src: null, timer: null, auto: !!reuse, barge: !!barge, t: 0, floor: 1, run: 0, quiet: 0, heard: false };
     recStart = Date.now();
     $("mic").classList.add("rec");
-    jarvis("listen");
-    micState(reuse ? CONVO_HINT : "Dinliyorum… Bitince mikrofona yeniden dokun.");
+    if (!barge) {
+      jarvis("listen");
+      micState(reuse ? CONVO_HINT : "Dinliyorum… Bitince mikrofona yeniden dokun.");
+    }
     // Tek kanal; yankı ve gürültü süzülür, kısık ses yükseltilir (Whisper daha iyi anlar)
     navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } }).then(function (stream) {
       if (rec !== me) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
@@ -2312,13 +2348,18 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
         me.chunks.push(new Float32Array(data));
         meter(level(data));
         if (!me.auto) return;
+        if (me.barge) {
+          // Kullanıcı konuşmaya başladı: sözünün başı (son ~0,4 sn) kalır, Jarvis susar, kayıt sürer
+          if (barged(me, data, e.inputBuffer.duration * 1000)) { me.chunks = me.chunks.slice(-5); listen(me, true); hush(); }
+          return;
+        }
         var heard = vad(me, data, e.inputBuffer.duration * 1000);
         if (heard === "send") stopRec(true);
         else if (heard === "none") endConvo("Bir şey duymadım; konuşmayı kapattım.");
       };
       me.src.connect(me.node); me.node.connect(ac.destination);
       if (ac.resume) ac.resume();
-      me.timer = setTimeout(function () { if (rec === me) stopRec(true); }, MAX_REC_MS);
+      me.timer = setTimeout(function () { if (rec === me && !me.barge) stopRec(true); }, MAX_REC_MS);
       // Konuşma modunda mikrofon sessizce açılamadıysa (ses gelmiyorsa) beklemeden kapanır
       if (reuse) me.watch = setTimeout(function () { if (rec === me && !me.chunks.length) endConvo("Mikrofonu yeniden açamadım; konuşmak için mikrofona dokun."); }, 4000);
     }).catch(function () {
@@ -2394,11 +2435,15 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
         var live = c && convo === c;   // konuşma sürüyor mu (bu arada mikrofona dokunulup kapatılmadıysa)
         if (live && !res.text) { endConvo("Seni duyamadım; konuşmayı kapattım."); return; }
         if (live) {
-          if (voiceOn) micState(res.end ? "" : "Konuşuyorum… Araya girmek için mikrofona dokun.");
+          // Sesle araya girme açıksa mikrofon Jarvis konuşurken de açık kalır (okumadan önce açılır: iPhone ses yolunu bir kez değiştirsin)
+          var barge = bargeOn && voiceOn && !!res.say && !res.end;
+          if (barge) startRec(c.ac, true);
+          if (voiceOn) micState(res.end ? "" : barge ? BARGE_HINT : "Konuşuyorum… Araya girmek için mikrofona dokun.");
           // Cevap okununca yeniden dinler; "teşekkürler" dendiyse vedalaşıp kapanır. Ses kapalıysa okumadan hemen dinler.
           say(voiceOn ? res.say : "", function () {
             if (convo !== c) return;
             if (res.end) endConvo("");
+            else if (rec) { if (rec.barge) listen(rec); }   // mikrofon zaten açık: Jarvis sustu, dinlemeye geçer
             else setTimeout(function () { if (convo === c && !rec) startRec(c.ac); }, 250);
           }, res.audio);
         } else if (!c && voiceOn && res.say) say(res.say, null, res.audio);

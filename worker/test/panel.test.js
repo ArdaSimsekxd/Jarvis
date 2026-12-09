@@ -527,7 +527,8 @@ test("panelde mikrofon düğmesi var, kayıt WAV olarak gider", async () => {
 
 // ---------- sesli cevap ve konuşma modu (sahte mikrofon ve sahte iPhone sesiyle) ----------
 
-function voicePage(answers, { chatAnswers = [], tts = null } = {}) {
+// ua: tarayıcının kimliği (varsayılan iPhone: sesle araya girme orada kendiliğinden kapalı)
+function voicePage(answers, { chatAnswers = [], tts = null, ua = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)" } = {}) {
   const { ctx } = panelCtx();
   if (tts) ctx.tts = tts;
   const spoken = [], utters = [], contexts = [], streams = [], sent = [], urls = [], chats = [], players = [];
@@ -546,7 +547,7 @@ function voicePage(answers, { chatAnswers = [], tts = null } = {}) {
     resume() {}
     close() { this.closed = true; }
   }
-  const navigator = { mediaDevices: { getUserMedia: async () => { const s = { stopped: false, getTracks: () => [{ stop: () => { s.stopped = true; } }] }; streams.push(s); return s; } } };
+  const navigator = { userAgent: ua, mediaDevices: { getUserMedia: async () => { const s = { stopped: false, getTracks: () => [{ stop: () => { s.stopped = true; } }] }; streams.push(s); return s; } } };
   // Google sesini çalan ses öğesi (yalnızca Jarvis'te Google sesi varken verilir)
   class Audio {
     constructor() { this.played = []; this.paused = true; players.push(this); }
@@ -799,6 +800,67 @@ test("panel: konuşma modu sustuğunu anlar, cevabı okur, yeniden dinler; sessi
   assert.match(v.page.el("micState").textContent, /Bir şey duymadım/);
   assert.ok(v.contexts[1].closed);
   assert.equal(v.sent.length, 3);
+});
+
+test("panel: bilgisayarda Jarvis konuşurken sesle araya girilir; iPhone'da ayar kapalı başlar, menüden açılır", async () => {
+  const v = voicePage([
+    { text: "bana bir şey anlat", replies: ["Uzun bir cevap."], say: "Uzun bir cevap." },
+    { text: "dur bir saniye", replies: ["Buyurun."], say: "Buyurun." },
+    { text: "tamam teşekkürler", replies: ["Rica ederim."], say: "Rica ederim.", end: true },
+  ], { ua: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0" });
+  await settle();
+  const body = v.page.el("body");
+  assert.equal(v.page.el("bargeBtn").textContent, "Sesle araya gir: açık");
+  v.fire("core", "click");
+  await settle();
+  v.sentence();
+  await settle();
+  // Jarvis okurken mikrofon açık: yeni kayıt okumadan önce açıldı, Jarvis konuşuyor görünür
+  assert.deepEqual(v.spoken.map((x) => x.text), ["Uzun bir cevap."]);
+  assert.equal(v.streams.length, 2);
+  assert.ok(!v.streams[1].stopped);
+  assert.ok(body.classList.contains("j-talk"));
+  assert.match(v.page.el("micState").textContent, /Araya girmek için konuşman yeterli/);
+  // Okumanın yankısı (kısık ses) araya girme sayılmaz
+  const before = v.cancels();
+  v.feed(0.001, 3); v.feed(0.004, 6);
+  assert.equal(v.cancels(), before);
+  // Kullanıcı konuşmaya başlar: Jarvis susar, kayıt sürer; susunca söylediği gider
+  v.feed(0.2, 4);
+  assert.ok(v.cancels() > before, "okuma kesildi");
+  assert.ok(body.classList.contains("j-listen"));
+  assert.ok(!v.streams[1].stopped, "aynı kayıt sürer, sözün başı kaybolmaz");
+  v.feed(0.2, 2); v.feed(0.001, 16);
+  await settle();
+  assert.equal(v.sent.length, 2);
+  assert.equal(v.streams.length, 3, "ikinci cevap okunurken de mikrofon açık");
+  // Jarvis sözünü kesilmeden bitirince beklemeden dinler (yeniden mikrofon açılmaz, 250 ms beklenmez)
+  v.utters.at(-1).onend();
+  assert.ok(body.classList.contains("j-listen"));
+  assert.match(v.page.el("micState").textContent, /Konuşma modu: dinliyorum/);
+  assert.equal(v.streams.length, 3);
+  assert.equal(v.page.timers.filter((t) => t.ms === 250).length, 0);
+  // Vedalaşmada mikrofon okuma sırasında açılmaz; okuma bitince konuşma kapanır
+  v.sentence();
+  await settle();
+  assert.equal(v.streams.length, 3);
+  v.utters.at(-1).onend();
+  assert.ok(!body.classList.contains("talking"));
+  // Menüden kapatılır, ayar saklanır
+  v.fire("bargeBtn", "click");
+  assert.equal(v.page.el("bargeBtn").textContent, "Sesle araya gir: kapalı");
+  assert.equal(v.page.store.get("jarvis-araya-gir"), "0");
+
+  // iPhone'da kapalı başlar (hoparlörde ses kısılmasın); açılınca orada da çalışır
+  const phone = voicePage([{ text: "merhaba", replies: ["Merhaba."], say: "Merhaba." }]);
+  await settle();
+  assert.equal(phone.page.el("bargeBtn").textContent, "Sesle araya gir: kapalı");
+  phone.fire("bargeBtn", "click");
+  phone.fire("core", "click");
+  await settle();
+  phone.sentence();
+  await settle();
+  assert.equal(phone.streams.length, 2, "okurken mikrofon açık");
 });
 
 test("panel: bilgisayarda bölüm sağda yerinde var olur, sohbetin üstünden bir şey geçmez", async () => {

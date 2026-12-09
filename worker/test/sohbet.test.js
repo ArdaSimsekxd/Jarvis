@@ -97,6 +97,18 @@ test("sohbet: planlayıcı sohbet demese de cevabı sohbet modeli yazar, kısa c
   assert.doesNotMatch(talk.talked[0].messages[0].content, /taslak/);
 });
 
+test("sohbet: sesli konuşmada (konuşma modu, Siri) cevap kısa ve işaretsiz istenir", async () => {
+  for (const prompt of [chatPrompt(NOW, "", "", "", true), resultPrompt(NOW, "", true)]) {
+    assert.match(prompt, /Bu konuşma sesli: cevabın yüksek sesle okunacak\. Kısa tut/);
+    assert.doesNotMatch(prompt, /Telegram'da gösterilir/);
+  }
+  assert.doesNotMatch(chatPrompt(NOW, "", ""), /Bu konuşma sesli/);
+  assert.doesNotMatch(resultPrompt(NOW, ""), /Bu konuşma sesli/);
+  const ctx = { ...fakeCtx([chat("Kısa.")]), voice: true };
+  await handleMessage(msg("canım sıkılıyor"), ctx);
+  assert.match(ctx.talked[0].messages[0].content, /Bu konuşma sesli/);
+});
+
 test("sohbet: planlayıcı işi yapmadan söz verirse 'anlayamadım' yerine Jarvis kendisi konuşur", async () => {
   const ctx = fakeCtx([
     { islemler: [], yorum: "", cevap: "Hemen kontrol edeyim." },
