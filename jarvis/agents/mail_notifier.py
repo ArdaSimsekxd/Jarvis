@@ -17,6 +17,7 @@ from email.header import decode_header, make_header
 from email.utils import parseaddr
 from urllib.parse import urlparse
 
+from jarvis import menu as menu_mod
 from jarvis import panel_inbox, recent_mail
 from jarvis.agents.canvas_notifier import LOCAL_TZ, esc, skip_for_quiet_hours, strip_html
 from jarvis.channels import telegram
@@ -201,6 +202,30 @@ def save_menu_image(msg, out_dir):
         f.write(found[0])
     print("Yemek listesi adayı bir resim kaydedildi.")
     return path
+
+
+MENU_MAIL_KEY = "menu_mail"   # yedek aramada en son okunmaya gönderilen yemek listesi mailinin kimliği
+
+
+def menu_ran_out(menu, today):
+    """Menüde bugün ve sonrası kalmadı mı? (yeni ay geldi ama listesi işlenmedi)"""
+    return not any(day >= today.isoformat() for day in (menu.get("days") or {}))
+
+
+def fetch_latest_menu(mailbox, state, out_dir, force=False):
+    """Gelen kutusundaki son yemek listesi mailinin resmini out_dir'e kaydeder ve yolunu döndürür.
+
+    force olmadan aynı mail ikinci kez okunmaz: yeni ayın listesi henüz gelmediyse her tur eski listeyi okumasın.
+    """
+    msg = mailbox.latest_with("yemek", lambda m: menu_image(m) is not None)
+    if msg is None:
+        print("Gelen kutusunda resimli bir yemek listesi maili bulunamadı.")
+        return None
+    key = mail_key(msg)
+    if not force and state.data.get(MENU_MAIL_KEY) == key:
+        return None
+    state.data[MENU_MAIL_KEY] = key
+    return save_menu_image(msg, out_dir)
 
 
 class Mailbox:
@@ -430,16 +455,19 @@ def main():
             telegram.send(text)
             shown.append(text)
 
+        state = State("mail")
         try:
-            sent = run(mailbox, send, State("mail"), on_message=lambda m: save_menu_image(m, menu_dir),
+            sent = run(mailbox, send, state, on_message=lambda m: save_menu_image(m, menu_dir),
                        canvas_host=canvas_host, store=store)
         finally:
             panel_inbox.relay(store, shown)
-        if os.environ.get("MENU_REIMPORT") == "true":
-            # Elle tetikleme: gelen kutusundaki en son yemek listesini yeniden oku.
-            msg = mailbox.latest_with("yemek", lambda m: menu_image(m) is not None)
-            if msg is None or not save_menu_image(msg, menu_dir):
-                print("Gelen kutusunda resimli bir yemek listesi maili bulunamadı.")
+        # Elle tetiklenince ya da menüde bugünden sonrası kalmadıysa (yeni ayın listesi maille gelip işlenmedi)
+        # gelen kutusundaki son yemek listesi okunur. Kendiliğinden olan arama saatte bir yapılır.
+        reimport = os.environ.get("MENU_REIMPORT") == "true"
+        now = datetime.now(LOCAL_TZ)
+        if menu_dir and (reimport or (now.minute < 10 and menu_ran_out(menu_mod.load(), now.date()))):
+            fetch_latest_menu(mailbox, state, menu_dir, force=reimport)
+            state.save()
     finally:
         mailbox.close()
     print(f"{sent} mail bildirildi")
