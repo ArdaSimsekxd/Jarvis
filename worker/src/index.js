@@ -609,6 +609,14 @@ export async function relayInbox(env, push, now = Date.now()) {
   return added.length;
 }
 
+// Jarvis'in kendiliğinden gönderdikleri (hatırlatma, bulunan tarih, deprem...) panelin sohbetine de yazılır; açık panel
+// yenilenir ve soru sorulmadan gelen satır için zil çalar. Bir turda tek çağrı.
+export async function appFeed(env, texts) {
+  if (!texts.length || !env.PC || panelClosed(env)) return;
+  await appLog(env, texts.map((t) => ({ w: "bot", t: String(t) })));
+  await notifyApp(env);
+}
+
 // Açık Jarvis uygulamalarına "bir şey değişti" der (ekran hemen yenilenir).
 async function notifyApp(env) {
   if (env.PC && !panelClosed(env)) await pcCall(env, "notify").catch(() => {});
@@ -825,9 +833,9 @@ export default {
     // olarak gider. Bildirim ulaştıysa Telegram'a sessiz düşer; uygulamaya ulaşılamadıysa Telegram normal bildirir.
     const push = appPusher(env);
     const send = c.send;
-    let said = 0;
+    const said = [];
     c.send = async (text, opts = {}) => {
-      said += 1;
+      said.push(text);
       const pushed = await push(text);
       return send(text, { silent: Boolean(opts.silent) || pushed });   // opts.silent: gece uyandırmasın (ör. uzak deprem)
     };
@@ -844,6 +852,6 @@ export default {
       think(c, (text) => rememberOwn(c, text)).catch((err) => console.error("inisiyatif çalışmadı", err?.message)),
       sendFollowups(c, (text) => rememberOwn(c, text)).catch((err) => console.error("takip çalışmadı", err?.message)),
       relayInbox(env, push, c.now).catch((err) => console.error("bildirimler panele geçmedi", err?.message)),
-    ]).then(() => (said ? notifyApp(env) : undefined)));
+    ]).then(() => appFeed(env, said)).catch((err) => console.error("panel sohbetine yazılamadı", err?.message)));
   },
 };

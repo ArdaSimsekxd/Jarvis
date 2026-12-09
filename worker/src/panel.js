@@ -3,9 +3,9 @@
 import { addItem, doneById, loadItems } from "./aklimda.js";
 import { MAX_ANI_BYTES, aniImage, aniList, aniSummary, dropAni, isJpeg, loadAni, saveAni, setCaption, validDay } from "./ani.js";
 import { MAIL_KEY, WEEKDAYS, dateKey, esc, isMissing, isSubmitted, oneLine, plain, trParts, trToMs } from "./logic.js";
-import { loadMemory } from "./memory.js";
+import { loadMemory, removeNote } from "./memory.js";
 import { dateSuggestions, htmlText, remindNote } from "./dates.js";
-import { fitnessBookings, loadState } from "./fitness.js";
+import { cmdFitness, fitnessBookings, loadState } from "./fitness.js";
 import { PANEL_HTML, PANEL_VERSION } from "./panel_page.js";
 import { ICON_180, ICON_512 } from "./app_icons.js";
 import { CLOUD_VOICES, MAX_SPOKEN, sayText } from "./ses.js";
@@ -82,12 +82,12 @@ export function upcomingItems({ notes = [], reminders = [], fitness = [] }, nowM
   for (const n of notes) {
     if (n.kind !== "tarih" || !n.day || n.day < today) continue;
     const [y, m, d] = n.day.split("-").map(Number);
-    items.push({ kind: "tarih", at: trToMs(y, m, d, 12, 0), allDay: true, text: String(n.text ?? "").replace(/\. Kaynak: [\s\S]*$/, "").slice(0, 160) });
+    items.push({ kind: "tarih", id: n.id, at: trToMs(y, m, d, 12, 0), allDay: true, text: String(n.text ?? "").replace(/\. Kaynak: [\s\S]*$/, "").slice(0, 160) });
   }
   for (const r of reminders) {
-    if (r.at >= nowMs && !r.ev) items.push({ kind: "hatirlatma", at: r.at, text: String(r.text ?? "").slice(0, 160) });
+    if (r.at >= nowMs && !r.ev) items.push({ kind: "hatirlatma", key: r.key, at: r.at, text: String(r.text ?? "").slice(0, 160) });
   }
-  for (const s of fitness) items.push({ kind: "fitness", at: s.startMs, text: `Fitness ${s.start}–${s.end}` });
+  for (const s of fitness) items.push({ kind: "fitness", date: s.date, at: s.startMs, text: `Fitness ${s.start}–${s.end}` });
   return items.sort((a, b) => a.at - b.at).slice(0, 10);
 }
 
@@ -574,6 +574,27 @@ export async function handlePanel(request, ctx, src) {
     if (r.error) return json({ ok: false, error: r.error }, r.already ? 409 : 400);
     await ctx.pc?.call("notify").catch(() => {});
     return json({ ok: true, times: r.times.map((t) => t.at) });
+  }
+  // Yaklaşanlar'dan bir tarihi siler; o tarih için kurulmuş hatırlatmalar da gider. Yalnızca tarih notu silinir.
+  if (path === "/panel/date" && request.method === "DELETE") {
+    if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
+    const id = Number((await request.json().catch(() => ({}))).id);
+    if (!(await loadMemory(ctx.kv)).notes.some((n) => n.id === id && n.kind === "tarih")) return json({ ok: false }, 404);
+    await removeNote(ctx.kv, id);
+    if (ctx.dropReminders) await ctx.dropReminders(id);
+    await ctx.pc?.call("notify").catch(() => {});
+    return json({ ok: true });
+  }
+  // Yaklaşanlar'dan fitness randevusu: o günün randevusu sitede iptal edilir (Telegram'daki /fitness iptal ile aynı iş).
+  // Sonuç yazı olarak döner; iptal edilemediyse panel bunu gösterir.
+  if (path === "/panel/fitness" && request.method === "DELETE") {
+    if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
+    const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String((await request.json().catch(() => ({}))).date ?? ""));
+    if (!day) return json({ ok: false }, 400);
+    // Yıl da yazılır: aralıkta "05.01" geçen yılın ocağı sanılıyordu
+    const text = plainText(await cmdFitness(`iptal ${day[3]}.${day[2]}.${day[1]}`, ctx));
+    await ctx.pc?.call("notify").catch(() => {});
+    return json({ ok: true, text });
   }
   if (path === "/panel/reminder" && request.method === "DELETE") {
     if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);

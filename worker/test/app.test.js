@@ -4,7 +4,7 @@ import { b64url, encryptPayload, fromB64url, makeVapidKeys, trustedEndpoint, vap
 import { PcHub } from "../src/pc.js";
 import { readFileSync } from "node:fs";
 import { PANEL_CLOSED, PANEL_KEY, SERVICE_WORKER, cmdBul, cmdPanel, handlePanel, loginCode, panelClosed, plainText, reminderItems } from "../src/panel.js";
-import worker, { appPusher, relayInbox } from "../src/index.js";
+import worker, { appFeed, appPusher, relayInbox } from "../src/index.js";
 
 const enc = new TextEncoder();
 
@@ -320,4 +320,21 @@ test("Canvas bildirimleri panele geçer: sohbete Jarvis'in satırı olarak yazı
   assert.equal(await relayInbox({ PC, KV: kv, PANEL: "kapali" }, push, NOW + 600000), 0);
   assert.equal(await relayInbox({ KV: kv }, push, NOW + 600000), 0);
   assert.equal(hubCalls, before);
+});
+
+test("Jarvis'in kendiliğinden gönderdikleri panelin sohbetine düşer ve açık panel yenilenir; panel kapalıysa dokunulmaz", async () => {
+  const state = fakeState();
+  const hub = new PcHub(state, {});
+  const app = fakeWs(["app"]);
+  state.sockets.push(app);
+  let hubCalls = 0;
+  const PC = { idFromName: (n) => n, get: () => ({ fetch: async (url, init) => { hubCalls += 1; return hub.fetch(new Request(url, init)); } }) };
+  await appFeed({ PC }, ["⏰ <b>Hatırlatma</b>\nKütüphane", "📅 Mailde tarih buldum"]);
+  assert.deepEqual((await call(hub, "chatget")).log.map((x) => [x.w, x.t]), [["bot", "⏰ <b>Hatırlatma</b>\nKütüphane"], ["bot", "📅 Mailde tarih buldum"]]);
+  assert.deepEqual(JSON.parse(app.sent.at(-1)), { tip: "yenile" });
+  const before = hubCalls;
+  await appFeed({ PC }, []);
+  await appFeed({ PC, PANEL: "kapali" }, ["x"]);
+  await appFeed({}, ["x"]);
+  assert.equal(hubCalls, before, "bir şey yoksa ya da panel kapalıysa çağrılmaz");
 });

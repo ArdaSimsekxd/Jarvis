@@ -17,7 +17,7 @@ from email.header import decode_header, make_header
 from email.utils import parseaddr
 from urllib.parse import urlparse
 
-from jarvis import recent_mail
+from jarvis import panel_inbox, recent_mail
 from jarvis.agents.canvas_notifier import LOCAL_TZ, esc, skip_for_quiet_hours, strip_html
 from jarvis.channels import telegram
 from jarvis.state import State
@@ -423,8 +423,18 @@ def main():
     try:
         canvas_host = urlparse(os.environ.get("CANVAS_BASE_URL") or "").hostname or ""
         token = os.environ.get("CLOUDFLARE_API_TOKEN")
-        sent = run(mailbox, telegram.send, State("mail"), on_message=lambda m: save_menu_image(m, menu_dir),
-                   canvas_host=canvas_host, store=recent_mail.BotStore(token) if token else None)
+        store = recent_mail.BotStore(token) if token else None
+        shown = []   # Telegram'a gidenler panele de gider: telefona bildirim olur, açık panelde zil çalar
+
+        def send(text):
+            telegram.send(text)
+            shown.append(text)
+
+        try:
+            sent = run(mailbox, send, State("mail"), on_message=lambda m: save_menu_image(m, menu_dir),
+                       canvas_host=canvas_host, store=store)
+        finally:
+            panel_inbox.relay(store, shown)
         if os.environ.get("MENU_REIMPORT") == "true":
             # Elle tetikleme: gelen kutusundaki en son yemek listesini yeniden oku.
             msg = mailbox.latest_with("yemek", lambda m: menu_image(m) is not None)
