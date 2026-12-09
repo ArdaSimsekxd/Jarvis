@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  BASE, BUS_KEY, INDEX_KEY, busLocation, crawlBus, cmdOtobus, formatStop, groupByLine, learnLines, mentionedLine, mentionedStop, nearestStops, parseArrivals,
+  BASE, BUS_KEY, INDEX_KEY, busLocation, crawlBus, cmdOtobus, formatStop, formatTimetable, groupByLine, parseTimetable, learnLines, mentionedLine, mentionedStop, nearestStops, parseArrivals,
   parseMapStops, parseStops, splitLine, stopCode, titleTr,
 } from "../src/bus.js";
 import { toSteps } from "../src/brain.js";
@@ -34,6 +34,12 @@ const LINE_448 = [
   mapStop("HUNAT 1", "14", "38.720008", "35.490761"),
 ];
 
+// Sitenin "Hareket Saatleri" penceresi, sadeleştirilmiş: sütunlar Haftaiçi, Cumartesi, Pazar; iki uçtan kalkışlar art arda
+const HOURS = `${BASE}/OtobusTramvayHatlari/HareketSaatleri`;
+const hoursHtml = (rows) => `<table><tr style="height: 42px;"><td align="center" style="padding: 10px;">Haftai&#231;i</td><td>Cumartesi</td><td>Pazar</td></tr>
+${rows.map((r) => `<tr style="height: 40px;">${r.map((t) => `<td align="center" style="font-weight: 600;">${t}</td>`).join("\n")}</tr>`).join("\n")}</table>`;
+const HOURS_250 = hoursHtml([["06:40", "07:40", "07:40"], ["07:40", "21:25", "21:25"], ["21:25", "06:15", "06:15"], ["06:15", "13:15", ""], ["13:15", "", ""]]);
+
 function fakeKv(init = {}) {
   const values = new Map(Object.entries(init));
   return { values, async get(k) { return values.get(k) ?? null; }, async put(k, v) { values.set(k, v); }, async delete(k) { values.delete(k); } };
@@ -46,6 +52,7 @@ function fakeCtx({ kv = fakeKv(), routes = {}, answers = null } = {}) {
     [ARRIVE]: { status: 200, body: ARRIVALS },
     [SEARCH]: { status: 200, body: SEARCH_7548 },
     [MAP]: (url) => ({ status: 200, body: url.includes("lineId=448&") ? LINE_448 : [] }),
+    [HOURS]: { status: 200, body: HOURS_250 },
     ...routes,
   };
   return {
@@ -58,7 +65,7 @@ function fakeCtx({ kv = fakeKv(), routes = {}, answers = null } = {}) {
       if (!hit) throw new Error(`beklenmeyen istek ${url}`);
       const r = typeof hit[1] === "function" ? hit[1](url, init) : hit[1];
       if (r instanceof Error) throw r;
-      return { ok: r.status === 200, status: r.status, headers: new Headers({ "content-type": "application/json; charset=utf-8" }), json: async () => r.body, text: async () => JSON.stringify(r.body) };
+      return { ok: r.status === 200, status: r.status, headers: new Headers({ "content-type": "application/json; charset=utf-8" }), json: async () => r.body, text: async () => (typeof r.body === "string" ? r.body : JSON.stringify(r.body)) };
     },
   };
 }
@@ -125,12 +132,42 @@ test("otobüs: belli bir hat sorulunca yalnız o hat, dakika ve saatiyle", async
   assert.equal(splitLine("9 nolu durak"), null);
   const ctx = fakeCtx({ kv: fakeKv({ [BUS_KEY]: JSON.stringify({ stops: [{ id: "7548", label: "okul" }] }) }) });
   const text = await cmdOtobus("7548 485", ctx);
-  assert.match(text, /\(7548\) · 13:12\n<b>485<\/b> Şehir Merkezi - Ertuğrul Gazi Mah\. - Camikebir · 13 dk \(13:25\), 23 dk \(13:35\)$/);
+  assert.match(text, /\(7548\) · 13:12\n<b>485<\/b> Şehir Merkezi - Ertuğrul Gazi Mah\. - Camikebir · 13 dk \(13:25\), 23 dk \(13:35\)\n\n🕒 <b>485<\/b> tarifesi/);
   assert.doesNotMatch(text, /448/, "başka hat gösterilmez");
+  assert.equal(ctx.calls.find((c) => c.url.startsWith(HOURS)).url, `${HOURS}?HatID=485&DurakID=1&HatYon=ARRIVAL`);
   assert.match(await cmdOtobus("okul 485", ctx), /^🚌 <b>okul durağı<\/b> \(7548\)[^]*13 dk \(13:25\)/);
-  // Hat şu an yaklaşmıyorsa söylenir, yaklaşanlar yine gösterilir
+  // Hat şu an yaklaşmıyorsa söylenir, yaklaşanlar ve hattın tarifesi yine gösterilir
   const none = await cmdOtobus("7548 250", ctx);
-  assert.match(none, /<b>250<\/b> şu an bu durağa yaklaşmıyor\. Yalnızca yola çıkmış otobüsleri görebiliyorum, tarife saatlerini değil\.\nYaklaşanlar:\n<b>448<\/b>/);
+  assert.match(none, /<b>250<\/b> şu an bu durağa yaklaşmıyor\.\nYaklaşanlar:\n<b>448<\/b>[^]*\n\n🕒 <b>250<\/b> tarifesi · bugün \(pazar\)/);
+  // Tarife alınamazsa canlı bilgi yine gelir
+  const down = fakeCtx({ routes: { [HOURS]: { status: 500, body: "" } } });
+  assert.match(await cmdOtobus("7548 485", down), /13 dk \(13:25\)[^]*485 hattının tarifesini Kayseri Ulaşım'dan şu an alamadım\./);
+});
+
+test("otobüs: hattın tarifesi okunur, bugünün günü ve sıradaki kalkış gösterilir", async () => {
+  assert.deepEqual(parseTimetable(HOURS_250), [
+    [["06:40", "07:40", "21:25"], ["06:15", "13:15"]],
+    [["07:40", "21:25"], ["06:15", "13:15"]],
+    [["07:40", "21:25"], ["06:15"]],
+  ]);
+  assert.deepEqual(parseTimetable("<p>hata</p>"), [[], [], []]);
+  const table = parseTimetable(HOURS_250);
+  assert.equal(formatTimetable("250", table, NOW), [
+    "🕒 <b>250</b> tarifesi · bugün (pazar)", "07:40 21:25", "06:15", "Sıradaki kalkış: 21:25",
+    "<i>Hattın iki ucundan kalkış saatleri; durağa geçiş saati değil.</i>",
+  ].join("\n"));
+  const monday = NOW + 24 * 3600 * 1000;
+  assert.match(formatTimetable("250", table, monday), /bugün \(hafta içi\)\n06:40 07:40 21:25\n06:15 13:15\nSıradaki kalkış: 13:15, 21:25/);
+  assert.match(formatTimetable("250", table, monday + 9 * 3600 * 1000), /Bugün kalkış kalmadı\./);
+  assert.match(formatTimetable("250", [[], [], []], NOW), /Bugün bu hattın seferi yok\./);
+  // Komut: "/otobus saat 250"; tarife bir kez alınınca önbellekten gelir
+  const store = new Map();
+  const ctx = { ...fakeCtx(), cache: { get: async (k) => store.get(k) ?? null, put: async (k, v) => { store.set(k, v); } } };
+  assert.match(await cmdOtobus("saat 250", ctx), /^🕒 <b>250<\/b> tarifesi · bugün \(pazar\)\n07:40 21:25/);
+  await cmdOtobus("tarife 250", ctx);
+  assert.equal(ctx.calls.length, 1, "ikinci soru siteye gitmez");
+  assert.match(await cmdOtobus("saat", ctx), /Hangi hattın saatleri\?/);
+  assert.match(await cmdOtobus("saat 999", fakeCtx({ routes: { [HOURS]: { status: 200, body: "<table></table>" } } })), /999 hattının tarifesini bulamadım/);
 });
 
 test("otobüs: cümledeki hat yakalanır, planlayıcı unutsa ya da durak sansa da", () => {
@@ -144,6 +181,12 @@ test("otobüs: cümledeki hat yakalanır, planlayıcı unutsa ya da durak sansa 
   assert.deepEqual(["1 250", "1. durak", "250", ""].map((metin) => toSteps([{ ad: "otobus", metin }], NOW, msg)[0].args), ["1 250", "1 250", "1 250", "1 250"]);
   assert.equal(toSteps([{ ad: "otobus", metin: "okul" }], NOW, "okul durağından 250 kaçta geçer")[0].args, "okul 250");
   assert.equal(toSteps([{ ad: "otobus", metin: "9" }], NOW, "9. duraktayım")[0].args, "9", "hat sorulmadıysa bütün hatlar");
+  assert.equal(toSteps([{ ad: "otobus", metin: "15" }], NOW, "durak 15 ne zaman gelir")[0].args, "15", "durak numarası hat sayılmaz");
+  // Durak yoksa hattın tarifesi
+  const hours = "250'nin geçtiği saatler neler?";
+  assert.deepEqual(["saat 250", "250 saatleri", "250", ""].map((metin) => toSteps([{ ad: "otobus", metin }], NOW, hours)[0].args), ["saat 250", "saat 250", "saat 250", "saat 250"]);
+  assert.equal(toSteps([{ ad: "otobus", metin: "saat 250" }], NOW, "250 hattının programı")[0].args, "saat 250", "mesajda hat yakalanmasa da");
+  assert.equal(toSteps([{ ad: "otobus", metin: "1 250 saatleri" }], NOW, hours)[0].args, "1 250");
 });
 
 test("otobüs: kaydet, adla sor, sil", async () => {

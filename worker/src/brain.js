@@ -293,7 +293,7 @@ Yapabildiğin işlemler:
 - {"ad":"kargo","metin":""} kargoları ve son durumlarını gösterir ("kargom nerede?"). Yeni kargo eklemek için metin takip numarası, varsa firma (yurtici, aras, ptt, trendyol, hepsijet) ve kısa bir ad: "yurtici 123456789012 kulaklık". Silmek için "sil 2".
 - {"ad":"kisilik","metin":"ac"} Jarvis'in konuşma tarzı: "kapat" (espri yapma, efendim deme, düz konuş), "ac" (yeniden Jarvis gibi konuş).
 - {"ad":"nobetci_eczane","metin":""} Kayseri'de bu gece açık olan nöbetçi eczaneler ("açık eczane var mı?", "nöbetçi eczane nerede?"). Belli bir ilçe sorulduysa metin ilçe adı (ör. "talas"), bütün ilçeler için "hepsi"; yoksa boş (şehir merkezi).
-- {"ad":"otobus","metin":""} Kayseri'de şehir içi otobüsün durağa kaç dakikada geleceği ve o duraktan geçen hatlar ("okul durağına otobüs ne zaman gelir?", "7548'e hangi otobüsler geliyor?", "9. durak otobüslerini söyle", "9. duraktayım", "9 nolu durağa ne geliyor?", "otobüs kaç dakikada gelir?"). Kayseri'de her durağın tabelada yazan bir numarası vardır; "9. durak", "9 nolu durak", "durak 9" o numaradır ve metin yalnızca numaradır ("9"). Kullanıcı bir durakta olduğunu söylüyorsa o durağa gelen otobüsleri göster. metin kayıtlı durağın adı (ör. "okul") ya da durak numarası; söylenmediyse boş. Yakındaki durak sorulduysa "yakin". Belli bir hat (otobüs numarası) sorulduysa ("1. duraktan en yakın 250 ne zaman geçiyor?", "250'nin okul durağından geçtiği saatler") metin önce durak, sonra hat: "1 250", "okul 250".
+- {"ad":"otobus","metin":""} Kayseri'de şehir içi otobüsün durağa kaç dakikada geleceği ve o duraktan geçen hatlar ("okul durağına otobüs ne zaman gelir?", "7548'e hangi otobüsler geliyor?", "9. durak otobüslerini söyle", "9. duraktayım", "9 nolu durağa ne geliyor?", "otobüs kaç dakikada gelir?"). Kayseri'de her durağın tabelada yazan bir numarası vardır; "9. durak", "9 nolu durak", "durak 9" o numaradır ve metin yalnızca numaradır ("9"). Kullanıcı bir durakta olduğunu söylüyorsa o durağa gelen otobüsleri göster. metin kayıtlı durağın adı (ör. "okul") ya da durak numarası; söylenmediyse boş. Yakındaki durak sorulduysa "yakin". Belli bir hat (otobüs numarası) sorulduysa ("1. duraktan en yakın 250 ne zaman geçiyor?", "250'nin okul durağından geçtiği saatler") metin önce durak, sonra hat: "1 250", "okul 250". Durak söylenmeden bir hattın saatleri ya da tarifesi sorulduysa ("250'nin saatleri", "250 kaçta kalkıyor?") metin "saat 250".
 - {"ad":"tramvay","metin":""} Kayseri'de tramvayın durağa kaç dakikada geleceği ("İldem'e tramvay ne zaman gelir?", "Cumhuriyet Meydanı tramvay"). metin durağın adı (ör. "Cumhuriyet Meydanı"); söylenmediyse boş.
 - {"ad":"telefonu_bul","metin":""} kullanıcının telefonunu (iPhone) birkaç dakika sesli bildirimle çaldırır ("telefonumu bulamıyorum", "telefonumu çaldır"). Durdurmak için metin "dur".
 - {"ad":"jarvis_durumu"} Jarvis'in kendi durumu: Canvas ve mail kontrolü, sabah özeti ve akşam önizlemesi en son ne zaman çalıştı, yapay zekâ çalışıyor mu, bugünkü yapay zekâ kotasından ne kadar kaldı, eksik kurulum var mı ("sistem durumu", "her şey yolunda mı?", "bildirimler neden gelmiyor?", "Canvas kontrolü çalışıyor mu?"). Bilgisayarın durumu soruluyorsa bu değil, bilgisayar "durum"dur. Yalnızca kota soruluyorsa bu değil, kota'dır.
@@ -500,16 +500,16 @@ export function toSteps(actions, nowMs, message = "") {
       steps.push({ type: "private", label: "eczane", command: "eczane", args: (a.metin ?? "").trim().split(/\s+/)[0].replace(/['’].*$/, "").replace(/[^\p{L}]/gu, "") });
     } else if (a.ad === "otobus") {
       // Numara ("9. durak", "9 nolu") yalnızca numara olarak gider; metin boşsa mesajdaki durak numarasına bakılır
-      const stop = (a.metin ?? "").replace(/['’]\S*/g, "").replace(/[^\p{L}\d ]/gu, " ").split(/\s+/)
-        .filter((w) => w && !/^(durak|durag)/.test(plain(w))).join(" ").slice(0, 30);
-      let args = stopCode(stop) ?? (stop || mentionedStop(message) || "");
-      // Belli bir hat sorulduysa ("1. duraktan 250 ne zaman geçer?") yalnız o hat; planlayıcı hattı unutsa ya da durak sansa da
-      const line = mentionedLine(message);
-      if (line && args && !splitLine(args)) {
-        const said = mentionedStop(message);
-        if (args !== line) args = `${args} ${line}`;
-        else if (said && said !== line) args = `${said} ${line}`;
-      }
+      const words = (a.metin ?? "").replace(/['’]\S*/g, "").replace(/[^\p{L}\d ]/gu, " ").split(/\s+/)
+        .filter((w) => w && !/^(durak|durag)/.test(plain(w)));
+      const timetable = (w) => /^(saat|tarife|sefer)/.test(plain(w));
+      const stop = words.filter((w) => !timetable(w)).join(" ").slice(0, 30);
+      const said = mentionedStop(message);
+      let args = stopCode(stop) ?? (stop || said || "");
+      // Belli bir hat sorulduysa ("1. duraktan 250 ne zaman geçer?") o duraktan yalnız o hat, durak yoksa hattın tarifesi;
+      // planlayıcı hattı unutsa ya da durak sansa da. Metinde "saat 250" varsa ve durak söylenmediyse 250 hattır.
+      const line = mentionedLine(message) ?? (words.some(timetable) && !said ? stopCode(stop) : null);
+      if (line && line !== said && !splitLine(args)) args = args && args !== line ? `${args} ${line}` : said ? `${said} ${line}` : `saat ${line}`;
       steps.push({ type: "private", label: "otobüs", command: "otobus", args });
     } else if (a.ad === "tramvay") {
       const stop = (a.metin ?? "").replace(/['’]\S*/g, "").replace(/[^\p{L}\d ]/gu, " ").split(/\s+/)

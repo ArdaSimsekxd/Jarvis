@@ -29,7 +29,8 @@ export const BUS_HELP = [
   "🚌 <b>Otobüs</b>",
   "<code>/otobus 7548</code> durağa yaklaşan otobüsler (durak numarası tabelada ve kayseriulasim.com'da yazar)",
   "<code>/otobus ekle 7548 okul</code> durağı adıyla kaydet · <code>/otobus okul</code> o durak",
-  "<code>/otobus 1 250</code> o duraktan yalnız 250: kaç dakikada ve saat kaçta · <code>/otobus okul 250</code>",
+  "<code>/otobus 1 250</code> o duraktan yalnız 250: kaç dakikada, saat kaçta ve bugünkü tarifesi · <code>/otobus okul 250</code>",
+  "<code>/otobus saat 250</code> 250'nin bugünkü kalkış saatleri (hafta içi, cumartesi, pazar ayrı)",
   "<code>/otobus</code> kayıtlı durakların hepsi · <code>/otobus sil okul</code> · <code>/otobus ara erkilet</code> durak arama",
   "Konumunu gönderirsen (Telegram'da 📎 → Konum, panelde 🚌) en yakın durağa gelen otobüsleri gösteririm.",
   "Normal cümle de olur: \"okul durağına otobüs ne zaman gelir?\", \"9. duraktayım\", \"1. duraktan 250 ne zaman geçer?\"",
@@ -69,7 +70,7 @@ export function splitLine(text) {
 
 // Cümlede belli bir hat soruluyor mu: "en yakın 250 ne zaman geçiyor", "250'nin geçtiği saatler", "15 hattı kaçta gelir".
 // Sayının ardından "'nin" ya da bir geliş sözcüğü gelmeli; "9. durağa ne zaman", "5 dakika sonra gelir" hat sayılmaz. Dönen: hat ya da null.
-const LINE_MENTION = /(?<![\w.,:])(\d{1,3}) (?:(?:nin|in|un|nun) |(?:(?:e|a|ye|ya|i|u|numarali|nolu|hat\w*|otobus\w*) )*(?:ne zaman|kac|gec|gel|saat|bekle|yaklas))/;
+const LINE_MENTION = /(?<![\w.,:])(\d{1,3}) (?:(?:nin|in|un|nun) |(?:(?:e|a|ye|ya|i|u|numarali|nolu|hat\w*|otobus\w*) )*(?:ne zaman|kac|gec|gel|saat|bekle|yaklas|kalk|tarife|sefer))/;
 export function mentionedLine(text) {
   return LINE_MENTION.exec(plain(text).replace(/['’]/g, " ").replace(/\s+/g, " "))?.[1] ?? null;
 }
@@ -135,6 +136,68 @@ export async function fetchArrivals(ctx, id) {
   return list;
 }
 
+// ---------- tarife ----------
+// Sitenin "Hareket Saatleri" penceresi (HTML tablo), sütunlar Haftaiçi, Cumartesi, Pazar. Her sütunda hattın iki ucundan
+// kalkışlar art arda yazılı (06:40 … 21:25, sonra 06:15 … 21:55); saat geri dönünce yeni dizi başlar. Tablo durağa ve yöne
+// göre değişmez ama DurakID zorunlu. Dönen: [haftaiçi, cumartesi, pazar], her biri [[saat, …], …]
+const TABLE_TTL = 12 * 3600;
+const timetableUrl = (line) => `${BASE}/OtobusTramvayHatlari/HareketSaatleri?HatID=${encodeURIComponent(line)}&DurakID=1&HatYon=ARRIVAL`;
+export function parseTimetable(html) {
+  const rows = [...String(html ?? "").matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)]
+    .map((m) => [...m[1].matchAll(/<td[^>]*>\s*([^<]*?)\s*<\/td>/g)].map((c) => c[1]));
+  return [0, 1, 2].map((col) => {
+    const runs = [];
+    for (const t of rows.map((r) => r[col] ?? "")) {
+      if (!/^\d{1,2}:\d{2}$/.test(t)) continue;
+      const time = t.padStart(5, "0");
+      if (!runs.length || time < runs.at(-1).at(-1)) runs.push([]);
+      runs.at(-1).push(time);
+    }
+    return runs;
+  });
+}
+
+export async function fetchTimetable(ctx, line) {
+  const name = `tarife:${line}`;
+  const hit = await ctx.cache?.get(name).catch(() => null);
+  if (hit) return hit;
+  const res = await ctx.webFetch(timetableUrl(line), { headers: getHeaders() });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const table = parseTimetable(await res.text());
+  await ctx.cache?.put(name, table, TABLE_TTL).catch(() => {});
+  return table;
+}
+
+const DAYS = ["hafta içi", "cumartesi", "pazar"];
+// Bugünün tarifesi ve sıradaki kalkışlar.
+// shortcut: resmî tatiller hafta içi sayılır; site tatil tarifesi verirse o da seçilmeli.
+export function formatTimetable(line, table, nowMs) {
+  const wd = trParts(nowMs).wd;
+  const day = wd === 6 ? 1 : wd === 0 ? 2 : 0;
+  const runs = table[day] ?? [];
+  const head = `🕒 <b>${esc(line.toUpperCase())}</b> tarifesi · bugün (${DAYS[day]})`;
+  if (!runs.length) return `${head}\nBugün bu hattın seferi yok.`;
+  const now = hhmm(nowMs);
+  const next = runs.map((r) => r.find((t) => t > now)).filter(Boolean).sort();
+  return [
+    head,
+    ...runs.map((r) => r.join(" ")),
+    next.length ? `Sıradaki kalkış: ${next.join(", ")}` : "Bugün kalkış kalmadı.",
+    "<i>Hattın iki ucundan kalkış saatleri; durağa geçiş saati değil.</i>",
+  ].join("\n");
+}
+
+async function timetableText(ctx, line) {
+  try {
+    const table = await fetchTimetable(ctx, line);
+    if (!table.some((day) => day.length)) return `${esc(line.toUpperCase())} hattının tarifesini bulamadım.`;
+    return formatTimetable(line, table, ctx.now);
+  } catch (err) {
+    console.error("tarife alınamadı", err?.message);
+    return `${esc(line.toUpperCase())} hattının tarifesini Kayseri Ulaşım'dan şu an alamadım.`;
+  }
+}
+
 // Durak arama cevabı: [{ DURAK_ADI: "7548-ERKİLET BULV.AGÜ 1", DURAK_NO: "7548", DURAK_ID: "7548" }]
 export function parseStops(data) {
   if (!Array.isArray(data)) return [];
@@ -184,8 +247,8 @@ export function formatStop(stop, arrivals, nowMs, line = null) {
   if (line) {
     const mine = arrivals.filter((a) => plain(a.code) === line);
     if (mine.length) return `${head}\n<b>${esc(mine[0].code)}</b> ${esc(mine[0].name)} · ${mine.map((a) => (a.min <= 0 ? "geliyor" : `${a.min} dk (${hhmm(nowMs + a.min * 60000)})`)).join(", ")}`;
-    // Site yalnızca yola çıkmış otobüsleri verir; tarife (sefer saatleri) bilinmiyor
-    head += `\n<b>${esc(line.toUpperCase())}</b> şu an bu durağa yaklaşmıyor. Yalnızca yola çıkmış otobüsleri görebiliyorum, tarife saatlerini değil.`;
+    // Site yalnızca yola çıkmış otobüsleri verir; ne zaman çıkacağını tarife söyler (cmdOtobus altına ekler)
+    head += `\n<b>${esc(line.toUpperCase())}</b> şu an bu durağa yaklaşmıyor.`;
     if (!arrivals.length) return head;
     head += "\nYaklaşanlar:";
   }
@@ -402,6 +465,10 @@ export async function cmdOtobus(args, ctx) {
   const stops = await loadStops(ctx.kv);
 
   if (["yardim", "help"].includes(first)) return BUS_HELP;
+  if (["saat", "saatler", "saatleri", "tarife", "sefer", "seferler"].includes(first)) {
+    const line = plain(words[1] ?? "");
+    return LINE_CODE.test(line) ? timetableText(ctx, line) : "Hangi hattın saatleri? Örnek: <code>/otobus saat 250</code>";
+  }
   if (first === "test") return busTest(ctx, /^\d{1,6}$/.test(words[1] ?? "") ? String(Number(words[1])) : "7548");
   if (["ara", "bul"].includes(first)) {
     const q = words.slice(1).join(" ");
@@ -440,9 +507,9 @@ export async function cmdOtobus(args, ctx) {
   if (raw) {
     const stop = pickStop(stops, raw);
     if (stop) return arrivalsText(ctx, [stop]);
-    const want = splitLine(raw);   // "1 250", "okul 250": o duraktan yalnız o hat
+    const want = splitLine(raw);   // "1 250", "okul 250": o duraktan yalnız o hat, altında bugünkü tarifesi
     const at = want && pickStop(stops, want.stop);
-    if (at) return arrivalsText(ctx, [at], want.line);
+    if (at) return `${await arrivalsText(ctx, [at], want.line)}\n\n${await timetableText(ctx, want.line)}`;
     return stops.length
       ? `"${esc(raw)}" adında kayıtlı durak yok. Kayıtlılar: ${stops.map((s) => `<code>${esc(s.label)}</code>`).join(", ")}\nDurak aramak için: <code>/otobus ara ${esc(raw.slice(0, 20))}</code>`
       : `Henüz kayıtlı durak yok. Durak aramak için: <code>/otobus ara ${esc(raw.slice(0, 20))}</code>\n\n${BUS_HELP}`;
