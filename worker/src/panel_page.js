@@ -480,38 +480,55 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
 .pback .mark { position: relative; font: 700 56px var(--sans); color: rgba(75, 58, 46, .08); }
 
 
-/* ---------- geniş ekran: solda Jarvis ve göstergeler (kaydırmadan sığar), ortada konuşma, açılan bölüm sağda ---------- */
-/* 1300 pikselden dar ekranda bölüm konuşmanın üstüne gelir, daha genişte konuşma daralarak yer açar */
+/* ---------- geniş ekran: ortada büyük Jarvis, göstergeler iki yanda, altta yalnızca sohbet çubuğu ----------
+   Soldaki bir gösterge basılınca bölümü solda (soldaki sütun ve orta), sağdakininki sağda yerinde yoktan var olur; sohbet çubuğuna
+   basınca sohbet solda aynı biçimde açılır. Jarvis o sırada parçacıklarla öbür yandaki sütuna kayıp küçülür, o yandaki göstergeler
+   dağılır (data-side: yüzeyin tarafı). Kapanınca Jarvis ortaya döner, göstergeler parçacıklarla yeniden toplanır. */
+.logx { display: none; }
 @media (min-width: 1100px) {
-  :root { --core: clamp(150px, calc(100vh - 495px), 330px); }
+  :root { --sidew: clamp(250px, 21vw, 330px); --core: clamp(200px, min(calc(100vh - 400px), calc((100vw - 2 * var(--sidew)) * .7)), 520px); }
   .modes { display: none; }
-  #app { left: 380px; transition: right var(--dur) var(--morph); }
-  .home { position: fixed; top: 0; bottom: 0; left: 0; right: auto; width: 380px; padding-top: env(safe-area-inset-top);
-    border-right: 1px solid var(--line); background: rgba(3, 17, 61, .72); }
-  .home, .log { transform: none !important; opacity: 1 !important; visibility: visible !important; pointer-events: auto !important; }
-  .hero { padding: 22px 16px 14px; }
-  .deck { grid-auto-rows: minmax(74px, 1fr); }
-  .cell { padding: 10px 13px; gap: 3px; }
+  .home { display: grid; grid-template-columns: var(--sidew) minmax(0, 1fr) var(--sidew); grid-template-rows: repeat(20, minmax(0, 1fr)); grid-auto-flow: row dense; overflow: hidden;
+    transform: none !important; opacity: 1 !important; visibility: visible !important; pointer-events: auto !important; }
+  .deck { display: contents; }
+  /* Sütunlar 5 ve 4 göstergeyi eşit boyda tutsun diye 20 satır: solda her biri 4, sağda 5 satır */
+  .deck .cell { grid-column: 1; grid-row: span 4; padding: 12px 16px; gap: 3px; background: rgba(3, 17, 61, .6); border: 0; border-right: 1px solid var(--line-2); border-bottom: 1px solid var(--line-2);
+    transition: background-color .25s var(--ease), transform .22s var(--spring), filter .5s var(--ease) .3s, scale .6s var(--out) .3s, visibility 0s; }
+  .deck .cell.rt { grid-column: 3; grid-row: span 5; border-right: 0; border-left: 1px solid var(--line-2); }
+  .deck .cell:hover { background: var(--cell); }
+  .deck .cell:active, .deck .cell.on { background: var(--cell-2); }
+  /* Açılış animasyonu (boot) opaklığı ve transform'u tutar; göstergeler bu yüzden filter ve scale ile söner */
+  body[data-side] .deck .cell { filter: opacity(0); scale: .94; visibility: hidden; pointer-events: none;
+    transition: background-color .25s var(--ease), filter .3s var(--ease), scale .3s var(--ease), visibility 0s linear .3s; }
   .big { font-size: 31px; }
-  .home .cell { background: var(--side); }
-  .home .cell:hover { background: var(--cell); }
-  .home .cell:active, .home .cell.on { background: var(--cell-2); }
-  .sheet { position: fixed; top: 0; right: 0; bottom: 0; left: auto; width: 420px; border-left: 1px solid var(--line-2); background: var(--side);
-    box-shadow: -20px 0 48px rgba(0, 0, 0, .5); }
-  .sheetbar { padding: calc(4px + env(safe-area-inset-top)) 12px 4px; background: var(--side); }
-  .sheetin { padding: 20px 22px 40px; }
-  /* Bölüm burada göstergeden büyümez (çerçevesi sohbetin üstünden uçuyordu): sağdaki yerinde yoktan var olur.
-     Jarvis'in parçacıkları çerçeveyi kurarken yüzey yukarıdan aşağı belirir; kapanınca yerinde söner, parçacıklara dağılır. */
+  .hero { grid-column: 2; grid-row: 1 / -1; align-self: center; padding: 10px 16px; transform-origin: 50% calc(10px + var(--core) / 2); transition: transform .8s var(--morph); }
+  body[data-side=l] .hero { transform: translateX(calc(50vw - var(--sidew) / 2)) scale(var(--hs, .5)); }
+  body[data-side=r] .hero { transform: translateX(calc(var(--sidew) / 2 - 50vw)) scale(var(--hs, .5)); }
+  .greet, .date { transition: filter .4s var(--ease) .3s; }
+  body[data-side] .greet, body[data-side] .date { filter: opacity(0); transition: filter .2s var(--ease); }
+  .sheet { left: 0; right: var(--sidew); background: var(--side); border-right: 1px solid var(--line-2); box-shadow: 24px 0 48px rgba(0, 0, 0, .3); }
+  body[data-sheet=r] .sheet { left: var(--sidew); right: 0; border-right: 0; border-left: 1px solid var(--line-2); box-shadow: -24px 0 48px rgba(0, 0, 0, .3); }
+  .sheetbar { background: var(--side); }
+  /* Bölüm ve sohbet göstergeden büyümez: kendi yerinde yoktan var olur. Jarvis'in parçacıkları çerçeveyi kurarken yüzey yukarıdan
+     aşağı belirir; kapanınca yerinde söner, parçacıklara dağılır. */
   .sheet { -webkit-clip-path: inset(0 0 100% 0); clip-path: inset(0 0 100% 0); opacity: 0;
     transition: opacity .32s var(--ease), clip-path 0s linear .32s, -webkit-clip-path 0s linear .32s, visibility 0s linear .32s; }
   body[data-view=sheet] .sheet { -webkit-clip-path: inset(0 0 0 0); clip-path: inset(0 0 0 0); opacity: 1;
     transition: clip-path .6s var(--out) .24s, -webkit-clip-path .6s var(--out) .24s, opacity .35s var(--ease) .24s, visibility 0s; }
+  body[data-mode] .log { right: var(--sidew); z-index: 31; transform: none; padding: 52px max(24px, calc((100% - var(--col)) / 2)) 14px;
+    background: var(--side); border-right: 1px solid var(--line-2); box-shadow: 24px 0 48px rgba(0, 0, 0, .3);
+    opacity: 0; visibility: hidden; pointer-events: none; -webkit-clip-path: inset(0 0 100% 0); clip-path: inset(0 0 100% 0);
+    transition: opacity .32s var(--ease), clip-path 0s linear .32s, -webkit-clip-path 0s linear .32s, visibility 0s linear .32s; }
+  body[data-mode][data-view=log] .log { opacity: 1; visibility: visible; pointer-events: auto; -webkit-clip-path: inset(0 0 0 0); clip-path: inset(0 0 0 0);
+    transition: clip-path .6s var(--out) .24s, -webkit-clip-path .6s var(--out) .24s, opacity .35s var(--ease) .24s, visibility 0s; }
+  .logx { display: inline-flex; position: absolute; top: 6px; right: calc(var(--sidew) + 14px); z-index: 32; opacity: 0; visibility: hidden;
+    transition: opacity .2s var(--ease), visibility 0s linear .2s; }
+  body[data-view=log] .logx { opacity: 1; visibility: visible; transition: opacity .3s var(--ease) .5s, visibility 0s; }
+  /* Sohbet kapalıyken gelen cevap: yazma çubuğunda nokta yanar */
+  .field.unread { position: relative; }
+  .field.unread::after { content: ""; position: absolute; top: -4px; right: -4px; width: 9px; height: 9px; border-radius: 50%; background: var(--ice); animation: pop .4s var(--spring), beat 1.6s ease-in-out infinite; }
   .backbtn .bl-m { display: none; }
   .backbtn .bl-d { display: inline; }
-}
-@media (min-width: 1300px) {
-  body[data-view=sheet] #app { right: 420px; }
-  .sheet { box-shadow: none; }
 }
 /* "Hareketi azalt" bilerek yok sayılır: kullanıcı geçişleri ve hareketli Jarvis'i istiyor; Windows'ta "Animasyon efektleri"
    kapalıyken Chrome her sayfaya "hareketi azalt" der ve panel donuk kalıyordu. */
@@ -568,7 +585,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
 
   <div class="stage">
     <section class="home" id="home" aria-label="Panel">
-      <div class="hero">
+      <div class="hero" id="hero">
         <button type="button" class="core" id="core" aria-label="Jarvis'le sesli konuş" title="Dokun ve konuş; Jarvis susunca cevaplar">
           <span class="halo"></span>
           <canvas id="coreCv" aria-hidden="true"></canvas>
@@ -584,14 +601,15 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
         <button type="button" class="cell w3" data-go="s-yakin"><span class="lab">Yaklaşan</span><span class="big word" id="kYakin">-</span><span class="csub" id="kYakinSub"></span></button>
         <button type="button" class="cell w3" data-go="s-yemek"><span class="lab">Yemekhane</span><span class="big word" id="kYemek">-</span><span class="csub" id="kYemekSub"></span></button>
         <button type="button" class="cell" data-go="s-hatir"><span class="lab">Hatırlatma</span><span class="big dim" id="kHatir">-</span><span class="csub" id="kHatirSub"></span></button>
-        <button type="button" class="cell" data-go="s-mail"><span class="lab">Bugün mail</span><span class="big dim" id="kMail">-</span><span class="csub" id="kMailSub"></span></button>
-        <button type="button" class="cell" data-go="s-akl"><span class="lab">Aklımda</span><span class="big dim" id="kAkl">-</span><span class="csub" id="kAklSub"></span></button>
-        <button type="button" class="cell w3" data-go="s-pc"><span class="lab">Bilgisayar</span><span class="big word" id="kPc">-</span><span class="csub" id="kPcSub"></span></button>
-        <button type="button" class="cell w3" data-go="s-ani"><span class="lab">Anı defteri</span><span class="big word" id="kAni">-</span><span class="csub" id="kAniSub"></span></button>
+        <button type="button" class="cell rt" data-go="s-mail"><span class="lab">Bugün mail</span><span class="big dim" id="kMail">-</span><span class="csub" id="kMailSub"></span></button>
+        <button type="button" class="cell rt" data-go="s-akl"><span class="lab">Aklımda</span><span class="big dim" id="kAkl">-</span><span class="csub" id="kAklSub"></span></button>
+        <button type="button" class="cell w3 rt" data-go="s-pc"><span class="lab">Bilgisayar</span><span class="big word" id="kPc">-</span><span class="csub" id="kPcSub"></span></button>
+        <button type="button" class="cell w3 rt" data-go="s-ani"><span class="lab">Anı defteri</span><span class="big word" id="kAni">-</span><span class="csub" id="kAniSub"></span></button>
       </div>
     </section>
 
     <main class="log" id="chatlog" aria-live="polite"></main>
+    <button type="button" class="backbtn logx" id="logClose" aria-label="Sohbeti kapat"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>Kapat</button>
 
     <section class="sheet" id="sheet" aria-label="Bölüm">
       <div class="sheetbar"><button type="button" class="backbtn" id="back" aria-label="Bölümü kapat"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg><span class="bl-m">Geri</span><span class="bl-d">Kapat</span></button></div>
@@ -748,7 +766,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
   // Yalnızca görünürken çizer: telefonda Konuşma'dayken, bir bölüm açıkken ya da uygulama arka plandayken durur.
   var core = (function () {
     var nop = function () {};
-    var none = { text: nop, wake: nop, level: nop, burst: nop, pulse: nop, look: nop, away: nop, reach: nop, absorb: nop, emit: nop, make: nop, unmake: nop, spark: nop, shown: function () { return false; }, dragged: function () { return false; } };
+    var none = { text: nop, wake: nop, level: nop, burst: nop, pulse: nop, look: nop, away: nop, reach: nop, absorb: nop, emit: nop, make: nop, unmake: nop, slide: nop, spark: nop, shown: function () { return false; }, dragged: function () { return false; } };
     var cv = $("coreCv"), host = $("core"), g = null;
     try { g = window.requestAnimationFrame && cv.getContext ? cv.getContext("2d") : null; } catch (e) { g = null; }
     if (!g) return none;
@@ -1092,6 +1110,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
         for (var k = 0; k <= n; k++) pts.push([x0 + (x1 - x0) * k / n, y0 + (y1 - y0) * k / n]);
       }
       line(r.left + 0.5, r.top, r.left + 0.5, r.bottom, gap);
+      line(r.right - 0.5, r.top, r.right - 0.5, r.bottom, gap);   // soldaki yüzeyin iç kenarı sağdadır
       if (bar > 0) line(r.left, r.top + bar, r.right, r.top + bar, gap * 1.4);
       [[r.left + s, r.top + s, 1, 1], [r.right - s, r.top + s, -1, 1], [r.left + s, r.bottom - s, 1, -1], [r.right - s, r.bottom - s, -1, -1]].forEach(function (c) {
         line(c[0], c[1], c[0] + c[2] * L, c[1], 3);
@@ -1184,12 +1203,26 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
         // Jarvis önce basılan kutuya uzanır, hemen ardından sağa döner ve parlar: bölümü o kuruyor
         setTimeout(function () { lookAt(m[0], m[1], true); hold = 75; flash = Math.max(flash, 0.35); }, quick ? 0 : 140);
       },
-      // Kapanış: bölüm yerinde parçacıklara dağılıp söner (hafifçe sağa ve yukarı, sohbetin üstüne taşmadan)
-      unmake: function (r) {
+      // Kapanış: bölüm yerinde parçacıklara dağılıp söner (hafifçe yukarı). n: içinden savrulan parçacık sayısı (gösterge için az)
+      unmake: function (r, n) {
         if (!bg || !r || !(r.width > 0)) return;
         var pts = edges(r, 0, 12);
-        for (var k = 0; k < 110; k++) pts.push(inside(r, 20));
-        blowOut(pts, 60, [22, -24], 160);
+        for (var k = 0; k < (n || 110); k++) pts.push(inside(r, 20));
+        blowOut(pts, 60, [0, -24], 160);
+      },
+      // Bilgisayarda Jarvis yana kayarken (a, b: eski ve yeni yerinin merkezi ve yarıçapı): parçacıkları geride kalıp ardından
+      // yetişir, eski yerinden yenisine toz akar
+      slide: function (a, b) {
+        if (!a || !b) return;
+        var list = [], s = b.x > a.x ? -1 : 1;
+        for (var k = 0; k < 170; k++) {
+          var t = Math.random() * TAU, u = Math.sqrt(Math.random());
+          list.push([[a.x + Math.cos(t) * a.r * u, a.y + Math.sin(t) * a.r * u], [b.x + Math.cos(t) * b.r * u, b.y + Math.sin(t) * b.r * u]]);
+        }
+        scatter(list, false, 0, 320);
+        for (var i = 0; i < N; i++) vx[i] += s * (1.5 + rn[i] * 6);
+        flash = Math.max(flash, 0.3);
+        wake();
       },
       // Bilgisayarda sağdaki bölümün içinde basılan tuş: akış sohbetin üstünden geçmesin diye parçacıklar yerinde kıvılcımlanır
       spark: function (box) {
@@ -1981,7 +2014,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
     if (who === "me") stick = true;   // yeni soru sorunca her zaman en alta
     else if (!drawing && cls !== "wait") unread();
     keepBottom();
-    if (who === "bot" && !drawing && cls !== "wait" && core.shown()) core.emit(t.getBoundingClientRect());
+    if (who === "bot" && !drawing && cls !== "wait" && core.shown() && (!wide() || view === "log")) core.emit(t.getBoundingClientRect());
     return m;
   }
   function remember(who, text) {
@@ -2059,14 +2092,15 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
     m.style.transition = ""; put(b); m.style.opacity = "0";
   }
   // Telefonda açılış: kırpma sınırı geçişsiz olarak basılan göstergeye konur, bölüm oradan büyür; kapanış: o göstergeye küçülür.
-  // Bilgisayarda bölüm sağdaki yerinde Jarvis'in parçacıklarıyla yoktan var olur, kapanınca dağılır (yüzeyin belirmesi CSS'te).
-  function morph(from, v) {
+  // Bilgisayarda yüzey (bölüm ya da sohbet) kendi tarafında Jarvis'in parçacıklarıyla yoktan var olur, kapanınca yerinde dağılır
+  // (yüzeyin belirmesi CSS'te). old: kapanan yüzeyin kutusu (taraf değişmeden önce ölçülür)
+  function morph(from, v, old) {
     try {
       var sh = $("sheet");
       if (wide()) {
-        var r = sh.getBoundingClientRect();
-        if (v === "chat") core.unmake(r);
-        else core.make(r, sh.querySelector(".sheetbar").offsetHeight, from !== "chat");
+        var r = v === "chat" ? null : surface(v).getBoundingClientRect(), same = old && r && old.left === r.left && old.right === r.right;
+        if (old && !same) core.unmake(old);
+        if (r) core.make(r, v === "log" ? 0 : sh.querySelector(".sheetbar").offsetHeight, !!same);
         return;
       }
       if (from === "chat") {
@@ -2080,18 +2114,50 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
         var dest = cellOf(from);
         clipTo(dest);
         fly(sh.getBoundingClientRect(), dest);
-      } else fly(cellOf(v), sh.getBoundingClientRect());   // geniş ekranda bir bölümden ötekine
+      } else fly(cellOf(v), sh.getBoundingClientRect());   // bir bölümden ötekine
     } catch (e) {}
   }
+  function surface(v) { return v === "log" ? $("chatlog") : $("sheet"); }
+  // Bilgisayarda yüzeyin tarafı: sağ sütundaki göstergenin (.rt) bölümü sağda, ötekiler ve sohbet solda açılır
+  function place(v) {
+    if (!wide()) { park(""); return; }
+    var side = "";
+    if (v === "log") side = "l";
+    else if (v !== "chat") {
+      var c = document.querySelector('.cell[data-go="' + v + '"]');
+      side = c && c.classList.contains("rt") ? "r" : "l";
+      document.body.setAttribute("data-sheet", side);   // kapanınca da kalır: bölüm söndüğü yerde söner
+    }
+    park(side);
+  }
+  // Jarvis'in yeri: side yüzeyin tarafı, Jarvis öbür yandaki sütuna kayıp küçülür; "" ortaya döner. Kaydığı sütundaki göstergeler
+  // parçacıklara dağılır, ortaya dönünce ayrıldığı sütundakiler yeniden toplanır (sönme ve belirme CSS'te, data-side ile)
+  function park(side) {
+    var b = document.body, was = b.getAttribute("data-side") || "";
+    if (side === was) return;
+    if (!wide()) { b.removeAttribute("data-side"); return; }
+    var c = $("core"), a = c.getBoundingClientRect(), cells = document.querySelectorAll(".deck .cell");
+    var cw = cells.length ? cells[0].offsetWidth : 300, hs = Math.min(1, (cw - 20) / ((c.offsetWidth || 1) * 1.2)), W = window.innerWidth;
+    var col = function (s) { return Array.prototype.filter.call(cells, function (x) { return x.classList.contains("rt") === (s === "l"); }); };
+    if (!was) col(side).forEach(function (x) { core.unmake(x.getBoundingClientRect(), 24); });
+    else if (!side) col(was).forEach(function (x) { var r = x.getBoundingClientRect(); setTimeout(function () { core.make(r, 0, true); }, 280); });
+    $("hero").style.setProperty("--hs", String(hs));
+    if (side) b.setAttribute("data-side", side); else b.removeAttribute("data-side");
+    // Varış: kayma bitince Jarvis'in merkezi (transform geçişi sürerken ölçülmez, hesaplanır)
+    core.slide({ x: a.left + a.width / 2, y: a.top + a.height / 2, r: a.width / 2 },
+      { x: side === "l" ? W - cw / 2 : side === "r" ? cw / 2 : W / 2, y: a.top + a.height / 2, r: c.offsetWidth / 2 * (side ? hs : 1) });
+  }
   function go(v, push) {
-    if (v !== "chat" && !($(v) && $(v).classList.contains("panel"))) v = "chat";
+    if (v === "log" ? !wide() : v !== "chat" && !($(v) && $(v).classList.contains("panel"))) v = "chat";
     if (v === view) return;
-    var from = view;
+    var from = view, old = null;
     if (!$("book").classList.contains("hidden")) closeBook();
-    morph(from, v);
+    try { if (wide() && from !== "chat") old = surface(from).getBoundingClientRect(); } catch (e) {}
+    place(v);
+    morph(from, v, old);
     view = v;
-    document.body.setAttribute("data-view", v === "chat" ? "chat" : "sheet");
-    if (v !== "chat") {
+    document.body.setAttribute("data-view", v === "chat" || v === "log" ? v : "sheet");
+    if (v !== "chat" && v !== "log") {
       Array.prototype.forEach.call(document.querySelectorAll(".panel"), function (p) { p.classList.remove("active", "fresh"); });
       var pn = $(v);
       void pn.offsetWidth;   // açılış animasyonu her açılışta yeniden oynasın
@@ -2101,10 +2167,12 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
     }
     Array.prototype.forEach.call(document.querySelectorAll(".cell[data-go]"), function (c) { c.classList.toggle("on", c.getAttribute("data-go") === v); });
     if ($("sys").open) $("sys").open = false;
-    if (v === "chat") { $("back").classList.remove("unread"); keepBottom(); core.wake(); } else $("sheet").scrollTop = 0;
+    if (v === "chat") { $("back").classList.remove("unread"); keepBottom(); core.wake(); }
+    else if (v === "log") { document.querySelector(".field").classList.remove("unread"); stick = true; keepBottom(); }
+    else $("sheet").scrollTop = 0;
     if (push) {
       try {
-        // Bir bölümden ötekine geçmek geçmişe yeni adım eklemez: geri hareketi hep sohbete döner
+        // Bir yüzeyden ötekine geçmek geçmişe yeni adım eklemez: geri hareketi hep panele döner
         if (from === "chat") window.history.pushState({ v: v }, ""); else window.history.replaceState({ v: v }, "");
       } catch (e) {}
     }
@@ -2113,7 +2181,12 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
     var st = window.history.state;
     if (st && st.v && st.v !== "chat") window.history.back(); else go("chat", false);
   }
-  // Telefonda iki görünüm: Panel (Jarvis ve göstergeler) ve Konuşma. Geniş ekranda ikisi yan yana durur.
+  // Pencere bilgisayar genişliğine geçince ya da ondan çıkınca Jarvis'in yeri yeniden kurulur (telefonda sohbet ayrı görünümdür)
+  try {
+    var wideMq = window.matchMedia("(min-width: 1100px)"), onWide = function () { if (view === "log" && !wide()) go("chat", false); else place(view); };
+    if (wideMq.addEventListener) wideMq.addEventListener("change", onWide); else if (wideMq.addListener) wideMq.addListener(onWide);
+  } catch (e) {}
+  // Telefonda iki görünüm: Panel (Jarvis ve göstergeler) ve Konuşma. Geniş ekranda sohbet, alttaki çubuğa basınca solda açılır.
   var mode = "panel";
   function setMode(m) {
     if (m === mode) return;
@@ -2123,16 +2196,23 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
     $("mTalk").classList.toggle("on", m === "konusma");
     if (m === "konusma") { $("mTalk").classList.remove("unread"); stick = true; keepBottom(); } else core.wake();
   }
-  // Görünmeyen yere yeni cevap gelince: Konuşma sekmesinde ya da açık bölümün geri tuşunda nokta yanar
+  // Görünmeyen yere yeni cevap gelince: Konuşma sekmesinde ya da açık bölümün geri tuşunda nokta yanar (bilgisayarda yazma çubuğunda)
   function unread() {
-    if (wide()) return;
+    if (wide()) { if (view !== "log") document.querySelector(".field").classList.add("unread"); return; }
     if (mode !== "konusma") $("mTalk").classList.add("unread");
     if (view !== "chat") $("back").classList.add("unread");
   }
-  // Soru sorulunca cevap görünsün: telefonda açık bölüm kapanır ve Konuşma'ya geçilir (geniş ekranda yan panel açık kalır)
-  function showChat() { if (view !== "chat" && !wide()) back(); setMode("konusma"); }
+  // Soru sorulunca cevap görünsün: telefonda açık bölüm kapanır ve Konuşma'ya geçilir, bilgisayarda sohbet solda açılır
+  function showChat() {
+    if (wide()) { go("log", true); return; }
+    if (view !== "chat") back();
+    setMode("konusma");
+  }
   $("mPanel").addEventListener("click", function () { if (view !== "chat") back(); setMode("panel"); });
   $("mTalk").addEventListener("click", showChat);
+  // Bilgisayarda alttaki sohbet çubuğuna basınca ya da yazmaya başlayınca sohbet açılır
+  ["focus", "click", "input"].forEach(function (e) { $("chatInput").addEventListener(e, function () { if (wide() && view !== "log") showChat(); }); });
+  $("logClose").addEventListener("click", back);
   window.addEventListener("popstate", function (ev) { go(ev.state && ev.state.v ? ev.state.v : "chat", false); });
   Array.prototype.forEach.call(document.querySelectorAll("[data-go]"), function (b) {
     b.addEventListener("click", function () { if (view === b.getAttribute("data-go")) back(); else go(b.getAttribute("data-go"), true); });
@@ -2149,8 +2229,8 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
     if (!seen || !t || !t.closest || t.closest("#core, #mic, .composer")) return;
     var hit = t.closest(".cell, button, summary, a, .row");
     if (!hit) return;
-    // Bilgisayarda sağdaki bölümün içine basılınca akış soldaki Jarvis'ten sohbetin üstünden geçmesin: yerinde kıvılcımlanır
-    if (wide() && hit.closest("#sheet")) core.spark(hit.getBoundingClientRect());
+    // Bilgisayarda açık bölümün ya da sohbetin içine basılınca akış Jarvis'ten yüzeyin üstünden geçmesin: yerinde kıvılcımlanır
+    if (wide() && hit.closest("#sheet, #chatlog")) core.spark(hit.getBoundingClientRect());
     else core.reach(hit.getBoundingClientRect(), hit.classList.contains("cell"));
   });
   Array.prototype.forEach.call(document.querySelectorAll(".cell"), function (c) {
