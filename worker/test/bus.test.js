@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  BASE, BUS_KEY, INDEX_KEY, busLocation, crawlBus, cmdOtobus, formatStop, formatTimetable, groupByLine, parseTimetable, learnLines, mentionedLine, mentionedStop, nearestStops, parseArrivals,
-  parseMapStops, parseStops, splitLine, stopCode, titleTr,
+  BASE, BUS_KEY, INDEX_KEY, PASS_KEY, busLocation, crawlBus, cmdOtobus, formatPasses, formatStop, formatTimetable, groupByLine, parseTimetable, learnLines, measure, mentionedLine, mentionedStop,
+  nearestStops, parseArrivals, parseMapStops, parseStops, routeGuess, splitLine, stopCode, titleTr,
 } from "../src/bus.js";
 import { toSteps } from "../src/brain.js";
 import { handleMessage } from "../src/index.js";
@@ -132,13 +132,13 @@ test("otobüs: belli bir hat sorulunca yalnız o hat, dakika ve saatiyle", async
   assert.equal(splitLine("9 nolu durak"), null);
   const ctx = fakeCtx({ kv: fakeKv({ [BUS_KEY]: JSON.stringify({ stops: [{ id: "7548", label: "okul" }] }) }) });
   const text = await cmdOtobus("7548 485", ctx);
-  assert.match(text, /\(7548\) · 13:12\n<b>485<\/b> Şehir Merkezi - Ertuğrul Gazi Mah\. - Camikebir · 13 dk \(13:25\), 23 dk \(13:35\)\n\n🕒 <b>485<\/b> tarifesi/);
+  assert.match(text, /\(7548\) · 13:12\n<b>485<\/b> Şehir Merkezi - Ertuğrul Gazi Mah\. - Camikebir · 13 dk \(13:25\), 23 dk \(13:35\)\n\nBu durağın güzergâhtaki yerini bulamadım; hattın uçlarından kalkış saatleri:\n🕒 <b>485<\/b> tarifesi/);
   assert.doesNotMatch(text, /448/, "başka hat gösterilmez");
   assert.equal(ctx.calls.find((c) => c.url.startsWith(HOURS)).url, `${HOURS}?HatID=485&DurakID=1&HatYon=ARRIVAL`);
   assert.match(await cmdOtobus("okul 485", ctx), /^🚌 <b>okul durağı<\/b> \(7548\)[^]*13 dk \(13:25\)/);
   // Hat şu an yaklaşmıyorsa söylenir, yaklaşanlar ve hattın tarifesi yine gösterilir
   const none = await cmdOtobus("7548 250", ctx);
-  assert.match(none, /<b>250<\/b> şu an bu durağa yaklaşmıyor\.\nYaklaşanlar:\n<b>448<\/b>[^]*\n\n🕒 <b>250<\/b> tarifesi · bugün \(pazar\)/);
+  assert.match(none, /<b>250<\/b> şu an bu durağa yaklaşmıyor\.\nYaklaşanlar:\n<b>448<\/b>[^]*\n\n<b>250<\/b> bu durağın olduğu güzergâhta görünmüyor; hattın uçlarından kalkış saatleri:\n🕒 <b>250<\/b> tarifesi · bugün \(pazar\)/);
   // Tarife alınamazsa canlı bilgi yine gelir
   const down = fakeCtx({ routes: { [HOURS]: { status: 500, body: "" } } });
   assert.match(await cmdOtobus("7548 485", down), /13 dk \(13:25\)[^]*485 hattının tarifesini Kayseri Ulaşım'dan şu an alamadım\./);
@@ -154,7 +154,7 @@ test("otobüs: hattın tarifesi okunur, bugünün günü ve sıradaki kalkış g
   const table = parseTimetable(HOURS_250);
   assert.equal(formatTimetable("250", table, NOW), [
     "🕒 <b>250</b> tarifesi · bugün (pazar)", "07:40 21:25", "06:15", "Sıradaki kalkış: 21:25",
-    "<i>Hattın iki ucundan kalkış saatleri; durağa geçiş saati değil.</i>",
+    "<i>Hattın iki ucundan kalkış saatleri; bir durağa geliş saati için durağı da söyle (ör. \"1. duraktan 250 kaçta geçer?\").</i>",
   ].join("\n"));
   const monday = NOW + 24 * 3600 * 1000;
   assert.match(formatTimetable("250", table, monday), /bugün \(hafta içi\)\n06:40 07:40 21:25\n06:15 13:15\nSıradaki kalkış: 13:15, 21:25/);
@@ -168,6 +168,68 @@ test("otobüs: hattın tarifesi okunur, bugünün günü ve sıradaki kalkış g
   assert.equal(ctx.calls.length, 1, "ikinci soru siteye gitmez");
   assert.match(await cmdOtobus("saat", ctx), /Hangi hattın saatleri\?/);
   assert.match(await cmdOtobus("saat 999", fakeCtx({ routes: { [HOURS]: { status: 200, body: "<table></table>" } } })), /999 hattının tarifesini bulamadım/);
+});
+
+test("otobüs: hattın durağa geliş saati kalkış + yol süresi; canlı otobüsle ölçülür ve saklanır", async () => {
+  // 250: 1. yön Hunat 1 -> 288 -> 7548 (2,6 km, ~10 dk) -> 449; 2. yön başka duraklar
+  const ROUTE = {
+    "lineId=250&directions=1": [mapStop("HUNAT 1", "14", "38.720008", "35.490761"), LINE_448[2], LINE_448[1], LINE_448[0]],
+    "lineId=250&directions=2": [mapStop("ERKİLET BLV 8", "450", "38.7429", "35.4754"), mapStop("HUNAT 2", "15", "38.7201", "35.4909")],
+  };
+  const map = (url) => ({ status: 200, body: Object.entries(ROUTE).find(([k]) => url.includes(k))?.[1] ?? (url.includes("lineId=448&") ? LINE_448 : []) });
+  // Hafta içi sütununda iki uçtan kalkışlar art arda: 12:40 13:40 14:40 21:25 | 06:15 13:15 14:15
+  const hours = { status: 200, body: hoursHtml(["12:40", "13:40", "14:40", "21:25", "06:15", "13:15", "14:15"].map((t) => [t, "", ""])) };
+  const MON = NOW + 24 * 3600 * 1000;   // pazartesi 13:12
+  const kv = fakeKv();
+  const ask = async (args, { now = MON, near = null } = {}) => {
+    const c = fakeCtx({ kv, routes: { [MAP]: map, [HOURS]: hours, ...(near ? { [ARRIVE]: { status: 200, body: [...ARRIVALS, line("250", "ŞEHİR MERKEZİ - HUNAT", near)] } } : {}) } });
+    c.now = now;
+    return [await cmdOtobus(args, c), c.calls];
+  };
+
+  // Otobüs yaklaşmıyor: güzergâhtan tahmin, yalnız durağın olduğu yönün kalkışları
+  let [text] = await ask("7548 250");
+  assert.match(text, /\n\n🕒 <b>250<\/b> bu durağa bugün \(hafta içi\) yaklaşık şu saatlerde gelir:\nSıradaki: 13:50, 14:50, 21:35\n12:50 13:50 14:50 21:35\n<i>Kalkıştan ~10 dk sonra; güzergâha göre tahmin/);
+  assert.doesNotMatch(text, /06:15|tarifesi/, "öbür yönün kalkışları ve uçlardaki saatler gösterilmez");
+  assert.equal(kv.values.has(PASS_KEY), false, "tahmin saklanmaz");
+
+  // 13:45'te 250 dokuz dakikada geliyor: 13:40 kalkışının otobüsü, yol 14 dk; ölçülür ve saklanır
+  [text] = await ask("7548 250", { now: MON + 33 * 60000, near: 9 });
+  assert.match(text, /<b>250<\/b> Şehir Merkezi - Hunat · 9 dk \(13:54\)/);
+  assert.match(text, /Sıradaki: 13:54, 14:54, 21:39\n12:54 13:54 14:54 21:39\n<i>Kalkıştan ~14 dk sonra; şu an gelen otobüse göre ölçüldü\.<\/i>/);
+  assert.deepEqual(JSON.parse(kv.values.get(PASS_KEY))["7548:250"].slice(0, 2), [0, 14]);
+
+  // Sonraki soru ölçülen süreyi kullanır, güzergâhı yeniden istemez; yeni ölçüm eskisiyle ortalanır
+  let calls;
+  [text, calls] = await ask("7548 250");
+  assert.match(text, /Sıradaki: 13:54, 14:54, 21:39[^]*Kalkıştan ~14 dk sonra; daha önce gelen bir otobüse göre ölçüldü/);
+  assert.equal(calls.some((c) => c.url.includes("lineId=250")), false);
+  await ask("7548 250", { now: MON + 33 * 60000, near: 13 });
+  assert.equal(JSON.parse(kv.values.get(PASS_KEY))["7548:250"][1], 16);
+
+  // Tahmine uymayan bir geliş (ör. 40 dk gecikmiş otobüs) ölçüm sayılmaz
+  const runs = [["12:40", "13:40"], ["06:15"]];
+  assert.equal(measure(runs, [{ run: 0, min: 10 }], 14 * 60 + 30, [5]), null);
+  assert.deepEqual(measure(runs, [{ run: 0, min: 10 }, { run: 1, min: 30 }], 13 * 60 + 45, [5]), { run: 0, min: 10 });
+  assert.deepEqual(routeGuess([[["14", 0], ["7548", 2.6]], [["7548", 5]]], "7548"), [{ run: 0, min: 10 }, { run: 1, min: 20 }], "iki yönde de geçen durak");
+
+  // Güzergâhta olmayan durak: uçlardaki kalkışlar, bunu söyleyerek
+  [text] = await ask("9 250");
+  assert.match(text, /<b>250<\/b> bu durağın olduğu güzergâhta görünmüyor; hattın uçlarından kalkış saatleri:\n🕒 <b>250<\/b> tarifesi · bugün \(hafta içi\)\n12:40 13:40 14:40 21:25\n06:15 13:15 14:15/);
+  assert.match(formatPasses("250", [["23:50"]], [{ run: 0, min: 20 }], MON), /Sıradaki: 00:10\n00:10\n/, "gece yarısını geçen geliş");
+  assert.match(formatPasses("250", [["06:40"]], [{ run: 0, min: 20 }], MON), /Bugün bu durağa gelecek sefer kalmadı\.\n07:00\n/);
+});
+
+test("otobüs: site cevap vermezse duraklar aynı anda beklenir, tek cümle söylenir", async () => {
+  let open = 0, peak = 0;
+  const kv = fakeKv({ [BUS_KEY]: JSON.stringify({ stops: [{ id: "7548", label: "okul" }, { id: "449", label: "ev" }] }) });
+  const ctx = { ...fakeCtx({ kv }), webFetch: async () => { open += 1; peak = Math.max(peak, open); await new Promise((r) => setTimeout(r, 5)); open -= 1; throw new Error("zaman aşımı"); } };
+  const text = await cmdOtobus("", ctx);
+  assert.equal(text, "🚌 <b>okul</b>, <b>ev</b>: Kayseri Ulaşım'ın sitesi şu an cevap vermiyor, birazdan yeniden dener misin?");
+  assert.equal(peak, 2, "iki durak aynı anda soruldu");
+  // Biri gelirse o gösterilir, gelmeyen tek cümleyle söylenir
+  const half = fakeCtx({ kv, routes: { [ARRIVE]: (url) => (url.endsWith("=449") ? new Error("zaman aşımı") : { status: 200, body: ARRIVALS }) } });
+  assert.match(await cmdOtobus("", half), /^🚌 <b>ev<\/b>: Kayseri Ulaşım'ın sitesi şu an cevap vermiyor[^]*\n\n🚌 <b>okul durağı<\/b> \(7548\)/);
 });
 
 test("otobüs: cümledeki hat yakalanır, planlayıcı unutsa ya da durak sansa da", () => {
@@ -219,7 +281,7 @@ test("otobüs: durak arama ve siteye ulaşılamazsa", async () => {
   const ctx = fakeCtx();
   assert.match(await cmdOtobus("ara agü", ctx), /🚏 <b>Duraklar<\/b> · "agü"\n<code>7548<\/code> Erkilet Bulv\. AGÜ 1/);
   const down = fakeCtx({ routes: { [ARRIVE]: { status: 500, body: null }, [SEARCH]: { status: 500, body: null } } });
-  assert.match(await cmdOtobus("7548", down), /Kayseri Ulaşım'a şu an ulaşamadım/);
+  assert.match(await cmdOtobus("7548", down), /^🚌 <b>7548<\/b>: Kayseri Ulaşım'ın sitesi şu an cevap vermiyor/);
   assert.match(await cmdOtobus("ara agü", down), /ulaşamadım/);
 });
 

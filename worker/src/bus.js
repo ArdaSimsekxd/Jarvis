@@ -29,7 +29,7 @@ export const BUS_HELP = [
   "🚌 <b>Otobüs</b>",
   "<code>/otobus 7548</code> durağa yaklaşan otobüsler (durak numarası tabelada ve kayseriulasim.com'da yazar)",
   "<code>/otobus ekle 7548 okul</code> durağı adıyla kaydet · <code>/otobus okul</code> o durak",
-  "<code>/otobus 1 250</code> o duraktan yalnız 250: kaç dakikada, saat kaçta ve bugünkü tarifesi · <code>/otobus okul 250</code>",
+  "<code>/otobus 1 250</code> o duraktan yalnız 250: kaç dakikada, saat kaçta ve bugün o durağa geliş saatleri · <code>/otobus okul 250</code>",
   "<code>/otobus saat 250</code> 250'nin bugünkü kalkış saatleri (hafta içi, cumartesi, pazar ayrı)",
   "<code>/otobus</code> kayıtlı durakların hepsi · <code>/otobus sil okul</code> · <code>/otobus ara erkilet</code> durak arama",
   "Konumunu gönderirsen (Telegram'da 📎 → Konum, panelde 🚌) en yakın durağa gelen otobüsleri gösteririm.",
@@ -169,11 +169,12 @@ export async function fetchTimetable(ctx, line) {
 }
 
 const DAYS = ["hafta içi", "cumartesi", "pazar"];
-// Bugünün tarifesi ve sıradaki kalkışlar.
 // shortcut: resmî tatiller hafta içi sayılır; site tatil tarifesi verirse o da seçilmeli.
+const dayOf = (nowMs) => { const wd = trParts(nowMs).wd; return wd === 6 ? 1 : wd === 0 ? 2 : 0; };
+
+// Bugünün tarifesi ve sıradaki kalkışlar.
 export function formatTimetable(line, table, nowMs) {
-  const wd = trParts(nowMs).wd;
-  const day = wd === 6 ? 1 : wd === 0 ? 2 : 0;
+  const day = dayOf(nowMs);
   const runs = table[day] ?? [];
   const head = `🕒 <b>${esc(line.toUpperCase())}</b> tarifesi · bugün (${DAYS[day]})`;
   if (!runs.length) return `${head}\nBugün bu hattın seferi yok.`;
@@ -183,8 +184,116 @@ export function formatTimetable(line, table, nowMs) {
     head,
     ...runs.map((r) => r.join(" ")),
     next.length ? `Sıradaki kalkış: ${next.join(", ")}` : "Bugün kalkış kalmadı.",
-    "<i>Hattın iki ucundan kalkış saatleri; durağa geçiş saati değil.</i>",
+    "<i>Hattın iki ucundan kalkış saatleri; bir durağa geliş saati için durağı da söyle (ör. \"1. duraktan 250 kaçta geçer?\").</i>",
   ].join("\n");
+}
+
+// ---------- durağa geliş saati ----------
+// Tarife yalnız hattın iki ucundan kalkışları verir; durağa geliş = kalkış + yol süresi. Yol süresi hattın haritadaki
+// durak sırasından (directions=1 ve 2, sırayla) kuş uçuşu mesafeyle tahmin edilir. Otobüs o an durağa yaklaşıyorsa
+// hangi kalkışın otobüsü olduğu bulunup gerçek yol süresi ölçülür ve saklanır (PASS_KEY); sonraki sorular onu kullanır.
+// Tarifenin ilk dizisi directions=1'in, ikincisi directions=2'nin kalkışlarıdır.
+export const PASS_KEY = "otobus:gecis";   // { "durak:hat": [dizi, dakika, an] } ölçülen yol süreleri
+// shortcut: kuş uçuşu mesafe ve sabit hız (durmalar ve dolambaç dahil); otobüs bir kez canlı görülünce yerine ölçülen süre geçer
+const KMH = 15;
+const toMin = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+const clock = (m) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+
+// Hattın iki yönünün durakları sırayla, baştan uzaklıkla (km): [[[durak, km], …], […]]
+export async function fetchRoute(ctx, line) {
+  const name = `guzergah:${line}`;
+  const hit = await ctx.cache?.get(name).catch(() => null);
+  if (hit) return hit;
+  const route = [];
+  for (const dir of [1, 2]) {
+    const stops = await fetchLineStops(ctx, line, dir);
+    let km = 0;
+    route.push(stops.map((s, i) => [s.id, Math.round((km += i ? distanceKm(stops[i - 1], s) : 0) * 100) / 100]));
+  }
+  await ctx.cache?.put(name, route, TABLE_TTL).catch(() => {});
+  return route;
+}
+
+// Durak hangi yönde, kalkıştan kaç dakika sonra: [{ run, min }] (halka hatta iki kez geçebilir)
+export function routeGuess(route, id) {
+  return route.flatMap((dir, run) => dir.filter(([s]) => s === id).map(([, km]) => ({ run, min: Math.round((km / KMH) * 60) })));
+}
+
+// Şu an yaklaşan otobüs (mins: kaç dakikada) hangi kalkışın otobüsü: tahmine en yakın yol süresini veren kalkış.
+// Dönen ölçülen { run, min } ya da (uyan yoksa) null.
+export function measure(runs, guesses, nowMin, mins) {
+  let best = null;
+  for (const g of guesses) for (const m of mins) for (const t of runs[g.run] ?? []) {
+    const took = nowMin + m - toMin(t);
+    const off = Math.abs(took - g.min);
+    if (took >= 0 && off <= Math.max(10, g.min / 2) && (!best || off < best.off)) best = { run: g.run, min: took, off };
+  }
+  return best && { run: best.run, min: best.min };
+}
+
+// how: "canli" (şu an gelen otobüsten ölçüldü), "olcum" (daha önce ölçüldü), "tahmin" (güzergâhtan)
+export function formatPasses(line, runs, passes, nowMs, how, day = dayOf(nowMs)) {
+  const L = esc(line.toUpperCase());
+  const times = [...new Set(passes.flatMap((p) => (runs[p.run] ?? []).map((t) => toMin(t) + p.min)))].sort((a, b) => a - b);
+  const p = trParts(nowMs);
+  const now = p.hh * 60 + p.mm;
+  const next = times.filter((m) => m > now).slice(0, 3).map(clock);
+  const took = passes.map((x) => x.min).join(" / ");
+  const why = how === "canli" ? "şu an gelen otobüse göre ölçüldü" : how === "olcum" ? "daha önce gelen bir otobüse göre ölçüldü" : "güzergâha göre tahmin, birkaç dakika sapabilir";
+  return [
+    `🕒 <b>${L}</b> bu durağa bugün (${DAYS[day]}) yaklaşık şu saatlerde gelir:`,
+    next.length ? `Sıradaki: ${next.join(", ")}` : "Bugün bu durağa gelecek sefer kalmadı.",
+    times.map(clock).join(" "),
+    `<i>Kalkıştan ~${took} dk sonra; ${why}.</i>`,
+  ].join("\n");
+}
+
+async function loadPasses(kv) {
+  try { return JSON.parse((await kv.get(PASS_KEY)) ?? "{}") ?? {}; } catch { return {}; }
+}
+
+// "/otobus 1 250": 250'nin bu durağa bugünkü geliş saatleri. arrivals: duraktaki canlı gelişler (ölçüm için).
+async function passText(ctx, id, line, arrivals) {
+  const L = esc(line.toUpperCase());
+  let table;
+  try {
+    table = await fetchTimetable(ctx, line);
+  } catch (err) {
+    console.error("tarife alınamadı", err?.message);
+    return `${L} hattının tarifesini Kayseri Ulaşım'dan şu an alamadım.`;
+  }
+  if (!table.some((d) => d.length)) return `${L} hattının tarifesini bulamadım.`;
+  const day = dayOf(ctx.now);
+  const runs = table[day] ?? [];
+  if (!runs.length) return formatTimetable(line, table, ctx.now);
+  const passes = await loadPasses(ctx.kv);
+  const key = `${id}:${line}`;
+  const known = passes[key] ? [{ run: passes[key][0], min: passes[key][1] }] : null;
+  const mins = arrivals.filter((a) => plain(a.code) === line).map((a) => a.min);
+  let guesses = known;
+  if (!guesses) {
+    try {
+      guesses = routeGuess(await fetchRoute(ctx, line), String(id));
+    } catch (err) {
+      console.error("hat güzergâhı alınamadı", err?.message);
+      return formatTimetable(line, table, ctx.now);
+    }
+    if (!guesses.length) {
+      // Hat şu an buraya geliyorsa güzergâh verisi eksiktir; "geçmiyor" denmez
+      const why = mins.length ? "Bu durağın güzergâhtaki yerini bulamadım" : `<b>${L}</b> bu durağın olduğu güzergâhta görünmüyor`;
+      return `${why}; hattın uçlarından kalkış saatleri:\n${formatTimetable(line, table, ctx.now)}`;
+    }
+  }
+  const p = trParts(ctx.now);
+  const live = mins.length ? measure(runs, guesses, p.hh * 60 + p.mm, mins) : null;
+  if (live) {
+    const old = known?.[0];
+    const min = old && old.run === live.run ? Math.round((old.min + live.min) / 2) : live.min;   // tek bir gecikme her şeyi kaydırmasın
+    passes[key] = [live.run, min, ctx.now];
+    await ctx.kv.put(PASS_KEY, JSON.stringify(passes)).catch((err) => console.error("yol süresi saklanamadı", err?.message));
+    return formatPasses(line, runs, [live], ctx.now, "canli", day);
+  }
+  return formatPasses(line, runs, guesses, ctx.now, known ? "olcum" : "tahmin", day);
 }
 
 async function timetableText(ctx, line) {
@@ -247,7 +356,7 @@ export function formatStop(stop, arrivals, nowMs, line = null) {
   if (line) {
     const mine = arrivals.filter((a) => plain(a.code) === line);
     if (mine.length) return `${head}\n<b>${esc(mine[0].code)}</b> ${esc(mine[0].name)} · ${mine.map((a) => (a.min <= 0 ? "geliyor" : `${a.min} dk (${hhmm(nowMs + a.min * 60000)})`)).join(", ")}`;
-    // Site yalnızca yola çıkmış otobüsleri verir; ne zaman çıkacağını tarife söyler (cmdOtobus altına ekler)
+    // Site yalnızca yola çıkmış otobüsleri verir; durağa ne zaman geleceğini tarife söyler (arrivalsText altına ekler)
     head += `\n<b>${esc(line.toUpperCase())}</b> şu an bu durağa yaklaşmıyor.`;
     if (!arrivals.length) return head;
     head += "\nYaklaşanlar:";
@@ -377,20 +486,21 @@ function findStop(stops, word) {
 }
 
 // Durakların geliş süreleri. Gelen hatların durakları da (yavaş yavaş) öğrenilir: konumla arama için.
+// Duraklar aynı anda sorulur: site yavaşsa iki durak için iki kez beklenmez. line verilirse (tek durak) altına
+// o hattın bu durağa bugünkü geliş saatleri eklenir.
 async function arrivalsText(ctx, stops, line = null) {
-  const out = [];
-  const codes = [];
-  for (const stop of stops) {
-    try {
-      const arrivals = await fetchArrivals(ctx, stop.id);
-      codes.push(...arrivals.filter((x) => x.type === "bus").map((x) => x.code));
-      const named = stop.label || stop.name ? stop : { ...stop, name: await stopName(ctx, stop.id) };
-      out.push(formatStop(named, arrivals, ctx.now, line));
-    } catch (err) {
-      console.error("otobüs bilgisi alınamadı", err?.message);
-      out.push(`🚌 <b>${esc(stop.label || stop.name || stop.id)}</b>: Kayseri Ulaşım'a şu an ulaşamadım, birazdan yeniden dener misin?`);
-    }
+  const got = await Promise.all(stops.map((stop) => fetchArrivals(ctx, stop.id).then(
+    (arrivals) => ({ stop, arrivals }),
+    (err) => { console.error("otobüs bilgisi alınamadı", err?.message); return { stop, arrivals: null }; },
+  )));
+  const down = got.filter((g) => !g.arrivals).map((g) => `<b>${esc(g.stop.label || g.stop.name || g.stop.id)}</b>`);
+  // Site cevap vermiyorsa her durak için aynı cümle tekrarlanmaz
+  const out = down.length ? [`🚌 ${down.join(", ")}: Kayseri Ulaşım'ın sitesi şu an cevap vermiyor, birazdan yeniden dener misin?`] : [];
+  for (const { stop, arrivals } of got.filter((g) => g.arrivals)) {
+    const named = stop.label || stop.name ? stop : { ...stop, name: await stopName(ctx, stop.id) };
+    out.push(formatStop(named, arrivals, ctx.now, line) + (line ? `\n\n${await passText(ctx, stop.id, line, arrivals)}` : ""));
   }
+  const codes = got.flatMap((g) => (g.arrivals ?? []).filter((x) => x.type === "bus").map((x) => x.code));
   if (codes.length) await learnLines(ctx, codes, null, stops.length > 1 ? 4 : LINES_PER_ASK).catch((err) => console.error("hatlar öğrenilemedi", err?.message));
   return out.join("\n\n");
 }
@@ -509,7 +619,7 @@ export async function cmdOtobus(args, ctx) {
     if (stop) return arrivalsText(ctx, [stop]);
     const want = splitLine(raw);   // "1 250", "okul 250": o duraktan yalnız o hat, altında bugünkü tarifesi
     const at = want && pickStop(stops, want.stop);
-    if (at) return `${await arrivalsText(ctx, [at], want.line)}\n\n${await timetableText(ctx, want.line)}`;
+    if (at) return arrivalsText(ctx, [at], want.line);
     return stops.length
       ? `"${esc(raw)}" adında kayıtlı durak yok. Kayıtlılar: ${stops.map((s) => `<code>${esc(s.label)}</code>`).join(", ")}\nDurak aramak için: <code>/otobus ara ${esc(raw.slice(0, 20))}</code>`
       : `Henüz kayıtlı durak yok. Durak aramak için: <code>/otobus ara ${esc(raw.slice(0, 20))}</code>\n\n${BUS_HELP}`;
