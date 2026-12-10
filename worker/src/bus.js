@@ -106,6 +106,7 @@ export function parseArrivals(data) {
       name: titleTr(String(x?.line?.name ?? "").replace(new RegExp(`^${String(x?.line?.code ?? "").replace(/\W/g, "")}\\s+(te\\s+)?`, "i"), "")),
       type: x?.line?.type === "tram" ? "tram" : "bus",
       min: Number(x?.timeToStop),
+      dir: x?.busLineDirection,   // "DEPARTURE" ya da "ARRIVAL": hattın hangi yönü
     }))
     .filter((x) => x.code && Number.isFinite(x.min) && x.min >= 0 && x.min < 180)
     .sort((a, b) => a.min - b.min);
@@ -192,10 +193,14 @@ export function formatTimetable(line, table, nowMs) {
 // Tarife yalnız hattın iki ucundan kalkışları verir; durağa geliş = kalkış + yol süresi. Yol süresi hattın haritadaki
 // durak sırasından (directions=1 ve 2, sırayla) kuş uçuşu mesafeyle tahmin edilir. Otobüs o an durağa yaklaşıyorsa
 // hangi kalkışın otobüsü olduğu bulunup gerçek yol süresi ölçülür ve saklanır (PASS_KEY); sonraki sorular onu kullanır.
-// Tarifenin ilk dizisi directions=1'in, ikincisi directions=2'nin kalkışlarıdır.
+// Site durağa göre otobüs tarifesi vermiyor (DurakDetay yalnız canlı, AracNeZamanGelecek 404; 10 Aralık'ta bakıldı).
+// Tarifenin ilk dizisi DEPARTURE yönünün (haritada directions=1), ikincisi ARRIVAL yönünün (directions=2) kalkışlarıdır:
+// hat sayfası HAT_YON=DEPARTURE'da ilk diziyi gösteriyor, haritayı DEPARTURE -> 1, ARRIVAL -> 2 diye istiyor.
 export const PASS_KEY = "otobus:gecis";   // { "durak:hat": [dizi, dakika, an] } ölçülen yol süreleri
-// shortcut: kuş uçuşu mesafe ve sabit hız (durmalar ve dolambaç dahil); otobüs bir kez canlı görülünce yerine ölçülen süre geçer
-const KMH = 15;
+const RUN = { DEPARTURE: 0, ARRIVAL: 1 };   // canlı gelişin yönü -> tarife dizisi
+// shortcut: durak arası kuş uçuşu mesafe ve sabit hız; otobüs bir kez canlı görülünce yerine ölçülen süre geçer.
+// 11 km/sa: 10 Aralık 20:49'da 250'nin 20:25 kalkışı 3,7 km'de 25., 7,3 km'de 38. dakikadaydı.
+const KMH = 11;
 const toMin = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 const clock = (m) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 
@@ -219,12 +224,12 @@ export function routeGuess(route, id) {
   return route.flatMap((dir, run) => dir.filter(([s]) => s === id).map(([, km]) => ({ run, min: Math.round((km / KMH) * 60) })));
 }
 
-// Şu an yaklaşan otobüs (mins: kaç dakikada) hangi kalkışın otobüsü: tahmine en yakın yol süresini veren kalkış.
-// Dönen ölçülen { run, min } ya da (uyan yoksa) null.
-export function measure(runs, guesses, nowMin, mins) {
+// Şu an yaklaşan otobüs (seen: [{ min: kaç dakikada, run?: yönü }]) hangi kalkışın otobüsü: tahmine en yakın yol
+// süresini veren kalkış. Yönü bilinen geliş yalnız kendi yönünün kalkışlarıyla eşleşir. Dönen { run, min } ya da null.
+export function measure(runs, guesses, nowMin, seen) {
   let best = null;
-  for (const g of guesses) for (const m of mins) for (const t of runs[g.run] ?? []) {
-    const took = nowMin + m - toMin(t);
+  for (const g of guesses) for (const s of seen) for (const t of s.run === undefined || s.run === g.run ? runs[g.run] ?? [] : []) {
+    const took = nowMin + s.min - toMin(t);
     const off = Math.abs(took - g.min);
     if (took >= 0 && off <= Math.max(10, g.min / 2) && (!best || off < best.off)) best = { run: g.run, min: took, off };
   }
@@ -269,7 +274,7 @@ async function passText(ctx, id, line, arrivals) {
   const passes = await loadPasses(ctx.kv);
   const key = `${id}:${line}`;
   const known = passes[key] ? [{ run: passes[key][0], min: passes[key][1] }] : null;
-  const mins = arrivals.filter((a) => plain(a.code) === line).map((a) => a.min);
+  const seen = arrivals.filter((a) => plain(a.code) === line).map((a) => ({ min: a.min, run: RUN[a.dir] }));
   let guesses = known;
   if (!guesses) {
     try {
@@ -280,12 +285,12 @@ async function passText(ctx, id, line, arrivals) {
     }
     if (!guesses.length) {
       // Hat şu an buraya geliyorsa güzergâh verisi eksiktir; "geçmiyor" denmez
-      const why = mins.length ? "Bu durağın güzergâhtaki yerini bulamadım" : `<b>${L}</b> bu durağın olduğu güzergâhta görünmüyor`;
+      const why = seen.length ? "Bu durağın güzergâhtaki yerini bulamadım" : `<b>${L}</b> bu durağın olduğu güzergâhta görünmüyor`;
       return `${why}; hattın uçlarından kalkış saatleri:\n${formatTimetable(line, table, ctx.now)}`;
     }
   }
   const p = trParts(ctx.now);
-  const live = mins.length ? measure(runs, guesses, p.hh * 60 + p.mm, mins) : null;
+  const live = seen.length ? measure(runs, guesses, p.hh * 60 + p.mm, seen) : null;
   if (live) {
     const old = known?.[0];
     const min = old && old.run === live.run ? Math.round((old.min + live.min) / 2) : live.min;   // tek bir gecikme her şeyi kaydırmasın
