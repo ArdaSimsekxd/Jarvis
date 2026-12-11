@@ -17,6 +17,8 @@ import { checkCargo, cmdKargo } from "./cargo.js";
 import { cmdEczane } from "./pharmacy.js";
 import { busLocation, cmdOtobus, crawlBus } from "./bus.js";
 import { cmdTramvay, crawlTram } from "./tram.js";
+import { selfCheck } from "./saglik.js";
+import { cmdHatalar } from "./hatalar.js";
 import { cmdAklimda } from "./aklimda.js";
 import { MAX_ANI_BYTES, aniCaption, cmdAni, loadAni, saveAni, savedText } from "./ani.js";
 import { cmdDurum, lastRun } from "./durum.js";
@@ -445,6 +447,7 @@ async function runCommand(cmd, ctx) {
   if (["kisilik", "kişilik", "jarvis"].includes(cmd.command)) return cmdKisilik(cmd.args, ctx);
   if (["yeni", "yenisohbet"].includes(cmd.command)) return cmdYeni(cmd.args, ctx);
   if (["tanima", "tanıma", "tanimak"].includes(cmd.command)) return cmdTanima(cmd.args, ctx);
+  if (["hatalar", "yanlis"].includes(cmd.command)) return cmdHatalar(cmd.args, ctx);
   if (["durum", "sistem", "saglik"].includes(cmd.command)) return cmdDurum(cmd.args, ctx);
   if (["kota", "kotam"].includes(cmd.command)) return cmdKota(cmd.args, ctx);
   if (["hava", "havadurumu"].includes(cmd.command)) return cmdHava(cmd.args, ctx);
@@ -853,6 +856,7 @@ export default {
       checkCargo(c).catch((err) => console.error("kargo kontrolü çalışmadı", err?.message)),
       crawlBus(c).catch((err) => console.error("durak taraması çalışmadı", err?.message)),
       crawlTram(c).catch((err) => console.error("tramvay taraması çalışmadı", err?.message)),
+      selfCheck(c).catch((err) => console.error("kendini deneme çalışmadı", err?.message)),
       checkWeather(c).catch((err) => console.error("hava uyarısı çalışmadı", err?.message)),
       think(c, (text) => rememberOwn(c, text)).catch((err) => console.error("inisiyatif çalışmadı", err?.message)),
       sendFollowups(c, (text) => rememberOwn(c, text)).catch((err) => console.error("takip çalışmadı", err?.message)),

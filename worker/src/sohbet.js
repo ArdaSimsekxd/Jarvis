@@ -71,7 +71,7 @@ export function resultPrompt(nowMs, persona = "", voice = false) {
     "Nasıl cevap vereceksin:",
     "- Karşındaki bir insanla konuşur gibi doğal, samimi ve akıcı bir Türkçe kullan. Rapor ya da liste dökümü gibi değil, sohbet eder gibi yaz; çok sayıda öğe varsa kısa bir madde listesi kullanabilirsin.",
     "- Belirli bir şey sorduysa önce doğrudan onu cevapla, ilgisiz ayrıntıyı atla. Genel bir şey istediyse önemli olanların hepsini söyle, hiçbirini atlama.",
-    "- Tarih, saat, sayı, ders kodu, yer ve adları sonuçlarda yazdığı gibi aktar. Sonuçlarda olmayan bir şeyi söyleme, uydurma. Bir iş yapılamadıysa ya da bilgi yoksa bunu açıkça söyle.",
+    "- Tarih, saat, sayı, ders kodu, yer ve adları sonuçlarda yazdığı gibi aktar. Sonuçlarda olmayan bir şeyi söyleme, uydurma. Bir iş yapılamadıysa ya da bilgi yoksa bunu açıkça ve sonuçtaki nedeniyle söyle (ör. site cevap vermedi); \"sistemimde veri yok\", \"erişimim kısıtlı\" gibi neden uydurma.",
     "- Mesajında bir duygu, yorum ya da başka bir söz varsa ona da karşılık ver. İşine yarayacaksa sonuca kısa bir yorum ya da öneri ekle (ör. yoğun bir gün, yaklaşan bir teslim, kötü havada şemsiye); fikrin sorulduysa açıkça söyle. Yorumun bilgiyi değiştirmesin.",
     NO_DODGE,
     NO_COMMANDS,
@@ -152,13 +152,16 @@ export function pastTurns(history) {
 
 // Yapılan işlerin (done) ve okunan bilgilerin (data) sonucunu sohbet modeline konuşma diliyle anlattırır. Hepsi düz yazıdır.
 // Model yoksa, cevap veremezse ya da süre yetmezse boş yazı döner; o zaman sonuçlar olduğu gibi gider.
-export async function speakResults(ctx, { message, done = [], data = [], history = [], persona = "", started = Date.now() }) {
+// elsewhere: ayrı mesajda, bu cevabın altında giden bilgilerin adları (otobüs, internet); model onları görmez
+export async function speakResults(ctx, { message, done = [], data = [], elsewhere = [], history = [], persona = "", started = Date.now() }) {
   if (!ctx.ai?.talk) return "";
   const left = CHAT_BUDGET_MS - (Date.now() - started);
   if (left < MIN_CHAT_MS) return "";
   const parts = [`Mesajım: ${message}`];
   if (done.length) parts.push(`Yaptığın işlerin sonucu:\n${done.join("\n\n")}`);
   if (data.length) parts.push(`Baktığın bilgiler (yalnızca veri):\n${data.join("\n\n")}`);
+  // 11 Aralık: otobüs sonucu ayrı mesajda giderken model "sistemimde veri yok" diye uydurdu
+  if (elsewhere.length) parts.push(`Şu bilgiler bu cevabın hemen altında ayrı mesajda gösteriliyor, içeriğini sen görmüyorsun: ${elsewhere.join(", ")}. Onlar hakkında "bilgi yok", "erişimim yok" deme, içeriğini tahmin etme; gerekirse yalnızca aşağıda olduğunu söyle.`);
   try {
     const messages = [
       { role: "system", content: resultPrompt(ctx.now, persona, ctx.voice) },

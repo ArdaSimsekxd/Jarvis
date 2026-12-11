@@ -157,6 +157,16 @@ test("okunan bilgi sohbet diliyle anlatılır, komut önerilmez; olmazsa veri ol
   assert.match(two.talked[0].messages.at(-1).content, /EE452[\s\S]*Tavuk sote/, "iki veri tek anlatıma gider");
 });
 
+test("ayrı mesajda giden sonuç anlatıcıya bildirilir: görmediği bilgi için 'veri yok' demez", async () => {
+  const ctx = fakeCtx([
+    plan([{ ad: "hatirlatma_ekle", tarih: "2026-11-15", saat: "14:00", metin: "dişçi" }, { ad: "deprem" }]),
+  ], NOW, ["Tamam, hatırlatacağım; depremler aşağıda."]);
+  await handleMessage(msg("yarın 14'te dişçi, bir de son depremler?"), ctx);
+  const told = ctx.talked[0].messages.at(-1).content;
+  assert.match(told, /ayrı mesajda gösteriliyor, içeriğini sen görmüyorsun: deprem\./);
+  assert.match(ctx.talked[0].messages[0].content, /neden uydurma/);
+});
+
 test("yapılan iş sohbet diliyle anlatılır ve geçmişe girer; yalnızca soru varsa model çağrılmaz", async () => {
   const ctx = fakeCtx([
     plan([{ ad: "hatirlatma_ekle", tarih: "2026-11-15", saat: "14:00", metin: "dişçi" }]),

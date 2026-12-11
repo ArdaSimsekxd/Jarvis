@@ -4,6 +4,7 @@
 // çalışıyorsa zamanlayıcı da çalışıyordur.
 import { dateKey, fmtDateTime, isQuiet, trParts } from "./logic.js";
 import { quotaLine } from "./kota.js";
+import { healthLines } from "./saglik.js";
 
 export const STATUS_JOBS = [
   { file: "canvas.yml", name: "Canvas ve mail kontrolü", often: true },
@@ -142,9 +143,9 @@ export function missingSetup(ctx) {
 
 // "/durum" komutu. ctx.version: çalışan sürümün kurulduğu an (ms) ya da null; ctx.runs: lastRun'ı çağıran işlev ya da null.
 export async function cmdDurum(args, ctx) {
-  const [ai, pc, jobs] = await Promise.all([aiPart(ctx), pcPart(ctx), jobsPart(ctx)]);
+  const [ai, pc, jobs, sites] = await Promise.all([aiPart(ctx), pcPart(ctx), jobsPart(ctx), healthLines(ctx.kv).catch(() => [])]);
   const bot = ctx.version ? `🤖 Bot çalışıyor · son kurulum ${when(ctx.version, ctx.now)}` : "🤖 Bot çalışıyor";
-  const lines = ["🩺 <b>Jarvis durumu</b>", bot, ai, ...(pc ? [pc] : []), "", "<b>Zamanlanmış işler</b>", ...jobs];
+  const lines = ["🩺 <b>Jarvis durumu</b>", bot, ai, ...(pc ? [pc] : []), "", "<b>Zamanlanmış işler</b>", ...jobs, ...(sites.length ? ["", ...sites] : [])];
   const missing = missingSetup(ctx);
   if (missing.length) lines.push("", `⚙️ Kurulu değil: ${missing.join(", ")}`);
   return lines.join("\n");

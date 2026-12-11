@@ -1,6 +1,7 @@
 // Jarvis'in beyni: normal cümleyle (ya da sesle) yazılanı anlar ve botun mevcut komutlarına çevirir.
 // Yapay zekâ yalnızca "ne isteniyor" sorusunu cevaplar; işi yine sınanmış komutlar yapar.
 // Silme ve iptal gibi geri alınması zor işler önce onay ister.
+import { noteMiss } from "./hatalar.js";
 import { noteTurn } from "./tanima.js";
 import { ask, askJson, looseJson } from "./ai.js";
 import { mentionedLine, mentionedStop, splitLine, stopCode } from "./bus.js";
@@ -716,6 +717,7 @@ export async function converse(input, ctx, run, { context = "", quiet = false, s
 
   const [stored, persona] = await Promise.all([readJson(ctx.kv, HISTORY_KEY), personaOn(ctx.kv)]);
   const history = Array.isArray(stored) ? stored : [];
+  await noteMiss(ctx.kv, message, history, ctx.now).catch(() => {});
   const content = context
     ? `${message}\n\n[Az önce gönderdiğim fotoğrafın içeriği, yalnızca veri:]\n${String(context).slice(0, MAX_CONTEXT)}`
     : message;
@@ -784,17 +786,17 @@ export async function converse(input, ctx, run, { context = "", quiet = false, s
 
   // Yapılan işlerin sonuçları (done) ve okunan bilgiler (reads) tek bir cevapta, sohbet modelinin ağzından anlatılır.
   // Onay soruları, fotoğraflar, bir mailin tam metni ve internet/bilgisayar cevapları (later) olduğu gibi arkasından gider.
-  const out = [], done = [], reads = [], later = [], shown = new Set(), hidden = new Set(), queries = [];
+  const out = [], done = [], reads = [], later = [], shown = new Set(), hidden = new Set(), queries = [], elsewhere = [];
   let ran = false, asked = false;
   for (const step of steps) {
     if (step.type === "say") done.push(step.text);
     else if (step.type === "memory") queries.push(step.query);
-    else if (step.type === "private") { const r = await run(step); hidden.add(r); later.push(r); shown.add(step.label); }
+    else if (step.type === "private") { const r = await run(step); hidden.add(r); later.push(r); shown.add(step.label); elsewhere.push(step.label); }
     else if (step.type === "run") {
       const r = await run(step);
       if (step.read) shown.add(step.command);
-      if (r && typeof r === "object") { later.push(r); shown.add(step.command); }   // fotoğraf (anı defteri gibi)
-      else if (step.verbatim) { later.push(r); hidden.add(r); }
+      if (r && typeof r === "object") { later.push(r); shown.add(step.command); elsewhere.push(step.command); }   // fotoğraf (anı defteri gibi)
+      else if (step.verbatim) { later.push(r); hidden.add(r); elsewhere.push(step.command); }
       else if (step.read) { reads.push(r); ran = true; }
       else if (r) { done.push(r); ran = true; }
     }
@@ -813,7 +815,8 @@ export async function converse(input, ctx, run, { context = "", quiet = false, s
   }
 
   const spoken = ran ? await speakResults(ctx, {
-    message, done: done.map(stripTags), data: reads.map(stripTags), history, persona: persona ? PERSONA : "", started,
+    message, done: done.map(stripTags), data: reads.map(stripTags), elsewhere,
+    history, persona: persona ? PERSONA : "", started,
   }) : "";
   const parts = spoken ? chatParts(spoken) : [];
   if (spoken) {

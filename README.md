@@ -197,6 +197,7 @@ Telegram'da Jarvis botuna yazılır:
 | `/kisilik` | Jarvis'in Iron Man'deki gibi kuru esprili ama kendi fikirleri olan karakteri (varsayılan açık): sorunca taraf tutar, katılmadığında söyler, ertelemeyi hafifçe iğneler, uykuna ve sağlığına dikkat eder; "Başka bir arzunuz var mı?" gibi hizmet kalıpları kurmaz. `/kisilik kapat` ile düz cevaplar |
 | `/yeni` | Yeni sohbet: Jarvis önceki konuşmayı unutur. Hafıza notları, hatırlatmalar, listeler ve tanıma notu durur |
 | `/tanima` | Jarvis'in seni nasıl tanıdığı: her gece 04:00'ten sonra o günkü konuşmalarınızdan ilgi alanlarını, hedeflerini, dertlerini ve kendi gözlemlerini kısa bir nota işler; sohbette bunu bilerek konuşur. Şifre ya da adres gibi gizli bilgileri yazmaz. `/tanima sil` notu ve günlüğü siler |
+| `/hatalar` | "Yanlış anladın", "onu sormadım" dediğin mesajların listesi: önceki soru ve Jarvis'in cevabı kaydedilir (60 gün, en fazla 50). Planlayıcının hataları buradan bulunup düzeltilir. `/hatalar sil` listeyi temizler |
 | `/pc kilitle` | Bilgisayarı yönetir: `/pc`, `/pc ekran`, `/pc kamera`, `/pc konum`, `/pc getir devre raporu`, `/pc ses 30`, `/pc aç spotify`, `/pc dosyalar`; çalınırsa `/pc kayıp`, bulununca `/pc bulundu`; ilk kez `/pc bağla` |
 | `/yardim` | Komut listesi |
 
@@ -356,6 +357,8 @@ worker/src/kestirme.js        iPhone tetikleyicileri (Kestirmeler): alarm, okula
 worker/src/ses.js             Ses: Whisper ipuçları ve süzgeci, vedalaşma sözleri, cevabın sesli okunacak hâli, Google'ın Türkçe sesi
 worker/src/inisiyatif.js      İnisiyatif: günde 4 kez durumu gözden geçirir, gerekirse kendiliğinden yazar
 worker/src/takip.js           Takip: söylenen planları ve bekleyen Aklımda işlerini akşam sorar
+worker/src/hatalar.js         Yanlış anlama listesi: "yanlış anladın" denince önceki turu kaydeder (/hatalar)
+worker/src/saglik.js          Kendini deneme: otobüs, tramvay, eczane sitelerini günde bir dener, bozulunca haber verir
 worker/src/tanima.js          Tanıma: konuşmalardan her gece "seni nasıl tanıyorum" notu yazar, sohbete bağlam olarak verir
 worker/src/panel.js           Jarvis paneli ve iPhone uygulaması: veriler, giriş, sohbet; sayfası panel_page.js
 worker/src/webpush.js         Uygulama bildirimleri (Web Push, VAPID)

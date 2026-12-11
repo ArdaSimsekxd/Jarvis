@@ -11,7 +11,7 @@ const TRAM_TTL_MS = 14 * 24 * 3600 * 1000;           // duraklar iki haftada bir
 const CACHE_TTL = 30;
 const NEAR_KM = 0.8;
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const HEADERS = {
+export const HEADERS = {
   Accept: "application/json, text/javascript, */*; q=0.01",
   "X-Requested-With": "XMLHttpRequest",
   Referer: `${BASE}/hatlar/tramvay`,
