@@ -25,6 +25,7 @@ import { cmdKestirme, cmdSiri, handleAsk, handleKestirme } from "./kestirme.js";
 import { cleanTranscript, cloudSpeech, goodbyeReply, isGoodbye, sayText, speechHint } from "./ses.js";
 import { cmdInisiyatif, think } from "./inisiyatif.js";
 import { cmdTakip, sendFollowups } from "./takip.js";
+import { cmdTanima, learnUser } from "./tanima.js";
 
 export { PcHub } from "./pc.js";   // Durable Object: bilgisayar bağlantısı
 
@@ -443,6 +444,7 @@ async function runCommand(cmd, ctx) {
   if (["ani", "anı", "anilar", "anılar", "anidefteri"].includes(cmd.command)) return cmdAni(cmd.args, ctx);
   if (["kisilik", "kişilik", "jarvis"].includes(cmd.command)) return cmdKisilik(cmd.args, ctx);
   if (["yeni", "yenisohbet"].includes(cmd.command)) return cmdYeni(cmd.args, ctx);
+  if (["tanima", "tanıma", "tanimak"].includes(cmd.command)) return cmdTanima(cmd.args, ctx);
   if (["durum", "sistem", "saglik"].includes(cmd.command)) return cmdDurum(cmd.args, ctx);
   if (["kota", "kotam"].includes(cmd.command)) return cmdKota(cmd.args, ctx);
   if (["hava", "havadurumu"].includes(cmd.command)) return cmdHava(cmd.args, ctx);
@@ -854,6 +856,7 @@ export default {
       checkWeather(c).catch((err) => console.error("hava uyarısı çalışmadı", err?.message)),
       think(c, (text) => rememberOwn(c, text)).catch((err) => console.error("inisiyatif çalışmadı", err?.message)),
       sendFollowups(c, (text) => rememberOwn(c, text)).catch((err) => console.error("takip çalışmadı", err?.message)),
+      learnUser(c).catch((err) => console.error("tanıma notu güncellenemedi", err?.message)),
       relayInbox(env, push, c.now).catch((err) => console.error("bildirimler panele geçmedi", err?.message)),
     ]).then(() => appFeed(env, said)).catch((err) => console.error("panel sohbetine yazılamadı", err?.message)));
   },

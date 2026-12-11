@@ -8,6 +8,7 @@ import { loadItems } from "./aklimda.js";
 import { WEEKDAYS, dateKey, esc, fmtDateTime, trParts } from "./logic.js";
 import { loadMemory, matchNotes, noteData } from "./memory.js";
 import { lessonDays } from "./panel.js";
+import { profileText } from "./tanima.js";
 
 export const CHAT_TURNS = 8;            // sohbet modeline giden önceki mesaj sayısı (planlayıcı yalnızca son 4'ünü görür)
 export const CHAT_MAX_TOKENS = 1500;    // düşünen modeller düşünmeyi de bu sınırdan harcar
@@ -84,7 +85,8 @@ const lessonText = (x) => `${x.start} ${x.code}${x.name ? ` ${x.name}` : ""}${x.
 
 // Kullanıcının kısa bağlamı. Yalnızca hazır veriler okunur (KV ve panelin önbelleği); Canvas'a istek atılmaz.
 export async function aboutUser(ctx, message) {
-  const [items, mem, canvas] = await Promise.all([
+  const [profile, items, mem, canvas] = await Promise.all([
+    profileText(ctx.kv).catch(() => ""),
     loadItems(ctx.kv).catch(() => []),
     loadMemory(ctx.kv).catch(() => ({ notes: [] })),
     ctx.cache ? ctx.cache.get("canvas").catch(() => null) : null,
@@ -100,7 +102,9 @@ export async function aboutUser(ctx, message) {
   if (items.length) lines.push(`- Aklımda listesi: ${items.slice(0, 8).map((i) => i.text).join("; ")}`);
   const notes = matchNotes(mem?.notes ?? [], message).slice(0, 3);
   if (notes.length) lines.push(`- Soruyla ilgili olabilecek hafıza notları:\n${notes.map(noteData).join("\n")}`);
-  return lines.join("\n").slice(0, ABOUT_MAX);
+  const known = lines.join("\n").slice(0, ABOUT_MAX);
+  // Tanıma notu ayrı sınırla gelir: ders ve ödev satırları onu kesmesin
+  return profile ? `Onu tanıdığın kadarıyla (geçmiş konuşmalardan senin notun):\n${profile}${known ? `\n\nŞu anki durumu:\n${known}` : ""}` : known;
 }
 
 // Modelin yazdığı sade biçimi (**kalın**, `kod`, ```blok```, "- madde") Telegram HTML'ine çevirir. Her şey önce kaçırılır.
