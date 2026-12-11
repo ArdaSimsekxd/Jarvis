@@ -984,3 +984,23 @@ test("panel: kaydırma çubuğu görünmez (Windows'un gri çubuğu siyah zemine
   assert.match(PANEL_HTML, /\* \{ scrollbar-width: none; \}/);
   assert.match(PANEL_HTML, /\*::-webkit-scrollbar \{ display: none;/);
 });
+
+test("panel: Jarvis'in sesi pes, orta ve tiz bantlara ayrılır (çekirdek sesle hareket eder)", async () => {
+  const { PANEL_HTML: page } = await import("../src/panel_page.js");
+  const src = /function voiceEnvelope\(buf\) \{[\s\S]*?\n  \}\n/.exec(page)[0];
+  const voiceEnvelope = new Function(`${src}; return voiceEnvelope;`)();
+  const r = 22050;
+  const tone = (hz, sec = 0.2, amp = 0.5) => Float32Array.from({ length: r * sec }, (_, i) => amp * Math.sin(2 * Math.PI * hz * i / r));
+  const buf = (d) => ({ sampleRate: r, getChannelData: () => d });
+  // 0,2 sn pes (150 Hz), 0,2 sn orta (800 Hz), 0,2 sn tiz (5 kHz), 0,2 sn sessizlik
+  const env = voiceEnvelope(buf(Float32Array.from([...tone(150), ...tone(800), ...tone(5000), ...new Float32Array(r * 0.2)])));
+  assert.equal(env.length, 40, "20 ms'lik dilimler");
+  const top = (o) => o.indexOf(Math.max(...o));
+  assert.equal(top(env[5]), 0, "pes");
+  assert.equal(top(env[15]), 1, "orta");
+  assert.equal(top(env[25]), 2, "tiz");
+  assert.ok(env[35].every((v) => v < 0.01), "sessizlik");
+  assert.ok(env.every((o) => o.every((v) => v >= 0 && v <= 1)), "0..1");
+  assert.match(page, /voiceTrack\(mp3\);\n\s*var p = player\.play\(\)/, "Google sesi çalarken bantlar çekirdeğe gider");
+  assert.match(page, /me\.src\.connect\(me\.an\); voiceFeed\(me\)/, "mikrofon sesi çekirdeğe gider");
+});
