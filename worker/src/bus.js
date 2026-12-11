@@ -242,7 +242,7 @@ export function measure(runs, guesses, nowMin, seen) {
 // Google Haritalar'daki saatler işletmenin Google'a verdiği tarifeden gelir, durağa geliş saatini doğrudan verir.
 // Routes API'ye (toplu taşıma) bu duraktan güzergâhta birkaç durak ileriye, otobüsün tahmini gelişinden 10 dk önce
 // yola çıkılırsa nasıl gidileceği sorulur; cevapta bu hattın bu duraktan biniş saati Google'ın saatidir.
-// Anahtar GOOGLE_TTS_KEY (aynı Google Cloud projesinde Routes API de açılır); ayda 10.000 istek ücretsiz.
+// Anahtar GOOGLE_MAPS_KEY (yalnız Routes API'ye izinli); ayda 10.000 istek ücretsiz.
 const ROUTES_URL = "https://routes.googleapis.com/directions/v2:computeRoutes";
 const ROUTES_FIELDS = ["departureStop", "departureTime"].map((f) => `routes.legs.steps.transitDetails.stopDetails.${f}`)
   .concat("routes.legs.steps.transitDetails.transitLine.nameShort").join(",");

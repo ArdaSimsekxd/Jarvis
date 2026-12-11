@@ -34,6 +34,7 @@ jobs:
       TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}   # isteğe bağlı: internette arama (/ara) için
       TRACK17_KEY: ${{ secrets.TRACK17_KEY }}         # isteğe bağlı: kargo takibi (/kargo) için
       GOOGLE_TTS_KEY: ${{ secrets.GOOGLE_TTS_KEY }}   # isteğe bağlı: panelde cevapları Google'ın Türkçe sesi okusun diye
+      GOOGLE_MAPS_KEY: ${{ secrets.GOOGLE_MAPS_KEY }} # isteğe bağlı: otobüsün durağa geliş saati Google Haritalar'dan
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
