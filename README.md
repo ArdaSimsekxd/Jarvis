@@ -50,6 +50,8 @@ Aklında tutmak istediğin her şeyi Jarvis'e bırakabilirsin, sonra normal cüm
 
 **Mail ve duyurulardaki tarihler:** Yeni gelen okul maillerine ve Canvas duyurularına 10 dakikada bir bakar. İçlerinde ileri tarihli bir olay (sınav, son başvuru, etkinlik, toplantı) varsa onu hafızaya kaydeder ve sana "Mailde tarih buldum" diye haber verir. **Hatırlatmayı kendiliğinden kurmaz:** istediğin tarih için paneldeki **Hatırlatmalar** kartında **HATIRLAT**'a bas (ya da Telegram'da `/tarihler hatirlat 12` yaz); o zaman **3 gün, 1 gün ve 2 saat önce** hatırlatır. Saat yazmıyorsa hatırlatmalar o günlerin sabahı 09:00'da gelir; gece 00:00-07:00 arasına düşen hatırlatma önceki akşam 23:30'a alınır. Birden fazla gün süren bir etkinlik ("12-13 Aralık", iki günlük kongre) tek kayıt olur ve iki günüyle görünür ("Cumartesi 12.12 – Pazar 13.12"); hatırlatmalar ilk güne göre kurulur, etkinlik son günü geçene kadar listede kalır. Yapay zekâ aynı etkinliğin günlerini yine ayrı yazarsa Jarvis aynı adlı ve art arda günlere düşenleri kendisi birleştirir (en fazla 14 gün; başvuru dönemi gibi aralıklarda son gün kaydedilir). Canvas ödevlerinin teslim tarihlerini almaz, onlar zaten ayrıca hatırlatılıyor. Yapay zekâ yanlış bir tarih bulduysa haber mesajındaki `/hafiza sil 12` komutu notu (ve kurduysan hatırlatmalarını) siler. Yaklaşanları görmek için: `/tarihler`. Son 3 günden eski mail ve duyurulara bakmaz.
 
+**Fırsatlar (yarışma ve programlar):** Her sabah 09:20'de internette proje odaklı yarışma, kariyer ve yetenek programlarını arar (Huawei ICT Competition, Teknoloji Liderleri, TEKNOFEST, TÜBİTAK 2209, savunma sanayii yetenek programları gibi; son bir haftanın Türkiye sonuçları, 6 arama) ve son iki günün okul maillerinde bu tür duyurulara bakar. Yeni bulduklarını yapay zekâ senin profilinle (`PROFIL` secret'ı: bölüm, sınıf, beceriler, projeler, ne aradığın) karşılaştırıp 0-10 puanlar; haber, kurs reklamı ve geçmiş yılın sonuçları elenir. Yalnız 7 ve üstü olanlar Telegram'a ve panelin sohbetine gelir: kısa özet, neden sana uygun, son başvuru tarihi ve bağlantı. Son başvuru tarihi Yaklaşanlar'a eklenir, hatırlatmayı istersen **HATIRLAT** ile kurarsın. Aynı duyuru bir daha gelmez. `/firsatlar` son gönderilenleri gösterir, `/firsatlar tara` hemen bakar ("bana uygun yarışma var mı?" demek de olur). LinkedIn ve Instagram'a bakmaz (giriş ister); yalnızca LinkedIn'de duyurulan bir programı kaçırabilir. Arama `TAVILY_API_KEY` ister (ayda ~180 arama, ücretsiz 1.000'in altında); profil yoksa genel bir mühendislik öğrencisi profiliyle puanlar.
+
 En fazla 300 not saklanır. Fotoğrafların kendisi Telegram'da kalır; botun kendi Cloudflare hesabında yalnızca yazıların ve fotoğrafın Telegram kimliği durur. Şifre gibi çok hassas bilgileri kaydetmeden önce bunu düşün: sorduğunda notların cevap için Cloudflare'in yapay zekâsına gider.
 
 ## İnternet
@@ -177,6 +179,7 @@ Telegram'da Jarvis botuna yazılır:
 | `/not metin` | Metni hafızaya kaydeder |
 | `/hafiza` | Hafızaya son kaydedilenler; `/hafiza staj` içinde "staj" geçenleri, `/hafiza 12` 12 numaralı notu (fotoğrafsa fotoğrafıyla) gösterir, `/hafiza sil 12` siler |
 | `/tarihler` | Mail ve Canvas duyurularından bulunan yaklaşan tarihler; `/tarihler hatirlat 12` o tarih için hatırlatma kurar |
+| `/firsatlar` | Sana uygun bulduğum son yarışma ve programlar; `/firsatlar tara` şimdi bakar |
 | `/ara yarın Kayseri Ankara otobüs` | İnternette arar, kaynaklı kısa cevap yazar (`TAVILY_API_KEY` gerekir) |
 | `/ozetle https://...` | Bağlantıdaki sayfayı okuyup özetler; arkasına soru da yazılabilir |
 | `/panel` | Jarvis panelinin özel bağlantısı ve sabit giriş kodu (telefon ve bilgisayar için aynı); `/panel yenile` ikisini de değiştirir |
@@ -277,6 +280,7 @@ Repoda **Settings > Secrets and variables > Actions > New repository secret** il
 | `DERS_PROGRAMI` | Ders programın, yukarıdaki biçimde (isteğe bağlı: `/dersler`, sabah özeti ve akşam önizlemesi için) |
 | `TAVILY_API_KEY` | tavily.com'un verdiği anahtar (isteğe bağlı: internette arama ve sayfa özeti için) |
 | `TRACK17_KEY` | 17track.net API'nin verdiği anahtar (isteğe bağlı: kargo takibi için) |
+| `PROFIL` | Fırsatların sana uygunluğu için kısa profilin (isteğe bağlı; bölüm, sınıf, beceriler, projeler, ne aradığın; telefon ve e-posta koyma) |
 | `GOOGLE_TTS_KEY` | Google Cloud'un Text-to-Speech anahtarı (isteğe bağlı: panelde cevapları Google'ın Türkçe sesi okusun diye; kurulumu aşağıda) |
 | `DISPATCH_TOKEN` | GitHub'da üretilen, yalnızca bu repoda "Actions: Read and write" izni olan anahtar (isteğe bağlı ama önerilir: kontrollerin zamanında çalışması için) |
 
@@ -347,6 +351,7 @@ worker/src/pc.js              Bilgisayar bağlantısı (Durable Object, WebSocke
 worker/src/quake.js           Deprem uyarısı (AFAD, yedekte EMSC ve USGS)
 worker/src/pharmacy.js        Nöbetçi eczaneler (haber sitelerinin listeleri)
 worker/src/aklimda.js         Aklımda: saati olmayan yapılacaklar listesi
+worker/src/firsat.js          Fırsatlar: sabah aramaları ve son maillerden yarışma/programlar, profile göre puan, /firsatlar
 worker/src/ani.js             Anı defteri: günde bir fotoğraf (KV), seri, /ani (Telegram'da sayfa sayfa)
 worker/src/bus.js             Otobüs geliş süreleri, en yakın durak, hattın durağa geliş saatleri (kayseriulasim.com)
 worker/src/cargo.js           Kargo takibi (bağlantı + hatırlatma; anahtar varsa 17TRACK)
