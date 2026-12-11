@@ -183,7 +183,11 @@ export function menuItems(menu, dayMs) {
     if (Array.isArray(value)) out.push(...value.map((v) => `${name}: ${v}`));
     else if (typeof value === "string" && value) out.push(`${name}: ${value}`);
   }
-  return out.slice(0, 8);
+  // Toplam kalori (Telegram'daki /yemek ile aynı yazı); yemek satırları kırpılsa da düşmez
+  const kcal = [];
+  if (Number.isFinite(entry["Kalori"])) kcal.push(`${entry["Kalori"]} kcal`);
+  if (Number.isFinite(entry["Vejetaryen kalori"])) kcal.push(`vejetaryen menü ${entry["Vejetaryen kalori"]} kcal`);
+  return [...out.slice(0, 8), ...(kcal.length ? [`Kalori: ${kcal.join(" · ")}`] : [])];
 }
 
 export function greeting(nowMs) {

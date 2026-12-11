@@ -114,7 +114,9 @@ test("mail ve menü özetleri", () => {
   assert.ok(mails[0].preview.length <= 141 && mails[0].preview.endsWith("…"), "panel verisine yalnızca kısa önizleme girer");
   assert.equal(mailList(Array.from({ length: 20 }, (_, i) => ({ uid: i, subject: String(i) }))).length, 15);
 
-  assert.deepEqual(menuItems({ days: { "2026-11-22": { "Çorba": "Mercimek", "Öğle": ["Pilav"], Kalori: 900 } } }, NOW), ["Çorba: Mercimek", "Öğle: Pilav"]);
+  assert.deepEqual(menuItems({ days: { "2026-11-22": { "Çorba": "Mercimek", "Öğle": ["Pilav"], Kalori: 900 } } }, NOW), ["Çorba: Mercimek", "Öğle: Pilav", "Kalori: 900 kcal"]);
+  assert.deepEqual(menuItems({ days: { "2026-11-22": { "Çorba": "Mercimek", Kalori: 1030, "Vejetaryen kalori": 1025 } } }, NOW).at(-1), "Kalori: 1030 kcal · vejetaryen menü 1025 kcal");
+  assert.deepEqual(menuItems({ days: { "2026-11-22": { "Çorba": "Mercimek" } } }, NOW), ["Çorba: Mercimek"], "kalorisiz gün");
   assert.deepEqual(menuItems(null, NOW), []);
   assert.equal(greeting(NOW), "İyi geceler efendim");
   assert.equal(greeting(trToMs(2026, 11, 22, 9, 0)), "Günaydın efendim");
