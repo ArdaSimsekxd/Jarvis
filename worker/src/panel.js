@@ -17,6 +17,8 @@ export const panelClosed = (env) => env?.PANEL === "kapali";
 export const PANEL_CLOSED = "🛡 Jarvis paneli şimdilik kapalı. Her şeye Telegram'dan ulaşabilirsin.";
 const DAY = 24 * 60 * 60 * 1000;
 const CANVAS_TTL = 10 * 60;       // Canvas'tan okunan ödevler 10 dakika saklanır (her açılışta 10+ istek olmasın)
+export const PHOTO_ID = /^[\w-]{10,200}$/;   // Telegram'ın fotoğraf kimliği (panel sohbetindeki ekran görüntüleri)
+const MAX_SHOT_BYTES = 5 * 1024 * 1024;   // panel sohbetindeki ekran görüntüsü (Telegram sıkıştırdığı için çok daha küçük)
 const DATA_TTL = 3 * 60;          // geri kalan veriler 3 dakika (KV list sınırı: günde 1.000)
 const HOMEWORK_DAYS = 14;
 const PC_ACTIONS = new Set(["durum", "kilitle", "uyku", "ekran", "medya", "ses"]);   // panelden kapatma yok
@@ -98,6 +100,65 @@ export function reminderItems(reminders = [], nowMs) {
     .sort((a, b) => a.at - b.at)
     .slice(0, 25)
     .map((r) => ({ key: r.key, at: r.at, text: String(r.text ?? "").slice(0, 200), auto: Boolean(r.ev) }));
+}
+
+// ---------- ilgilenmediğin mailler ----------
+// Panelde "İLGİLENMİYORUM" denen gönderen ya da konu: mail ajanı bunları ne Telegram'a gönderir ne Jarvis'e aktarır
+// (jarvis/recent_mail.py MUTE_KEY ile aynı). { from: [{ k, n, label }], subject: [{ k, label }] }. Gönderende n, adının
+// sadeleşmiş hali: adresi saklanmamış eski kayıtlar da adıyla eşleşir.
+export const MUTE_KEY = "mail:mute";
+const MUTE_MAX = 100;   // her türden en fazla bu kadar; dolunca en eskisi düşer
+const MUTE_BY = ["from", "subject"];
+
+// Gönderen ve konu karşılaştırması: jarvis/recent_mail.py'deki fold_text/subject_key/sender_key/is_muted ile aynı
+// (iki taraftaki testler aynı örnekleri dener).
+const FOLD_FROM = "çğıöşüÇĞİÖŞÜâîû", FOLD_TO = "cgiosuCGIOSUaiu";
+export function foldText(text) {
+  return [...String(text ?? "")].map((ch) => FOLD_TO[FOLD_FROM.indexOf(ch)] ?? ch).join("")
+    .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+export const subjectKey = (subject) => foldText(subject).replace(/^((re|fw|fwd|ynt|ilt) )+/, "").slice(0, 200);
+export function senderKey(m) {
+  const addr = String(m?.addr ?? "").trim().toLowerCase();
+  return addr.includes("@") ? addr : foldText(m?.from).slice(0, 100);
+}
+
+export async function loadMute(kv) {
+  const data = await readJson(kv, MUTE_KEY);
+  return Object.fromEntries(MUTE_BY.map((by) => [by, (Array.isArray(data?.[by]) ? data[by] : []).filter((e) => e?.k)]));
+}
+
+export function isMuted(m, mute) {
+  const has = (by, k) => Boolean(k) && mute[by].some((e) => e.k === k || e.n === k);
+  return has("from", senderKey(m)) || has("from", foldText(m?.from).slice(0, 100)) || has("subject", subjectKey(m?.subject));
+}
+
+// Bir maili gönderenine ya da konusuna göre susturur; Jarvis'in son mailler listesinden de hemen çıkarır.
+export async function muteMail(kv, id, by) {
+  if (!MUTE_BY.includes(by)) return { error: "Geçersiz seçim." };
+  const stored = await readJson(kv, MAIL_KEY);
+  const mails = Array.isArray(stored?.mails) ? stored.mails : [];
+  const m = mails.find((x) => x && String(x.uid) === String(id));
+  if (!m) return { error: "Bu mail artık listede yok." };
+  const k = by === "from" ? senderKey(m) : subjectKey(m.subject);
+  if (!k) return { error: by === "from" ? "Bu mailin göndereni okunamadı." : "Bu mailin konusu yok." };
+  const mute = await loadMute(kv);
+  if (!mute[by].some((e) => e.k === k)) {
+    const label = String((by === "from" ? m.from || m.addr : m.subject) ?? "").slice(0, 120);
+    const n = by === "from" ? foldText(m.from).slice(0, 100) : "";
+    mute[by] = [...mute[by], { k, ...(n && n !== k ? { n } : {}), label }].slice(-MUTE_MAX);
+    await kv.put(MUTE_KEY, JSON.stringify(mute));
+  }
+  await kv.put(MAIL_KEY, JSON.stringify({ ...stored, mails: mails.filter((x) => !isMuted(x, mute)) }));
+  return { ok: true };
+}
+
+export async function unmuteMail(kv, by, k) {
+  const mute = await loadMute(kv);
+  if (!MUTE_BY.includes(by) || !mute[by].some((e) => e.k === k)) return false;
+  mute[by] = mute[by].filter((e) => e.k !== k);
+  await kv.put(MUTE_KEY, JSON.stringify(mute));
+  return true;
 }
 
 // Son mailler kartı: konu, gönderen ve kısa önizleme. Tam metin panele ancak "Devamını göster"e basınca gelir (/panel/mail).
@@ -183,7 +244,11 @@ export function menuItems(menu, dayMs) {
     if (Array.isArray(value)) out.push(...value.map((v) => `${name}: ${v}`));
     else if (typeof value === "string" && value) out.push(`${name}: ${value}`);
   }
-  return out.slice(0, 8);
+  // Toplam kalori (Telegram'daki /yemek ile aynı yazı); yemek satırları kırpılsa da düşmez
+  const kcal = [];
+  if (Number.isFinite(entry["Kalori"])) kcal.push(`${entry["Kalori"]} kcal`);
+  if (Number.isFinite(entry["Vejetaryen kalori"])) kcal.push(`vejetaryen menü ${entry["Vejetaryen kalori"]} kcal`);
+  return [...out.slice(0, 8), ...(kcal.length ? [`Kalori: ${kcal.join(" · ")}`] : [])];
 }
 
 export function greeting(nowMs) {
@@ -229,8 +294,9 @@ export async function buildPanel(ctx, src) {
     : Promise.resolve({ ok: false, homework: [], ann: [] });
 
   const dataPart = cached(ctx, "data", DATA_TTL, async () => {
-    const [mem, reminders, fit, mails, names, menu] = await Promise.all([
+    const [mem, reminders, fit, mails, names, menu, mute] = await Promise.all([
       loadMemory(ctx.kv), src.reminders().catch(() => []), loadState(ctx.kv), readJson(ctx.kv, MAIL_KEY), src.names().catch(() => ({})), src.menu().catch(() => null),
+      loadMute(ctx.kv),
     ]);
     const aklimda = (await loadItems(ctx.kv)).map((i) => ({ id: i.id, text: i.text, at: i.at }));
     const ani = aniSummary(await loadAni(ctx.kv), now);
@@ -249,7 +315,8 @@ export async function buildPanel(ctx, src) {
       dates: dateSuggestions(mem.notes, reminders, now).map(linked),
       aklimda,
       ani,
-      mails: mailList(mails?.mails),
+      mails: mailList((Array.isArray(mails?.mails) ? mails.mails : []).filter((m) => !isMuted(m, mute))),
+      muted: MUTE_BY.flatMap((by) => mute[by].map((e) => ({ by, k: e.k, label: e.label || e.k }))),
       menu: menuItems(menu, trToMs(p.y, p.m, p.d)),
       notes: mem.notes.length,
     };
@@ -573,6 +640,21 @@ export async function handlePanel(request, ctx, src) {
     if (ok) await ctx.pc?.call("notify").catch(() => {});
     return json({ ok }, ok ? 200 : 404);
   }
+  // Panel sohbetindeki ekran görüntüsü: yalnızca sohbet geçmişinde olan bir fotoğraf, Telegram'dan okunur
+  if (path === "/panel/foto" && request.method === "GET") {
+    if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
+    const f = new URL(request.url).searchParams.get("f") ?? "";
+    if (!PHOTO_ID.test(f) || !ctx.tgFile || !src.chatLog) return json({ error: "Fotoğraf yok." }, 404);
+    const log = await src.chatLog().catch(() => []);
+    if (!log.some((h) => h?.img === f)) return json({ error: "Fotoğraf yok." }, 404);
+    try {
+      const bytes = await ctx.tgFile(f, MAX_SHOT_BYTES);
+      return new Response(bytes, { headers: { "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=86400" } });
+    } catch (err) {
+      console.error("panel: fotoğraf Telegram'dan okunamadı", err?.message);
+      return json({ error: "Fotoğraf Telegram'dan okunamadı." }, 502);
+    }
+  }
   // Son mailler: bir mailin tamamı ("Devamını göster")
   if (path === "/panel/mail" && request.method === "GET") {
     if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
@@ -583,6 +665,21 @@ export async function handlePanel(request, ctx, src) {
     }
     const mail = /^[\w-]{1,40}$/.test(id) ? mailDetail((await readJson(ctx.kv, MAIL_KEY))?.mails, id) : null;
     return mail ? json({ mail }) : json({ error: "Bu mail artık listede yok." }, 404);
+  }
+  // İLGİLENMİYORUM: bu gönderenden ya da bu konuda mail gelmesin (POST), geri al (DELETE)
+  if (path === "/panel/mute" && (request.method === "POST" || request.method === "DELETE")) {
+    if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
+    const body = await request.json().catch(() => ({}));
+    const by = String(body.by ?? "");
+    if (request.method === "DELETE") {
+      const ok = await unmuteMail(ctx.kv, by, String(body.k ?? ""));
+      if (ok) await ctx.pc?.call("notify").catch(() => {});
+      return json({ ok }, ok ? 200 : 404);
+    }
+    const r = await muteMail(ctx.kv, String(body.id ?? "").slice(0, 40), by);
+    if (r.error) return json({ ok: false, error: r.error }, 400);
+    await ctx.pc?.call("notify").catch(() => {});
+    return json({ ok: true });
   }
   // Maillerde bulunan bir tarih için hatırlatma kur (🔔 HATIRLAT). Jarvis bunu kendiliğinden yapmaz.
   if (path === "/panel/date" && request.method === "POST") {
@@ -711,7 +808,7 @@ export async function handlePanel(request, ctx, src) {
     const text = !r.paired ? "Bilgisayar bağlı değil. Telegram'da /pc bağla yaz."
       : !r.online ? "Bilgisayar şu an bağlı değil."
         : r.timeout ? "İletildi, cevap bekleniyor."
-          : r.reply || (is === "ekran" ? "Ekran görüntüsü Telegram'a gönderildi." : "Tamam.");
+          : r.reply || (is === "ekran" ? "Ekran görüntüsü Telegram'a ve sohbete gönderildi." : "Tamam.");
     return json({ text });
   }
   return null;

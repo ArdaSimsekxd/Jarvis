@@ -362,6 +362,41 @@ class RecentMailTest(unittest.TestCase):
         self.assertEqual(self.run_once(box, store), [])   # yeni mail yok ama liste onarılır
         self.assertEqual([m["subject"] for m in self.stored(store)], ["Eski", "Kaçan mail"])
 
+    def test_muted_sender_and_subject_are_neither_sent_nor_shared(self):
+        box = FakeMailbox({1: make("a@agu.edu.tr", "Eski")})
+        store = FakeStore()
+        self.run_once(box, store)
+        store.values[recent_mail.MUTE_KEY] = json.dumps({
+            "from": [{"k": "kulup@agu.edu.tr", "n": "kulup", "label": "Kulüp"}, {"k": "ogrenci dekanligi", "label": "Öğrenci Dekanlığı"}],
+            "subject": [{"k": "haftalik bulten", "label": "Haftalık Bülten"}],
+        })
+        box.mails[2] = make("Kulüp <KULUP@agu.edu.tr>", "Etkinlik")
+        store.values[recent_mail.KEY] = json.dumps({"mails": [{"uid": 1, "from": "Kulüp", "subject": "Eski"}]})   # adressiz eski kayıt
+        box.mails[3] = make("Öğrenci Dekanlığı <dekanlik@agu.edu.tr>", "Genç Akademi")   # adresi bilinmeyen eski kayıttan: adla
+        box.mails[4] = make("Kütüphane <kutuphane@agu.edu.tr>", "RE: Fwd: Haftalık  Bülten")
+        box.mails[5] = make("Hoca <hoca@agu.edu.tr>", "Haftalık bülten hakkında soru")
+        with mock.patch("builtins.print") as printed:
+            sent = self.run_once(box, store)
+        self.assertEqual(len(sent), 1)
+        self.assertIn("Haftalık bülten hakkında soru", sent[0])
+        self.assertEqual([m["uid"] for m in self.stored(store)], [5], "susturulanlar (adressiz eski kayıt adıyla) Jarvis'in listesine de girmez")
+        self.assertEqual(self.stored(store)[-1]["addr"], "hoca@agu.edu.tr")
+        logged = " ".join(str(c) for c in printed.call_args_list)
+        self.assertIn("3 mail atlandı", logged)
+        self.assertNotIn("Kulüp", logged)
+        self.assertEqual(self.run_once(box, store), [], "atlanan mailler sonraki turda da gelmez")
+
+        store.broken = True   # liste okunamazsa mail engellenmez (bildirim kaybolmasın)
+        self.assertEqual(recent_mail.load_mute(store), (set(), set()))
+
+    def test_mute_keys_match_the_worker(self):
+        # worker/test/panel.test.js'te aynı örnekler: iki taraf aynı anahtarı üretmeli
+        for subject, key in [("RE: Fwd: Haftalık  Bülten!", "haftalik bulten"), ("YNT: İLT: Öğrenci Dekanlığı Duyurusu", "ogrenci dekanligi duyurusu"),
+                             ("(konusuz)", "konusuz"), ("Şenlik ÇAĞRISI 2027", "senlik cagrisi 2027")]:
+            self.assertEqual(recent_mail.subject_key(subject), key)
+        self.assertEqual(recent_mail.sender_key({"addr": "Kulup@AGU.edu.tr", "from": "Kulüp"}), "kulup@agu.edu.tr")
+        self.assertEqual(recent_mail.sender_key({"from": "Öğrenci Dekanlığı"}), "ogrenci dekanligi")
+
     def test_store_is_optional_and_merge_keeps_one_copy(self):
         box = FakeMailbox({1: make("a@agu.edu.tr", "Eski")})
         self.run_once(box, None)                          # Cloudflare anahtarı yoksa eskisi gibi çalışır

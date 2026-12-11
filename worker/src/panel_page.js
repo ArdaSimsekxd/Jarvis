@@ -243,6 +243,7 @@ body[data-mode=panel][data-view=sheet] .home { transform: scale(.95); opacity: .
 .who time { letter-spacing: .06em; }
 .txt { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
 .line.me .txt { color: var(--text-2); }
+.line .shot { display: block; margin-top: 8px; width: 100%; max-width: 560px; aspect-ratio: 16 / 9; object-fit: contain; background: var(--sig-dim); border: 1px solid var(--line); cursor: zoom-in; }
 .line.me .txt a { color: var(--text-2); }
 .txt b, .txt strong { font-weight: 600; }
 .txt code { font: 600 14.5px var(--hud); color: var(--sig); }
@@ -377,12 +378,20 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
 .ak .txt { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; white-space: normal; transition: color .3s var(--ease); }
 .ak.done .txt { text-decoration: line-through; color: var(--text-3); }
 .ak .age { flex: 0 0 auto; font: 500 12px var(--hud); color: var(--text-3); }
+/* Biten madde ve susturulan mail parçacıklara dağılıp söner (#app: açılış animasyonunu ezsin) */
+@keyframes vanish { to { opacity: 0; transform: scale(.97) translateY(-6px); filter: blur(3px); } }
+#app .ak.gone, #app .list > li.gone { animation: vanish .55s var(--out) forwards; pointer-events: none; }
+.mutebox { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; animation: rise .3s var(--out); }
+.mutebox .q { flex: 1 0 100%; font: 600 12px var(--hud); letter-spacing: .1em; text-transform: uppercase; color: var(--text-2); }
+.mutebox .mini { margin-top: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .rem { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .datebox { margin-bottom: 20px; }
 .datebox .subhead { margin-top: 0; }
 .mail b { display: block; font-weight: 600; }
 .mailpre { margin-top: 6px; font-size: 14px; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .mail .mini, .mini.src { margin-top: 10px; }
+.mail .mini { margin-right: 8px; }
+.mail .mutebox .mini { margin: 0; }
 .mailtext { margin-top: 10px; padding: 4px 0 4px 14px; border-left: 2px solid var(--sig-line); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.6; max-height: 60vh; overflow-y: auto; animation: rise .4s var(--out); }
 
 /* bilgisayar: tuş takımı */
@@ -624,7 +633,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
         <section class="panel" id="s-odev"><h2>Ödevler <span class="count" id="cHomework"></span></h2><div id="homework"></div></section>
         <section class="panel" id="s-yakin"><h2>Yaklaşanlar <span class="count" id="cUpcoming"></span></h2><div id="upcoming"></div></section>
         <section class="panel" id="s-hatir"><h2>Hatırlatmalar <span class="count"><span id="cReminders"></span><button type="button" class="mini" id="addReminder">+ Ekle</button></span></h2><div id="reminders"></div></section>
-        <section class="panel" id="s-mail"><h2>Son mailler <span class="count" id="cMails"></span></h2><div id="mails"></div></section>
+        <section class="panel" id="s-mail"><h2>Son mailler <span class="count" id="cMails"></span></h2><div class="toast" id="mailState" aria-live="polite"></div><div id="mails"></div></section>
         <section class="panel" id="s-akl"><h2>Aklımda <span class="count" id="cAklimda"></span></h2>
           <form class="akform" id="akForm" autocomplete="off">
             <input type="text" id="akInput" placeholder="Aklında kalsın: süt al, kitabı iade et…" maxlength="300" aria-label="Aklımda listesine ekle">
@@ -1497,6 +1506,12 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
     var d = Math.floor((Date.now() - ms) / 864e5);
     return d <= 0 ? "bugün" : d === 1 ? "dün" : d + " gün önce";
   }
+  // Satır parçacıklara dağılıp söner (Jarvis'in çekirdeğinin parçacıkları), sonra veri yenilenir
+  function vanish(item, then) {
+    core.unmake(item.getBoundingClientRect(), 70);
+    item.classList.add("gone");
+    setTimeout(then, 560);
+  }
   function renderAklimda(data) {
     var box = $("aklimda"), list = data.aklimda || [];
     box.textContent = "";
@@ -1509,7 +1524,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
       b.addEventListener("click", function () {
         b.disabled = true; line.classList.add("done");
         fetch("/panel/aklimda", { method: "DELETE", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify({ id: it.id }) })
-          .then(function (res) { if (!res.ok && res.status !== 404) throw new Error("http"); setTimeout(load, 500); })
+          .then(function (res) { if (!res.ok && res.status !== 404) throw new Error("http"); setTimeout(function () { vanish(line, load); }, 250); })
           .catch(function () { b.disabled = false; line.classList.remove("done"); $("akState").textContent = "Jarvis'e ulaşılamadı, yeniden dener misin?"; });
       });
       line.appendChild(b);
@@ -1998,7 +2013,9 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
         w.appendChild(b);
         if (mailOpen[m.id]) openMail(m, body, b);
       }
-      ul.appendChild(row(m.at ? ago(m.at) : "", w));
+      var li = row(m.at ? ago(m.at) : "", w);
+      if (!/^c\d+-\d+$/.test(m.id)) muteButton(li, w, m);   // Canvas duyurusu mail ajanından gelmez
+      ul.appendChild(li);
     });
     box.appendChild(ul);
     if (list.length > MAIL_SHOW) {
@@ -2007,6 +2024,73 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
       more.addEventListener("click", function () { mailAll = !mailAll; renderMails(data); });
       box.appendChild(more);
     }
+    renderMuted(box, data.muted || []);
+  }
+  // İLGİLENMİYORUM: bu gönderenden ya da bu konuda mail Telegram'a ve Jarvis'e gelmesin
+  function muteButton(li, w, m) {
+    var b = el("button", "mini", "İLGİLENMİYORUM"), pick = null;
+    b.type = "button";
+    b.setAttribute("aria-expanded", "false");
+    b.addEventListener("click", function () {
+      if (pick) { pick.remove(); pick = null; b.setAttribute("aria-expanded", "false"); return; }
+      pick = el("div", "mutebox");
+      pick.setAttribute("role", "group");
+      pick.setAttribute("aria-label", "Ne gelmesin: " + (m.subject || "bu mail"));
+      pick.appendChild(el("span", "q", "Bundan sonra ne gelmesin?"));
+      [["from", "BU GÖNDERENDEN: " + m.from], ["subject", "BU KONUDA"]].forEach(function (o) {
+        var c = el("button", "mini", o[1]);
+        c.type = "button";
+        if (o[0] === "subject") c.title = m.subject;
+        c.addEventListener("click", function () {
+          Array.prototype.forEach.call(pick.querySelectorAll("button"), function (x) { x.disabled = true; });
+          c.textContent = "…";
+          $("mailState").textContent = "";
+          fetch("/panel/mute", { method: "POST", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify({ id: m.id, by: o[0] }) })
+            .then(function (res) { return res.json().catch(function () { return {}; }).then(function (d) { if (!res.ok) throw new Error(d.error || ""); }); })
+            .then(function () {
+              $("mailState").textContent = o[0] === "from" ? "Tamam, " + m.from + " artık gelmeyecek." : "Tamam, bu konuda mail artık gelmeyecek.";
+              vanish(li, load);
+            })
+            .catch(function (err) {
+              Array.prototype.forEach.call(pick.querySelectorAll("button"), function (x) { x.disabled = false; });
+              c.textContent = o[1];
+              $("mailState").textContent = err.message || "Jarvis'e ulaşılamadı, yeniden dener misin?";
+            });
+        });
+        pick.appendChild(c);
+      });
+      var no = el("button", "mini", "VAZGEÇ");
+      no.type = "button";
+      no.addEventListener("click", function () { pick.remove(); pick = null; b.setAttribute("aria-expanded", "false"); b.focus(); });
+      pick.appendChild(no);
+      w.appendChild(pick);
+      b.setAttribute("aria-expanded", "true");
+      pick.querySelector("button").focus();
+    });
+    w.appendChild(b);
+  }
+  // Susturulanlar: GERİ AL ile yeniden gelir
+  function renderMuted(box, muted) {
+    if (!muted.length) return;
+    box.appendChild(el("div", "subhead", "İLGİLENMEDİKLERİN (" + muted.length + ")"));
+    var ul = el("ul", "list");
+    muted.forEach(function (x) {
+      var w = el("span", "rem"), t = el("span");
+      t.appendChild(document.createTextNode(x.label));
+      w.appendChild(t);
+      var b = el("button", "mini", "GERİ AL");
+      b.type = "button";
+      b.setAttribute("aria-label", "Geri al: " + x.label);
+      b.addEventListener("click", function () {
+        b.disabled = true; b.textContent = "…";
+        fetch("/panel/mute", { method: "DELETE", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify({ by: x.by, k: x.k }) })
+          .then(function (res) { if (!res.ok && res.status !== 404) throw new Error("http"); $("mailState").textContent = x.label + " bundan sonra yine gelecek."; load(); })
+          .catch(function () { b.disabled = false; b.textContent = "GERİ AL"; $("mailState").textContent = "Jarvis'e ulaşılamadı, yeniden dener misin?"; });
+      });
+      w.appendChild(b);
+      ul.appendChild(row(x.by === "from" ? "Gönderen" : "Konu", w));
+    });
+    box.appendChild(ul);
   }
 
   function renderMenu(data) {
@@ -2120,13 +2204,33 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(keepBottom);
   var drawing = false;   // geçmiş yeniden çizilirken satırlar kayarak girmez, yalnızca yenileri
   // Konuşma bir kayıt defteri gibi: solda kim ve saat, sağda yazı. at verilmezse şimdiki saat yazılır, 0 ise saat yazılmaz.
-  function bubble(who, html, cls, at) {
+  // Sohbetteki fotoğraf (bilgisayarın ekran görüntüsü): anahtarla okunur, dokununca tam boy açılır
+  var shotUrls = {};
+  function shot(t, f) {
+    var img = el("img", "shot");
+    img.alt = "Bilgisayarın ekran görüntüsü";
+    img.decoding = "async";
+    t.appendChild(img);
+    if (!shotUrls[f]) {
+      shotUrls[f] = fetch("/panel/foto?f=" + encodeURIComponent(f), { headers: { Authorization: "Bearer " + key } })
+        .then(function (res) { if (!res.ok) throw new Error("http"); return res.blob(); })
+        .then(function (b) { return URL.createObjectURL(b); })
+        .catch(function (err) { delete shotUrls[f]; throw err; });
+    }
+    shotUrls[f].then(function (u) {
+      img.src = u;
+      img.addEventListener("click", function () { window.open(u, "_blank"); });
+      keepBottom();
+    }).catch(function () { img.replaceWith(el("div", "empty", "Görüntü açılamadı.")); });
+  }
+  function bubble(who, html, cls, at, img) {
     var m = el("div", "line " + who + (cls ? " " + cls : "") + (drawing ? "" : " new"));
     var w = el("div", "who"), when = at === undefined ? Date.now() : at;
     w.appendChild(el("b", null, who === "bot" ? "Jarvis" : "Sen"));
     if (when) w.appendChild(el("time", null, fTime.format(new Date(when))));
     var t = el("div", "txt");
     if (who === "bot") t.appendChild(rich(html)); else t.textContent = html;
+    if (img) shot(t, img);
     m.appendChild(w);
     m.appendChild(t);
     m.txt = t;
@@ -2154,7 +2258,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
         day = k;
         log.appendChild(el("div", "day", (isToday(h.at) ? "Bugün · " : "") + fDate.format(new Date(h.at))));
       }
-      bubble(h.w, h.t, "", h.at || 0);
+      bubble(h.w, h.t, "", h.at || 0, h.img);
     });
     if (!history.length) bubble("bot", "Ne yapmamı istersin efendim? Örnek: <i>bu hafta beni ne bekliyor?</i>, <i>yarın 15:00'te kütüphaneyi hatırlat</i>, <i>bilgisayarı kilitle</i>");
     drawing = false;
@@ -2405,8 +2509,8 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
       .then(function (r) {
         if (!r || !Array.isArray(r.log) || pending) return;
         var log = r.log.filter(function (h) { return h && (h.w === "me" || h.w === "bot") && typeof h.t === "string"; })
-          .map(function (h) { return { w: h.w, t: h.t, at: Number(h.at) || 0 }; }).slice(-60);
-        var same = log.length === history.length && log.every(function (h, i) { return h.w === history[i].w && h.t === history[i].t; });
+          .map(function (h) { return typeof h.img === "string" ? { w: h.w, t: h.t, at: Number(h.at) || 0, img: h.img } : { w: h.w, t: h.t, at: Number(h.at) || 0 }; }).slice(-60);
+        var same = log.length === history.length && log.every(function (h, i) { return h.w === history[i].w && h.t === history[i].t && h.img === history[i].img; });
         if (same) return;
         var seen = history.length ? Number(history[history.length - 1].at) || 0 : 0;
         var fresh = seen ? log.filter(function (h) { return h.at > seen; }) : [];
