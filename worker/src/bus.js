@@ -77,7 +77,9 @@ export function mentionedLine(text) {
 
 const getHeaders = () => { const { "Content-Type": _, ...h } = HEADERS; return h; };
 const arrivalsUrl = (id) => `${BASE}/OtobusTramvayHatlari/DurakDetay?DurakID=${encodeURIComponent(String(id))}`;
-const SEARCH_URL = `${BASE}/OtobusTramvayHatlari/DurakListInp/`;
+const SEARCH_URL = `${BASE}/DurakListInp/`;   // adla arama (11 Aralık'ta buraya taşındı, numarayla boş döner)
+// Numarayla durak: sitenin kendisi gibi POST ve başına "00" ("1" -> 001, 0001 boş döner)
+const NUMBER_URL = `${BASE}/OtobusTramvayHatlari/AracNeZamanGelecek/`;
 
 // "ŞEHİR MERKEZİ- ERKİLET BULV.AGÜ 1" -> "Şehir Merkezi - Erkilet Bulv. AGÜ 1". Üç harfli kısaltmalar (AGÜ, OSB) büyük kalır.
 const SMALL = new Set(["ve", "ile", "de", "da", "ki", "mah", "cad", "sok", "blv", "yol", "kat", "bul"]);
@@ -193,7 +195,7 @@ export function formatTimetable(line, table, nowMs) {
 // Tarife yalnız hattın iki ucundan kalkışları verir; durağa geliş = kalkış + yol süresi. Yol süresi hattın haritadaki
 // durak sırasından (directions=1 ve 2, sırayla) kuş uçuşu mesafeyle tahmin edilir. Otobüs o an durağa yaklaşıyorsa
 // hangi kalkışın otobüsü olduğu bulunup gerçek yol süresi ölçülür ve saklanır (PASS_KEY); sonraki sorular onu kullanır.
-// Site durağa göre otobüs tarifesi vermiyor (DurakDetay yalnız canlı, AracNeZamanGelecek 404; 10 Aralık'ta bakıldı).
+// Site durağa göre otobüs tarifesi vermiyor (DurakDetay yalnız canlı, AracNeZamanGelecek yalnız durağın adı; 11 Aralık'ta bakıldı).
 // Tarifenin ilk dizisi DEPARTURE yönünün (haritada directions=1), ikincisi ARRIVAL yönünün (directions=2) kalkışlarıdır:
 // hat sayfası HAT_YON=DEPARTURE'da ilk diziyi gösteriyor, haritayı DEPARTURE -> 1, ARRIVAL -> 2 diye istiyor.
 export const PASS_KEY = "otobus:gecis";   // { "durak:hat": [dizi, dakika, an] } ölçülen yol süreleri
@@ -394,7 +396,8 @@ export async function searchStops(ctx, query) {
   const name = `durak:${plain(q)}`;
   const hit = await ctx.cache?.get(name).catch(() => null);
   if (hit) return hit;
-  const res = await ctx.webFetch(SEARCH_URL, { method: "POST", headers: HEADERS, body: JSON.stringify({ Search: q }) });
+  const byNo = /^\d{1,6}$/.test(q);
+  const res = await ctx.webFetch(byNo ? `${NUMBER_URL}00${q}` : SEARCH_URL, { method: "POST", headers: HEADERS, body: byNo ? "" : JSON.stringify({ Search: q }) });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const list = parseStops(await res.json());
   await ctx.cache?.put(name, list, NAME_TTL).catch(() => {});
@@ -560,7 +563,11 @@ async function arrivalsText(ctx, stops, line = null) {
     (err) => { console.error("otobüs bilgisi alınamadı", err?.message); return { stop, arrivals: null }; },
   )));
   const down = got.filter((g) => !g.arrivals).map((g) => `<b>${esc(g.stop.label || g.stop.name || g.stop.id)}</b>`);
-  // Site cevap vermiyorsa her durak için aynı cümle tekrarlanmaz
+  // Site cevap vermiyorsa her durak için aynı cümle tekrarlanmaz. Hat sorulduysa canlı veri olmadan da tarifeden
+  // ve güzergâhtan geliş saatleri verilir (11 Aralık 19:55'te DurakDetay 500 döndü, cevap tümden boş kaldı).
+  if (down.length && line) {
+    return `🚌 ${down[0]}: Kayseri Ulaşım canlı geliş bilgisini şu an vermiyor; tarifeye göre:\n\n${await passText(ctx, stops[0].id, line, [])}`;
+  }
   const out = down.length ? [`🚌 ${down.join(", ")}: Kayseri Ulaşım'ın sitesi şu an cevap vermiyor, birazdan yeniden dener misin?`] : [];
   for (const { stop, arrivals } of got.filter((g) => g.arrivals)) {
     const named = stop.label || stop.name ? stop : { ...stop, name: await stopName(ctx, stop.id) };
@@ -610,7 +617,7 @@ export async function busLocation(loc, ctx, { only = null } = {}) {
 async function busTest(ctx, id) {
   const probes = [
     ["Geliş süreleri", arrivalsUrl(id), { headers: getHeaders() }],
-    ["Durak arama", SEARCH_URL, { method: "POST", headers: HEADERS, body: JSON.stringify({ Search: id }) }],
+    ["Durak arama", `${NUMBER_URL}00${id}`, { method: "POST", headers: HEADERS, body: "" }],
   ];
   const out = [`🔧 <b>Otobüs testi</b> · durak ${esc(id)}`];
   for (const [label, url, init] of probes) {
