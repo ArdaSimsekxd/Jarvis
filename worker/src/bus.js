@@ -1,7 +1,7 @@
 // Otobüs: bir durağa yaklaşan otobüsler ve kaç dakikada gelecekleri. Veri Kayseri Ulaşım'ın sitesinin
 // (kayseriulasim.com) durak sayfasında kullandığı adresten gelir; resmi, belgeli bir API değil.
 // Site değişirse burası güncellenmeli. Siteden gelen yazılar yalnızca veridir.
-import { esc, plain, stems, trParts } from "./logic.js";
+import { esc, plain, stems, trParts, trToMs } from "./logic.js";
 import { distanceKm } from "./quake.js";
 import { tramAlone, tramNear } from "./tram.js";
 
@@ -193,10 +193,12 @@ export function formatTimetable(line, table, nowMs) {
 // Tarife yalnız hattın iki ucundan kalkışları verir; durağa geliş = kalkış + yol süresi. Yol süresi hattın haritadaki
 // durak sırasından (directions=1 ve 2, sırayla) kuş uçuşu mesafeyle tahmin edilir. Otobüs o an durağa yaklaşıyorsa
 // hangi kalkışın otobüsü olduğu bulunup gerçek yol süresi ölçülür ve saklanır (PASS_KEY); sonraki sorular onu kullanır.
-// Site durağa göre otobüs tarifesi vermiyor (DurakDetay yalnız canlı, AracNeZamanGelecek 404; 10 Aralık'ta bakıldı).
+// Henüz ölçülmemişse önce Google'ın o duraktaki saatine bakılır (googlePass); o da yoksa mesafe tahmini kalır.
+// Site durağa göre otobüs tarifesi vermiyor (DurakDetay yalnız canlı, AracNeZamanGelecek 404; HareketSaatleri DurakID'yi
+// yok sayıyor; 10-11 Aralık'ta bakıldı).
 // Tarifenin ilk dizisi DEPARTURE yönünün (haritada directions=1), ikincisi ARRIVAL yönünün (directions=2) kalkışlarıdır:
 // hat sayfası HAT_YON=DEPARTURE'da ilk diziyi gösteriyor, haritayı DEPARTURE -> 1, ARRIVAL -> 2 diye istiyor.
-export const PASS_KEY = "otobus:gecis";   // { "durak:hat": [dizi, dakika, an] } ölçülen yol süreleri
+export const PASS_KEY = "otobus:gecis";   // { "durak:hat": [dizi, dakika, an, "google"?] } ölçülen ya da Google'dan yol süreleri
 const RUN = { DEPARTURE: 0, ARRIVAL: 1 };   // canlı gelişin yönü -> tarife dizisi
 // shortcut: durak arası kuş uçuşu mesafe ve sabit hız; otobüs bir kez canlı görülünce yerine ölçülen süre geçer.
 // 11 km/sa: 10 Aralık 20:49'da 250'nin 20:25 kalkışı 3,7 km'de 25., 7,3 km'de 38. dakikadaydı.
@@ -204,7 +206,7 @@ const KMH = 11;
 const toMin = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 const clock = (m) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 
-// Hattın iki yönünün durakları sırayla, baştan uzaklıkla (km): [[[durak, km], …], […]]
+// Hattın iki yönünün durakları sırayla, baştan uzaklıkla (km) ve konumla: [[[durak, km, enlem, boylam], …], […]]
 export async function fetchRoute(ctx, line) {
   const name = `guzergah:${line}`;
   const hit = await ctx.cache?.get(name).catch(() => null);
@@ -213,7 +215,7 @@ export async function fetchRoute(ctx, line) {
   for (const dir of [1, 2]) {
     const stops = await fetchLineStops(ctx, line, dir);
     let km = 0;
-    route.push(stops.map((s, i) => [s.id, Math.round((km += i ? distanceKm(stops[i - 1], s) : 0) * 100) / 100]));
+    route.push(stops.map((s, i) => [s.id, Math.round((km += i ? distanceKm(stops[i - 1], s) : 0) * 100) / 100, s.lat, s.lon]));
   }
   await ctx.cache?.put(name, route, TABLE_TTL).catch(() => {});
   return route;
@@ -236,7 +238,67 @@ export function measure(runs, guesses, nowMin, seen) {
   return best && { run: best.run, min: best.min };
 }
 
-// how: "canli" (şu an gelen otobüsten ölçüldü), "olcum" (daha önce ölçüldü), "tahmin" (güzergâhtan)
+// ---------- Google'ın durak saatleri ----------
+// Google Haritalar'daki saatler işletmenin Google'a verdiği tarifeden gelir, durağa geliş saatini doğrudan verir.
+// Routes API'ye (toplu taşıma) bu duraktan güzergâhta birkaç durak ileriye, otobüsün tahmini gelişinden 10 dk önce
+// yola çıkılırsa nasıl gidileceği sorulur; cevapta bu hattın bu duraktan biniş saati Google'ın saatidir.
+// Anahtar GOOGLE_TTS_KEY (aynı Google Cloud projesinde Routes API de açılır); ayda 10.000 istek ücretsiz.
+const ROUTES_URL = "https://routes.googleapis.com/directions/v2:computeRoutes";
+const ROUTES_FIELDS = ["departureStop", "departureTime"].map((f) => `routes.legs.steps.transitDetails.stopDetails.${f}`)
+  .concat("routes.legs.steps.transitDetails.transitLine.nameShort").join(",");
+const AHEAD = 4;                  // varış noktası güzergâhta bu kadar durak ileride (yakın durağa Google yürümeyi seçer)
+const BOARD_KM = 0.25;            // Google'ın biniş durağı bizimkinden bu kadar uzaksa başka duraktır
+const GOOGLE_RETRY = 24 * 3600;   // Google saat vermediyse bu durak-hat bir gün sorulmaz (kota)
+const latLng = (s) => ({ location: { latLng: { latitude: s[2], longitude: s[3] } } });
+
+// Cevaptaki bu hattın bu duraktan biniş anları (ms)
+export function googleBoardings(data, line, stop) {
+  return (Array.isArray(data?.routes) ? data.routes : []).flatMap((r) => r?.legs ?? []).flatMap((l) => l?.steps ?? [])
+    .map((s) => s?.transitDetails)
+    .filter((t) => {
+      const ll = t?.stopDetails?.departureStop?.location?.latLng;
+      return plain(String(t?.transitLine?.nameShort ?? "")) === line && ll && distanceKm(stop, { lat: ll.latitude, lon: ll.longitude }) <= BOARD_KM;
+    })
+    .map((t) => Date.parse(t.stopDetails.departureTime ?? "")).filter(Number.isFinite);
+}
+
+// Google'ın saatine göre yol süresi { run, min } ya da null. Kalkışla eşleştirme canlı ölçümdekiyle aynı (measure).
+export async function googlePass(ctx, route, id, line, runs, guesses, nowMin) {
+  const tried = `gyol:${id}:${line}`;
+  if (!ctx.mapsKey || !route || await ctx.cache?.get(tried).catch(() => null)) return null;
+  const p = trParts(ctx.now);
+  const midnight = trToMs(p.y, p.m, p.d);
+  let asked = false;
+  for (const g of guesses) {
+    const stops = route[g.run] ?? [];
+    const i = stops.findIndex(([s]) => s === String(id));
+    const there = stops[Math.min(i + AHEAD, stops.length - 1)];
+    const next = (runs[g.run] ?? []).map((t) => toMin(t) + g.min).find((m) => m >= nowMin + 10);
+    if (i < 0 || there === stops[i] || stops[i][2] === undefined || next === undefined) continue;
+    asked = true;
+    try {
+      const res = await ctx.webFetch(ROUTES_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Goog-Api-Key": ctx.mapsKey, "X-Goog-FieldMask": ROUTES_FIELDS },
+        body: JSON.stringify({
+          origin: latLng(stops[i]), destination: latLng(there), travelMode: "TRANSIT", computeAlternativeRoutes: true,
+          departureTime: new Date(midnight + (next - 10) * 60000).toISOString(), transitPreferences: { allowedTravelModes: ["BUS"] },
+        }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const seen = googleBoardings(await res.json(), line, { lat: stops[i][2], lon: stops[i][3] })
+        .map((ms) => ({ min: Math.round((ms - midnight) / 60000) - nowMin, run: g.run }));
+      const found = measure(runs, [g], nowMin, seen);
+      if (found) return found;
+    } catch (err) {
+      console.error("Google durak saati alınamadı", err?.message);
+    }
+  }
+  if (asked) await ctx.cache?.put(tried, 1, GOOGLE_RETRY).catch(() => {});
+  return null;
+}
+
+// how: "canli" (şu an gelen otobüsten ölçüldü), "olcum" (daha önce ölçüldü), "google" (Google'ın tarifesi), "tahmin" (güzergâhtan)
 export function formatPasses(line, runs, passes, nowMs, how, day = dayOf(nowMs)) {
   const L = esc(line.toUpperCase());
   const times = [...new Set(passes.flatMap((p) => (runs[p.run] ?? []).map((t) => toMin(t) + p.min)))].sort((a, b) => a - b);
@@ -244,7 +306,8 @@ export function formatPasses(line, runs, passes, nowMs, how, day = dayOf(nowMs))
   const now = p.hh * 60 + p.mm;
   const next = times.filter((m) => m > now).slice(0, 3).map(clock);
   const took = passes.map((x) => x.min).join(" / ");
-  const why = how === "canli" ? "şu an gelen otobüse göre ölçüldü" : how === "olcum" ? "daha önce gelen bir otobüse göre ölçüldü" : "güzergâha göre tahmin, birkaç dakika sapabilir";
+  const why = { canli: "şu an gelen otobüse göre ölçüldü", olcum: "daha önce gelen bir otobüse göre ölçüldü", google: "Google Haritalar'daki tarifeye göre" }[how]
+    ?? "güzergâha göre tahmin, birkaç dakika sapabilir";
   return [
     `🕒 <b>${L}</b> bu durağa bugün (${DAYS[day]}) yaklaşık şu saatlerde gelir:`,
     next.length ? `Sıradaki: ${next.join(", ")}` : "Bugün bu durağa gelecek sefer kalmadı.",
@@ -276,9 +339,11 @@ async function passText(ctx, id, line, arrivals) {
   const known = passes[key] ? [{ run: passes[key][0], min: passes[key][1] }] : null;
   const seen = arrivals.filter((a) => plain(a.code) === line).map((a) => ({ min: a.min, run: RUN[a.dir] }));
   let guesses = known;
+  let route = null;
   if (!guesses) {
     try {
-      guesses = routeGuess(await fetchRoute(ctx, line), String(id));
+      route = await fetchRoute(ctx, line);
+      guesses = routeGuess(route, String(id));
     } catch (err) {
       console.error("hat güzergâhı alınamadı", err?.message);
       return formatTimetable(line, table, ctx.now);
@@ -290,15 +355,23 @@ async function passText(ctx, id, line, arrivals) {
     }
   }
   const p = trParts(ctx.now);
-  const live = seen.length ? measure(runs, guesses, p.hh * 60 + p.mm, seen) : null;
+  const nowMin = p.hh * 60 + p.mm;
+  const save = () => ctx.kv.put(PASS_KEY, JSON.stringify(passes)).catch((err) => console.error("yol süresi saklanamadı", err?.message));
+  const live = seen.length ? measure(runs, guesses, nowMin, seen) : null;
   if (live) {
     const old = known?.[0];
     const min = old && old.run === live.run ? Math.round((old.min + live.min) / 2) : live.min;   // tek bir gecikme her şeyi kaydırmasın
     passes[key] = [live.run, min, ctx.now];
-    await ctx.kv.put(PASS_KEY, JSON.stringify(passes)).catch((err) => console.error("yol süresi saklanamadı", err?.message));
+    await save();
     return formatPasses(line, runs, [live], ctx.now, "canli", day);
   }
-  return formatPasses(line, runs, guesses, ctx.now, known ? "olcum" : "tahmin", day);
+  const google = known ? null : await googlePass(ctx, route, id, line, runs, guesses, nowMin);
+  if (google) {
+    passes[key] = [google.run, google.min, ctx.now, "google"];   // canlı ölçüm gelince "google" düşer
+    await save();
+    return formatPasses(line, runs, [google], ctx.now, "google", day);
+  }
+  return formatPasses(line, runs, guesses, ctx.now, known ? (passes[key][3] ?? "olcum") : "tahmin", day);
 }
 
 async function timetableText(ctx, line) {

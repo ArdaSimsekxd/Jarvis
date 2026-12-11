@@ -740,6 +740,8 @@ function context(env, now = Date.now(), origin = null) {
     cargoKey: env.TRACK17_KEY || null,
     // Panelin sesi (Google Chirp 3 HD Türkçe). Anahtar yoksa panel telefonun kendi sesiyle okur.
     tts: env.GOOGLE_TTS_KEY ? (text, voice) => cloudSpeech(fetch, env.GOOGLE_TTS_KEY, text, voice) : null,
+    // Otobüsün durağa geliş saati Google Haritalar'dan (Routes API); aynı anahtar, projede Routes API de açık olmalı.
+    mapsKey: env.GOOGLE_TTS_KEY || null,
     // Bilgisayar bağlantısı (Windows'taki Jarvis programı)
     pc: env.PC ? {
       call: (op, body) => pcCall(env, op, body),

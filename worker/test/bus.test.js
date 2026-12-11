@@ -224,6 +224,50 @@ test("otobüs: hattın durağa geliş saati kalkış + yol süresi; canlı otob�
   assert.match(formatPasses("250", [["06:40"]], [{ run: 0, min: 20 }], MON), /Bugün bu durağa gelecek sefer kalmadı\.\n07:00\n/);
 });
 
+test("otobüs: ölçülmemiş durakta yol süresi Google Haritalar'ın saatinden alınır", async () => {
+  const ROUTE = [mapStop("HUNAT 1", "14", "38.720008", "35.490761"), LINE_448[2], LINE_448[1], LINE_448[0]];   // 7548'e ~14 dk
+  const map = (url) => ({ status: 200, body: url.includes("lineId=250&directions=1") ? ROUTE : [] });
+  const hours = { status: 200, body: hoursHtml(["12:40", "13:40", "14:40", "21:25", "06:15", "13:15"].map((t) => [t, "", ""])) };
+  const MON = NOW + 24 * 3600 * 1000;   // pazartesi 13:12: tahmine göre 13:40 kalkışı 13:54'te gelir, Google'a 13:44 çıkışı sorulur
+  const step = (nameShort, lat, lng, time) => ({ transitDetails: { transitLine: { nameShort }, stopDetails: { departureStop: { location: { latLng: { latitude: lat, longitude: lng } } }, departureTime: time } } });
+  const GOOGLE = { routes: [
+    { legs: [{ steps: [{}, step("448", 38.74069, 35.47643, "2026-11-23T10:46:00Z")] }] },   // başka hat
+    { legs: [{ steps: [step("250", 38.7200, 35.4907, "2026-11-23T10:41:00Z")] }] },         // 250 ama başka durak (Hunat)
+    { legs: [{ steps: [{}, step("250", 38.74069, 35.47643, "2026-11-23T10:57:00Z")] }] },   // 13:57: kalkıştan 17 dk sonra
+  ] };
+  const ask = async ({ kv, google = { status: 200, body: GOOGLE }, mapsKey = "anahtar", store = new Map() }) => {
+    const c = { ...fakeCtx({ kv, routes: { [MAP]: map, [HOURS]: hours, "https://routes.googleapis.com/": google } }), now: MON, mapsKey };
+    c.cache = { get: async (k) => store.get(k) ?? null, put: async (k, v) => { store.set(k, v); } };
+    return [await cmdOtobus("7548 250", c), c.calls.filter((x) => x.url.startsWith("https://routes.googleapis.com/"))];
+  };
+
+  const kv = fakeKv();
+  let [text, calls] = await ask({ kv });
+  assert.match(text, /Sıradaki: 13:57, 14:57, 21:42\n12:57 13:57 14:57 21:42\n<i>Kalkıştan ~17 dk sonra; Google Haritalar'daki tarifeye göre\.<\/i>/);
+  assert.equal(calls.length, 1);
+  const body = JSON.parse(calls[0].init.body);
+  assert.equal(calls[0].init.headers["X-Goog-Api-Key"], "anahtar");
+  assert.equal(body.departureTime, "2026-11-23T10:44:00.000Z");
+  assert.deepEqual([body.origin.location.latLng.latitude, body.destination.location.latLng.latitude], [38.740691996, 38.742777], "7548'den güzergâhın ilerisine");
+  assert.deepEqual(JSON.parse(kv.values.get(PASS_KEY))["7548:250"], [0, 17, MON, "google"]);
+  // Sonraki soru saklananı kullanır, Google'a yeniden gitmez
+  [text, calls] = await ask({ kv });
+  assert.match(text, /Kalkıştan ~17 dk sonra; Google Haritalar'daki tarifeye göre/);
+  assert.equal(calls.length, 0);
+
+  // Anahtar yoksa Google'a gidilmez, mesafe tahmini kalır
+  [text, calls] = await ask({ kv: fakeKv(), mapsKey: null });
+  assert.match(text, /Kalkıştan ~14 dk sonra; güzergâha göre tahmin/);
+  assert.equal(calls.length, 0);
+  // Google saat vermezse (ya da hata verirse) tahmin kalır, saklanmaz ve bir gün yeniden sorulmaz
+  const store = new Map(), empty = fakeKv();
+  [text, calls] = await ask({ kv: empty, store, google: { status: 403, body: {} } });
+  assert.match(text, /güzergâha göre tahmin/);
+  assert.equal(empty.values.has(PASS_KEY), false);
+  [, calls] = await ask({ kv: empty, store });
+  assert.equal(calls.length, 0, "bir gün içinde yeniden sorulmaz");
+});
+
 test("otobüs: site cevap vermezse duraklar aynı anda beklenir, tek cümle söylenir", async () => {
   let open = 0, peak = 0;
   const kv = fakeKv({ [BUS_KEY]: JSON.stringify({ stops: [{ id: "7548", label: "okul" }, { id: "449", label: "ev" }] }) });
