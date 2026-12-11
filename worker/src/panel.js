@@ -138,6 +138,18 @@ export function announcementCards(stream, courses) {
   return mailList(anns);
 }
 
+// Tarih notunun bulunduğu mail ya da duyuru (paneldeki kimliği), panelde hâlâ açılabiliyorsa. Mail ajanı yalnız son
+// mailleri saklar; listeden düşen mail açılamaz. Eski notlarda kimlik yok: kaynak yazısındaki konudan aranır.
+export function mailOf(note, mails) {
+  const id = String(note?.src ?? "");
+  if (ANN_ID.test(id)) return id;
+  const list = (Array.isArray(mails) ? mails : []).filter((m) => m && typeof m === "object" && m.uid !== undefined);
+  if (id) return list.some((m) => String(m.uid) === id) ? id : null;
+  const from = /\. Kaynak: mail · ([\s\S]+)$/.exec(String(note?.text ?? ""))?.[1];
+  const hit = from && list.find((m) => String(m.subject ?? "").trim() && from.includes(String(m.subject).trim()));
+  return hit ? String(hit.uid) : null;
+}
+
 // Mailler ve duyurular tek listede, yeniden eskiye
 export function mergeMailCards(mails, anns) {
   return [...(mails ?? []), ...(anns ?? [])].sort((a, b) => (b.at ?? 0) - (a.at ?? 0)).slice(0, MAIL_CARD);
@@ -224,11 +236,17 @@ export async function buildPanel(ctx, src) {
     const ani = aniSummary(await loadAni(ctx.kv), now);
     const fitness = fitnessBookings(fit, now);   // siteden elle alınanlar dahil
     const p = trParts(now);
+    const byId = new Map(mem.notes.map((n) => [n.id, n]));
+    const linked = (x) => {   // tarih satırına bulunduğu mail ("MAİLİ GÖSTER")
+      const n = byId.get(x.id);
+      const mail = n?.kind === "tarih" ? mailOf(n, mails?.mails) : null;
+      return mail ? { ...x, mail } : x;
+    };
     return {
       lessons: lessonDays(ctx.schedule, now, names),
-      upcoming: upcomingItems({ notes: mem.notes, reminders, fitness }, now),
+      upcoming: upcomingItems({ notes: mem.notes, reminders, fitness }, now).map(linked),
       reminders: reminderItems(reminders, now),
-      dates: dateSuggestions(mem.notes, reminders, now),
+      dates: dateSuggestions(mem.notes, reminders, now).map(linked),
       aklimda,
       ani,
       mails: mailList(mails?.mails),

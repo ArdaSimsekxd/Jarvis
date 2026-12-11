@@ -382,7 +382,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
 .datebox .subhead { margin-top: 0; }
 .mail b { display: block; font-weight: 600; }
 .mailpre { margin-top: 6px; font-size: 14px; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.mail .mini { margin-top: 10px; }
+.mail .mini, .mini.src { margin-top: 10px; }
 .mailtext { margin-top: 10px; padding: 4px 0 4px 14px; border-left: 2px solid var(--sig-line); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.6; max-height: 60vh; overflow-y: auto; animation: rise .4s var(--out); }
 
 /* bilgisayar: tuş takımı */
@@ -1483,7 +1483,9 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
       if (u.kind === "hatirlatma" && u.key) w.appendChild(delButton("/panel/reminder", { key: u.key }));
       if (u.kind === "tarih" && u.id) w.appendChild(delButton("/panel/date", { id: u.id }));
       if (u.kind === "fitness" && u.date) w.appendChild(delButton("/panel/fitness", { date: u.date }));   // sitede iptal edilir
-      ul.appendChild(row(dayLabel(u.at), w, u.allDay ? "" : fTime.format(new Date(u.at)) + " · " + left(u.at)));
+      var li = row(dayLabel(u.at), w, u.allDay ? "" : fTime.format(new Date(u.at)) + " · " + left(u.at));
+      if (u.mail) sourceMail(li, u.mail);
+      ul.appendChild(li);
     });
     box.appendChild(ul);
     $("cUpcoming").textContent = data.upcoming.length + " kayıt";
@@ -1894,7 +1896,9 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
           .catch(function (err) { b.disabled = false; b.textContent = "Hatırlat"; b.title = err.message || "Kurulamadı, yeniden dene"; });
       });
       w.appendChild(b);
-      ul.appendChild(row(dayLabel(d.at), w, (d.allDay ? "" : fTime.format(new Date(d.at)) + " · ") + left(d.at) + (d.source ? " · " + d.source : "")));
+      var li = row(dayLabel(d.at), w, (d.allDay ? "" : fTime.format(new Date(d.at)) + " · ") + left(d.at) + (d.source ? " · " + d.source : ""));
+      if (d.mail) sourceMail(li, d.mail);
+      ul.appendChild(li);
     });
     wrap.appendChild(ul);
     box.appendChild(wrap);
@@ -1932,7 +1936,9 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
     box.appendChild(el("div", "mailtext", m.text || "(Bu mailde yazı yok.)"));
     if (m.files && m.files.length) box.appendChild(el("div", "sub", "Ek: " + m.files.join(", ")));
   }
-  function openMail(m, box, btn) {
+  // open: hangi mailler açık (kart ya da tarih satırları), closed: kapalıyken düğmenin yazısı
+  function openMail(m, box, btn, open, closed) {
+    open = open || mailOpen; closed = closed || "DEVAMINI GÖSTER";
     if (mailBody[m.id]) { fillMail(box, mailBody[m.id]); btn.textContent = "KISALT"; return; }
     btn.disabled = true; btn.textContent = "…";
     fetch("/panel/mail?id=" + encodeURIComponent(m.id), { headers: { Authorization: "Bearer " + key }, cache: "no-store" })
@@ -1940,13 +1946,32 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
       .then(function (full) {
         mailBody[m.id] = full;
         btn.disabled = false;
-        if (mailOpen[m.id]) { fillMail(box, full); btn.textContent = "KISALT"; }
+        if (open[m.id]) { fillMail(box, full); btn.textContent = "KISALT"; }
       })
       .catch(function (err) {
-        mailOpen[m.id] = false; btn.disabled = false; btn.textContent = "DEVAMINI GÖSTER";
+        open[m.id] = false; btn.disabled = false; btn.textContent = closed;
+        btn.setAttribute("aria-expanded", "false");
         box.textContent = "";
         box.appendChild(el("div", "empty", err.message || "Mail açılamadı, biraz sonra yeniden dene."));
       });
+  }
+  // Tarihin bulunduğu mail ya da duyuru: satırın altında tamamı açılır (Yaklaşanlar ve Hatırlatmalar)
+  var srcOpen = {};
+  function sourceMail(li, id) {
+    var closed = /^c\d+-\d+$/.test(id) ? "DUYURUYU GÖSTER" : "MAİLİ GÖSTER";
+    var b = el("button", "mini src", closed), body = el("div"), m = { id: id };
+    b.type = "button";
+    b.setAttribute("aria-expanded", String(Boolean(srcOpen[id])));
+    b.addEventListener("click", function () {
+      srcOpen[id] = !srcOpen[id];
+      b.setAttribute("aria-expanded", String(srcOpen[id]));
+      if (srcOpen[id]) return openMail(m, body, b, srcOpen, closed);
+      body.textContent = "";
+      b.textContent = closed;
+    });
+    li.lastChild.appendChild(b);
+    li.lastChild.appendChild(body);
+    if (srcOpen[id]) openMail(m, body, b, srcOpen, closed);
   }
   function renderMails(data) {
     var box = $("mails"), ul = el("ul", "list"), list = data.mails || [];

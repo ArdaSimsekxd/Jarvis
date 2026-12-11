@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import vm from "node:vm";
 import {
-  MAX_PANEL_AUDIO, PANEL_KEY, announcementCards, buildPanel, cmdPanel, isWav, greeting, handlePanel, homeworkItems, lessonDays, mailList, menuItems, upcomingItems,
+  MAX_PANEL_AUDIO, PANEL_KEY, announcementCards, buildPanel, cmdPanel, isWav, greeting, handlePanel, homeworkItems, lessonDays, mailList, mailOf, menuItems, upcomingItems,
 } from "../src/panel.js";
 import { PANEL_HTML, PANEL_VERSION } from "../src/panel_page.js";
 import { parseSchedule, trToMs } from "../src/logic.js";
@@ -373,6 +373,25 @@ test("panel: maillerde bulunan tarihe 🔔 ile hatırlatma kurulur, kendiliğind
   assert.equal(again.status, 409, "ikinci kez kurulmaz");
   assert.deepEqual((await (await handlePanel(req("/panel/api", { key: "dogru-anahtar" }), ctx, src)).json()).dates, [], "kurulunca listeden düşer");
   assert.equal((await handlePanel(req("/panel/date", { method: "POST", key: "dogru-anahtar", body: { id: 99 } }), ctx, SRC)).status, 400);
+});
+
+test("panel: tarih satırına bulunduğu mail gelir, mail artık listede yoksa gelmez", async () => {
+  assert.equal(mailOf({ src: "7" }, [{ uid: 7 }]), "7");
+  assert.equal(mailOf({ src: "8" }, [{ uid: 7 }]), null, "mail ajanının listesinden düşmüş");
+  assert.equal(mailOf({ src: "c1-55" }, []), "c1-55", "duyuru Canvas'tan okunur");
+  const old = "Genç Akademi: Cumartesi 12.12. Kaynak: mail · Öğrenci Dekanlığı · 22. Genç Akademi Etkinliği / 22nd Genç Akademi Event";
+  assert.equal(mailOf({ text: old }, [{ uid: 3, subject: "Başka" }, { uid: 9, subject: "22. Genç Akademi Etkinliği / 22nd Genç Akademi Event" }]), "9", "eski not: konudan bulunur");
+  assert.equal(mailOf({ text: "X: Cuma. Kaynak: Canvas duyurusu · S" }, [{ uid: 7, subject: "S" }]), null);
+  assert.equal(mailOf({ text: "X: Cuma. Kaynak: mail · B · " }, [{ uid: 7, subject: "" }]), null, "konusuz mail her şeye uymaz");
+
+  const { ctx } = panelCtx();   // mail ajanının listesinde 7 numaralı mail var (konu "S")
+  await ctx.kv.put("mem:notes", JSON.stringify({ notes: [
+    { id: 3, kind: "tarih", day: "2026-11-27", title: "Etkinlik", text: "Etkinlik: Cuma 27.11. Kaynak: mail · B · S", src: "7" },
+    { id: 4, kind: "tarih", day: "2026-11-28", title: "Başka", text: "Başka: Cumartesi 28.11. Kaynak: mail · C · Eski konu" },
+  ] }));
+  const data = await (await handlePanel(req("/panel/api", { key: "dogru-anahtar" }), ctx, SRC)).json();
+  assert.deepEqual(data.dates.map((d) => [d.id, d.mail]), [[3, "7"], [4, undefined]]);
+  assert.deepEqual(data.upcoming.filter((u) => u.kind === "tarih").map((u) => [u.id, u.mail]), [[3, "7"], [4, undefined]]);
 });
 
 test("panelden yalnızca güvenli bilgisayar işleri yapılır", async () => {
