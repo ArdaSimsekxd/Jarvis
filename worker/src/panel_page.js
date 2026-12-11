@@ -900,6 +900,9 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
     // Fizik: her parçacık yerine bir yayla çekilir, imleç yakınındakileri iter (biraz da döndürür ve sürükler)
     var px = 0, py = 0, pOn = false, pvx = 0, pvy = 0, down = null, moved = false;
     var lvl = 0, lvlT = 0, think = 0, R = 50, K = 0.045, DAMP = 0.86;
+    // Ses bantları (0..1): pes nefesi ve halkaları büyütür, orta halkalarda dönen bir dalga yapar, tiz parçacıkları titretir.
+    // Senin sesin (mikrofon) ya da Jarvis'in sesi (Google MP3) besler; besleme kesilirse kendiliğinden söner.
+    var vlo = 0, vmid = 0, vhi = 0, vloT = 0, vmidT = 0, vhiT = 0, vAt = 0;
     // Bakış (gzx, gzy: -1..1) ve nişan: look 0 boşta gezinir, 1 imlece bakar, 2 bir kutuya kilitlenir.
     // hold: basılan kutuya, yazılan mesaja ya da cevaba kısa bir süre bakma; bitince imleç bir kutunun üstünde değilse (over)
     // bakış serbest kalır. Yoksa Jarvis ilk cevaptan sonra oraya kilitli kalıyor, tarayan ışığı da dönmüyordu.
@@ -909,6 +912,8 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
       var b = document.body.classList, off = b.contains("j-off"), thinking = b.contains("j-think"), speaking = b.contains("j-speak");
       var mult = off ? 0.3 : thinking ? 4 : 1, i, q;
       lvl += ((b.contains("j-listen") ? lvlT : 0) - lvl) * 0.25;
+      if (now - vAt > 250) vloT = vmidT = vhiT = 0;
+      vlo += (vloT - vlo) * (vloT > vlo ? 0.45 : 0.12); vmid += (vmidT - vmid) * (vmidT > vmid ? 0.5 : 0.14); vhi += (vhiT - vhi) * (vhiT > vhi ? 0.6 : 0.2);
       think += ((thinking ? 1 : 0) - think) * 0.08;
       // Boştayken bakış yavaşça gezinir; imleç Jarvis'in üstündeyse karşıya (sana) bakar
       var wx = tgx, wy = tgy;
@@ -926,10 +931,12 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
         gc[q] = Math.cos(rot[q]); gs[q] = Math.sin(rot[q]); gr[q] = 1; ga[q] = off ? 0.55 : 1;
       }
       ga[AIM] *= 0.2 + 0.8 * aimOn;
-      gr[TICKS] = 1 + lvl * 0.04; gr[SEG] = 1 + lvl * 0.07; gr[DOTS] = 1 + lvl * 0.05;
-      gr[BREATH] = 1 + lvl * 0.32 + (speaking ? 0.03 * Math.sin(now / 90) : 0.02 * Math.sin(now / 573));
+      var vOn = vlo + vmid + vhi > 0.01, sway = vOn ? 0 : 1;   // gerçek ses varken yapay salınım durur
+      gr[TICKS] = 1 + lvl * 0.04 + vlo * 0.06 + vmid * 0.05; gr[SEG] = 1 + lvl * 0.07 + vlo * 0.1; gr[DOTS] = 1 + lvl * 0.05 + vmid * 0.08;
+      gr[BREATH] = 1 + lvl * 0.32 + vlo * 0.5 + (speaking ? 0.03 * sway * Math.sin(now / 90) : 0.02 * Math.sin(now / 573));
       ga[THINK] = think; ga[SCAN] *= 1 - think * 0.5;
-      gr[GLOBE] = 1 + lvl * 0.12 + (speaking ? 0.025 * Math.sin(now / 90) : 0);
+      gr[GLOBE] = 1 + lvl * 0.12 + vlo * 0.22 + (speaking ? 0.025 * sway * Math.sin(now / 90) : 0);
+      flash = Math.max(flash, vhi * 0.25);
       // Kristal üstten hafif eğik görünür, baktığı yöne doğru döner
       var tl = -0.38 + gzy * 0.5, gC = Math.cos(tl), gS = Math.sin(tl), gL = rot[GLOBE] + gzx * 0.8, gM = 88 * gr[GLOBE], lC = Math.cos(gL), lS = Math.sin(gL);
       pvx *= 0.7; pvy *= 0.7;
@@ -938,7 +945,8 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
         var dep = DEPTH[gq];
         if (gq === TEXT) {
           tx = 200 + hx[i] + gzx * dep; ty = 200 + hy[i] + gzy * dep;
-          if (lvl > 0.02) { tx += Math.sin(now / 37 + rn[i] * 40) * lvl * 2.5; ty += Math.cos(now / 41 + rn[i] * 50) * lvl * 2.5; }
+          var jt2 = lvl * 2.5 + vhi * 4 + vmid * 1.5;
+          if (jt2 > 0.05) { tx += Math.sin(now / 37 + rn[i] * 40) * jt2; ty += Math.cos(now / 41 + rn[i] * 50) * jt2; }
         } else if (gq === GLOBE) {
           var X3 = gX[i] * lC + gZ[i] * lS, Y3 = gY[i], Z3 = gZ[i] * lC - gX[i] * lS;
           gdz[i] = Y3 * gS + Z3 * gC;
@@ -947,6 +955,11 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
           var m = gr[gq];
           // Baktığı kutunun yönünde halkalar hafifçe dışarı şişer
           if (aimOn > 0.02 && gq !== DUST && gq !== AIM) { var c = Math.cos(ha[i] + rot[gq] - aimA); if (c > 0) { c = c * c; m += aimOn * 0.04 * c * c * c; } }
+          // Sesle halkada dönen dalga (orta bant) ve tizde ince titreşim
+          if (vOn && gq !== AIM) {
+            m += vmid * 0.11 * (0.5 + 0.5 * Math.sin(ha[i] * 5 + now / 140 + gq)) + vlo * 0.03 * Math.sin(ha[i] * 3 - now / 260);
+            if (vhi > 0.03) m += vhi * 0.035 * Math.sin(now / 19 + rn[i] * 70);
+          }
           tx = 200 + (hx[i] * gc[gq] - hy[i] * gs[gq]) * m + gzx * dep; ty = 200 + (hx[i] * gs[gq] + hy[i] * gc[gq]) * m + gzy * dep;
         }
         var ax = (tx - x[i]) * K, ay = (ty - y[i]) * K;
@@ -1339,6 +1352,11 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
       // Dokunuş: dokunulan yerden dalga (klavyeyle basılınca ortadan)
       burst: function (ev) { var p = ev && ev.detail && typeof ev.clientX === "number" ? at(ev) : [200, 200]; burst(p[0], p[1], 11); },
       pulse: function () { burst(200, 200, 5); },
+      // Ses bantları (0..1) ve hece vurgusu (k > 0: ortadan dalga)
+      voice: function (lo, mid, hi, k) {
+        vloT = lo; vmidT = mid; vhiT = hi; vAt = performance.now();
+        if (k > 0) burst(200, 200, k);
+      },
       // Parmakla parçacıklarla oynandıysa dokunuş sayılmaz (konuşma başlamaz)
       dragged: function () { var m = moved; moved = false; return m; },
     };
@@ -2673,6 +2691,8 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
       if (rec !== me) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
       me.stream = stream;
       me.src = ac.createMediaStreamSource(stream);
+      // Çekirdek senin sesinle hareket etsin: frekans bantları her karede okunur (kayda dokunmaz)
+      try { me.an = ac.createAnalyser(); me.an.fftSize = 1024; me.an.smoothingTimeConstant = 0.55; me.src.connect(me.an); voiceFeed(me); } catch (e) { me.an = null; }
       me.node = ac.createScriptProcessor(4096, 1, 1);
       me.node.onaudioprocess = function (e) {
         if (rec !== me) return;
@@ -2700,6 +2720,67 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
       cleanup();
       micState("Mikrofon izni yok. iPhone'da Ayarlar > Safari > Mikrofon'dan izin ver, sonra yeniden dene.");
     });
+  }
+  // ---------- ses dalgası: çekirdek konuşan sesin pesi, ortası ve tiziyle hareket eder ----------
+  // Bantlar: pes 90-300 Hz (nefes), orta 300-2000 Hz (konuşmanın gövdesi), tiz 2-6 kHz (s, ş, ç). Hece vurgusu: ses
+  // birden yükselince ortadan bir dalga çıkar (en fazla 1/8 saniyede bir).
+  function voiceKick(st, e, now) {
+    var k = 0;
+    if (e > 0.18 && e > st.prev * 1.5 + 0.05 && now - st.kick > 125) { k = Math.min(7, 2 + e * 6); st.kick = now; }
+    st.prev = st.prev * 0.8 + e * 0.2;
+    return k;
+  }
+  function bandAvg(f, a, b) { var s = 0; for (var i = a; i < b; i++) s += f[i]; return s / (b - a) / 255; }
+  function voiceFeed(me) {
+    var f = new Uint8Array(me.an.frequencyBinCount), hz = me.ac.sampleRate / me.an.fftSize, st = { prev: 0, kick: 0 };
+    var b = function (h) { return Math.max(1, Math.min(f.length, Math.round(h / hz))); };
+    var L0 = b(90), L1 = b(300), M1 = b(2000), H1 = b(6000);
+    (function tick(now) {
+      if (rec !== me || !me.an) return;
+      me.an.getByteFrequencyData(f);
+      // Bantların ham değeri küçük: konuşma sesi 0..1'e yayılsın diye yükseltilir, oda gürültüsü düşülür
+      var lo = Math.min(1, Math.max(0, bandAvg(f, L0, L1) - 0.18) * 2.2), mid = Math.min(1, Math.max(0, bandAvg(f, L1, M1) - 0.12) * 2.6),
+        hi = Math.min(1, Math.max(0, bandAvg(f, M1, H1) - 0.06) * 3.2);
+      core.voice(lo, mid, hi, voiceKick(st, (lo + mid) / 2, now));
+      requestAnimationFrame(tick);
+    })(performance.now());
+  }
+  // Jarvis'in Google sesi: MP3 çalmadan önce çözülüp 20 ms'lik dilimlerin bantları çıkarılır; çalarken o anın dilimi
+  // çekirdeğe verilir. Ses yolu değişmez (iPhone'da ses öğesi Web Audio'ya bağlanınca sessiz kalabiliyor).
+  function voiceTrack(mp3) {
+    var AC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    if (!AC || !player) return;
+    var bytes;
+    try { bytes = b64ToBytes(mp3).buffer; } catch (e) { return; }
+    var oc = new AC(1, 1, 22050), done = function (buf) { playEnvelope(voiceEnvelope(buf), player.src); };
+    try { var p = oc.decodeAudioData(bytes, done, function () {}); if (p && p.catch) p.catch(function () {}); } catch (e) {}
+  }
+  function voiceEnvelope(buf) {
+    var d = buf.getChannelData(0), r = buf.sampleRate, win = Math.round(r * 0.02), out = [], lp = 0, lp2 = 0;
+    var aL = 1 - Math.exp(-2 * Math.PI * 300 / r), aH = 1 - Math.exp(-2 * Math.PI * 2000 / r);
+    for (var i = 0; i + win <= d.length; i += win) {
+      var sl = 0, sm = 0, sh = 0;
+      for (var j = i; j < i + win; j++) {
+        var v = d[j];
+        lp += aL * (v - lp); lp2 += aH * (v - lp2);   // pes: 300 Hz altı, orta: 300-2000, tiz: 2000 üstü
+        sl += lp * lp; sm += (lp2 - lp) * (lp2 - lp); sh += (v - lp2) * (v - lp2);
+      }
+      out.push([Math.sqrt(sl / win), Math.sqrt(sm / win), Math.sqrt(sh / win)]);
+    }
+    // En yüksek dilime göre ölçeklenir: her ses ve hızda çekirdek aynı genişlikte hareket eder
+    var mx = [0.001, 0.001, 0.001];
+    out.forEach(function (o) { for (var q = 0; q < 3; q++) mx[q] = Math.max(mx[q], o[q]); });
+    return out.map(function (o) { return [o[0] / mx[0], o[1] / mx[1], o[2] / mx[2]]; });
+  }
+  function playEnvelope(env, src) {
+    if (!env.length) return;
+    var st = { prev: 0, kick: 0 }, until = performance.now() + env.length * 20 + 8000;   // çalmazsa döngü kendiliğinden biter
+    (function tick(now) {
+      if (player.src !== src || player.paused && player.currentTime > 0 || player.ended || now > until) return;
+      var o = env[Math.min(env.length - 1, Math.floor(player.currentTime / 0.02))];
+      if (!player.paused) core.voice(o[0] * 0.9, o[1] * 0.85, o[2] * 0.7, voiceKick(st, (o[0] + o[1]) / 2 * 0.8, now));
+      requestAnimationFrame(tick);
+    })(performance.now());
   }
   // Mikrofona gelen sesin düzeyi: mikrofon tuşunun halkası ve Jarvis'in çevresindeki halka gerçek sesle büyür
   function meter(v) {
@@ -2947,6 +3028,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
       player.onended = function () { end(); };
       player.onerror = fallback;
       player.src = "data:audio/mpeg;base64," + mp3;
+      voiceTrack(mp3);
       var p = player.play();
       if (p && p.catch) p.catch(fallback);
       sayTimer = setTimeout(end, 5000 + text.length * 110);   // bitiş haberi gelmezse
