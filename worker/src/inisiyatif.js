@@ -85,7 +85,7 @@ export function snapshot(d) {
   const rem = d.reminders.filter((r) => r.at >= now && r.at < now + 2 * DAY);
   lines.push(`Hatırlatmalar (48 saat): ${rem.length ? rem.slice(0, 6).map((r) => `${when(r.at, now)} ${cut(r.text, 80)}`).join("; ") : "yok"}`);
   const until = dateKey(now + 14 * DAY), from = dateKey(now);
-  const dates = d.notes.filter((n) => n.kind === "tarih" && n.day && n.day >= from && n.day <= until)
+  const dates = d.notes.filter((n) => n.kind === "tarih" && n.day && (n.until || n.day) >= from && n.day <= until)
     .sort((a, b) => (a.day < b.day ? -1 : 1)).slice(0, 5)
     .map((n) => cut(String(n.text ?? "").replace(/\. Kaynak: [\s\S]*$/, ""), 120));
   if (dates.length) lines.push(`Mail ve duyurulardan bulunan tarihler (14 gün): ${dates.join("; ")}`);

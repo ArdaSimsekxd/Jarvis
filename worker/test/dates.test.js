@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   SEEN_KEY, announcementItems, cmdTarihler, dateSuggestions, htmlText, isDuplicate, isScanTime, mailItems, noteEvent, parseEvents,
-  reminderTimes, scanDates,
+  remindNote, reminderTimes, scanDates, whenText,
 } from "../src/dates.js";
 import { MEMORY_KEY, cmdHafiza, loadMemory } from "../src/memory.js";
 import { MAIL_KEY, trParts, trToMs } from "../src/logic.js";
@@ -184,6 +184,65 @@ test("yapay zekâ cevap vermezse mail sonra yeniden denenir, 3 denemeden sonra b
   await scanDates(ctx, { force: true });
   assert.equal(ctx.asked.length, calls);
   assert.equal(ctx.sent.length, 0);
+});
+
+test("birden çok gün süren olay tek kayıttır: model bitiş günü verir, günleri ayrı yazarsa birleştirilir", () => {
+  const ev = (list) => parseEvents(JSON.stringify({ olaylar: list }), NOW);
+  const [ga] = ev([{ ne: "22. Genç Akademi Etkinliği", tarih: "2026-12-12", bitis: "2026-12-13", saat: "10:00" }]);
+  assert.equal(ga.day, "2026-12-12");
+  assert.equal(ga.until, "2026-12-13");
+  assert.equal(whenText(ga), "Cumartesi 12.12 10:00 – Pazar 13.12");
+  for (const bitis of ["", "2026-12-12", "2026-12-11", "2026-12-31", "2026-13-01"]) {
+    assert.equal(ev([{ ne: "X", tarih: "2026-12-12", bitis }])[0].until, undefined, `bitiş "${bitis}" sayılmaz`);
+  }
+
+  // Model aynı olayın günlerini ayrı yazmış (ekran görüntüsündeki durum): aynı ad, art arda günler -> tek olay
+  const split = ev([
+    { ne: "22. Genç Akademi Etkinliği", tarih: "2026-12-13", saat: "" },
+    { ne: "VI. Sosyal Psikoloji Kongresi", tarih: "2026-12-12", saat: "" },
+    { ne: "22. Genç Akademi Etkinliği", tarih: "2026-12-12", saat: "" },
+    { ne: "Quiz 1", tarih: "2026-12-15", saat: "" },
+  ]);
+  assert.deepEqual(split.map((e) => [e.what, e.day, e.until]), [
+    ["VI. Sosyal Psikoloji Kongresi", "2026-12-12", undefined],
+    ["22. Genç Akademi Etkinliği", "2026-12-12", "2026-12-13"],
+    ["Quiz 1", "2026-12-15", undefined],
+  ], "birleşince yer açılır: dördüncü olay da sığar");
+  assert.equal(ev([{ ne: "Kongre", tarih: "2026-12-12" }, { ne: "Kongre", tarih: "2026-12-13" }, { ne: "Kongre", tarih: "2026-12-14" }])[0].until, "2026-12-14");
+  assert.equal(ev([{ ne: "Quiz 1", tarih: "2026-12-12" }, { ne: "Quiz 2", tarih: "2026-12-13" }]).length, 2, "sayıları farklı adlar ayrı olay");
+  assert.equal(ev([{ ne: "Kongre", tarih: "2026-12-12" }, { ne: "Kongre", tarih: "2026-12-14" }]).length, 2, "arada boş gün varsa ayrı");
+
+  // Çakışan günlerde aynı olay yeniden kaydedilmez
+  const note = { id: 9, kind: "tarih", day: "2026-12-12", until: "2026-12-13", title: "22. Genç Akademi Etkinliği", text: "" };
+  assert.equal(isDuplicate({ what: "22. Genç Akademi Etkinliği", day: "2026-12-13" }, [note]), true);
+  assert.equal(isDuplicate({ what: "22. Genç Akademi Etkinliği", day: "2026-12-14" }, [note]), false);
+  assert.equal(isDuplicate({ what: "Genç Akademi etkinliği", day: "2026-12-11", until: "2026-12-12" }, [{ ...note, until: undefined }]), true);
+});
+
+test("birden çok gün süren olay: kaydedilir, son günü geçene kadar listede kalır, hatırlatma ilk güne kurulur", async () => {
+  const ctx = fakeCtx([JSON.stringify({ olaylar: [
+    { ne: "22. Genç Akademi Etkinliği", tarih: "2026-12-12", saat: "" },
+    { ne: "22. Genç Akademi Etkinliği", tarih: "2026-12-13", saat: "" },
+  ] })]);
+  await ctx.kv.put(MAIL_KEY, JSON.stringify({ mails: [
+    { uid: 41, from: "Öğrenci Dekanlığı", subject: "22. Genç Akademi", at: NOW - 3600000, text: "Etkinlik 12-13 Aralık'ta iki gün sürecek." },
+  ] }));
+  assert.equal(await scanDates(ctx), 1);
+  assert.match(ctx.asked[0].messages[0].content, /TEK olaydır[\s\S]*"bitis"/);
+  const [n] = (await loadMemory(ctx.kv)).notes;
+  assert.deepEqual([n.day, n.until], ["2026-12-12", "2026-12-13"]);
+  assert.match(n.text, /^22\. Genç Akademi Etkinliği: Cumartesi 12\.12 – Pazar 13\.12\. Kaynak: mail/);
+  assert.match(ctx.sent[0], /Genç Akademi Etkinliği<\/b>: Cumartesi 12\.12 – Pazar 13\.12/);
+  assert.equal(noteEvent(n).until, "2026-12-13");
+
+  const r = await remindNote(ctx, n.id, []);
+  assert.deepEqual(r.times.map((t) => hhmm(t.at)), ["9.12 9:00", "11.12 9:00", "12.12 9:00"], "hatırlatmalar ilk güne göre");
+  assert.match(ctx.reminders.list[0].text, /Cumartesi 12\.12 – Pazar 13\.12/);
+
+  ctx.now = trToMs(2026, 12, 13, 10, 0);   // ikinci gün: hâlâ listede
+  assert.match(await cmdTarihler("", ctx), /Genç Akademi Etkinliği: Cumartesi 12\.12 – Pazar 13\.12/);
+  ctx.now = trToMs(2026, 12, 14, 10, 0);
+  assert.match(await cmdTarihler("", ctx), /yaklaşan bir tarih yok/);
 });
 
 test("benzer olay tespiti ve /tarihler listesi", async () => {

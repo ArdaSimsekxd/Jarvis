@@ -80,8 +80,8 @@ export function upcomingItems({ notes = [], reminders = [], fitness = [] }, nowM
   const today = dateKey(nowMs);
   const items = [];
   for (const n of notes) {
-    if (n.kind !== "tarih" || !n.day || n.day < today) continue;
-    const [y, m, d] = n.day.split("-").map(Number);
+    if (n.kind !== "tarih" || !n.day || (n.until || n.day) < today) continue;
+    const [y, m, d] = (n.day < today ? today : n.day).split("-").map(Number);   // süren olay bugünün satırında
     items.push({ kind: "tarih", id: n.id, at: trToMs(y, m, d, 12, 0), allDay: true, text: String(n.text ?? "").replace(/\. Kaynak: [\s\S]*$/, "").slice(0, 160) });
   }
   for (const r of reminders) {
