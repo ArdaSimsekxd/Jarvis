@@ -10,7 +10,8 @@ import { trToMs } from "../src/logic.js";
 
 const NOW = trToMs(2026, 11, 22, 13, 12);
 const ARRIVE = `${BASE}/OtobusTramvayHatlari/DurakDetay?DurakID=`;
-const SEARCH = `${BASE}/OtobusTramvayHatlari/DurakListInp/`;
+const SEARCH = `${BASE}/DurakListInp/`;
+const NUMBER = `${BASE}/OtobusTramvayHatlari/AracNeZamanGelecek/`;
 const MAP = `${BASE}/OtobusTramvayHatlari/OtobusDuraklariHaritaJSON`;
 const AGU = { lat: 38.740692, lon: 35.476428 };
 
@@ -51,6 +52,7 @@ function fakeCtx({ kv = fakeKv(), routes = {}, answers = null } = {}) {
   const all = {
     [ARRIVE]: { status: 200, body: ARRIVALS },
     [SEARCH]: { status: 200, body: SEARCH_7548 },
+    [NUMBER]: { status: 200, body: SEARCH_7548 },
     [MAP]: (url) => ({ status: 200, body: url.includes("lineId=448&") ? LINE_448 : [] }),
     [HOURS]: { status: 200, body: HOURS_250 },
     ...routes,
@@ -110,7 +112,10 @@ test("otobüs: durak numarasıyla sorulur, adı siteden gelir, hatların durakla
   assert.equal(arrive.init.method, undefined, "GET");
   assert.equal(arrive.init.headers["Content-Type"], undefined);
   assert.equal(arrive.init.headers["X-Requested-With"], "XMLHttpRequest");
-  assert.equal(ctx.calls.find((c) => c.url.startsWith(SEARCH)).init.body, JSON.stringify({ Search: "7548" }));
+  const byNo = ctx.calls.find((c) => c.url.startsWith(NUMBER));
+  assert.equal(byNo.url, `${NUMBER}007548`, "site gibi başına 00");
+  assert.equal(byNo.init.method, "POST");
+  assert.equal(byNo.init.body, "");
   const maps = ctx.calls.filter((c) => c.url.startsWith(MAP)).map((c) => c.url.slice(MAP.length));
   assert.deepEqual(maps.slice(0, 2), ["?lineId=448&directions=1", "?lineId=448&directions=2"]);
   assert.equal(maps.length, 12, "duraktaki 6 hattın hepsi hemen öğrenilir");
@@ -142,6 +147,9 @@ test("otobüs: belli bir hat sorulunca yalnız o hat, dakika ve saatiyle", async
   // Tarife alınamazsa canlı bilgi yine gelir
   const down = fakeCtx({ routes: { [HOURS]: { status: 500, body: "" } } });
   assert.match(await cmdOtobus("7548 485", down), /13 dk \(13:25\)[^]*485 hattının tarifesini Kayseri Ulaşım'dan şu an alamadım\./);
+  // Canlı veri (DurakDetay) 500 dönerse hat sorusu boş kalmaz, tarife gösterilir
+  const noLive = fakeCtx({ routes: { [ARRIVE]: { status: 500, body: null } } });
+  assert.match(await cmdOtobus("7548 250", noLive), /canlı geliş bilgisini şu an vermiyor; tarifeye göre:\n\n[^]*250/);
 });
 
 test("otobüs: hattın tarifesi okunur, bugünün günü ve sıradaki kalkış gösterilir", async () => {
@@ -301,9 +309,9 @@ test("otobüs: kaydet, adla sor, sil", async () => {
 
 test("otobüs: ad öğrenilmiş duraklardan gelir, test komutu ham cevabı gösterir", async () => {
   const kv = fakeKv({ [INDEX_KEY]: JSON.stringify({ stops: { 7548: ["Erkilet Blv 5 AGÜ", 38.74069, 35.47643] }, lines: {} }) });
-  const ctx = fakeCtx({ kv, routes: { [SEARCH]: { status: 404, body: null } } });
+  const ctx = fakeCtx({ kv, routes: { [NUMBER]: { status: 404, body: null } } });
   assert.match(await cmdOtobus("7548", ctx), /^🚌 <b>Erkilet Blv 5 AGÜ<\/b> \(7548\)/);
-  assert.equal(ctx.calls.filter((c) => c.url.startsWith(SEARCH)).length, 0);
+  assert.equal(ctx.calls.filter((c) => c.url.startsWith(NUMBER)).length, 0);
   const t = await cmdOtobus("test 7548", fakeCtx());
   assert.match(t, /<b>Geliş süreleri<\/b>: HTTP 200 · application\/json; charset=utf-8 · \d+ karakter\n<code>\[\{/);
   assert.match(t, /<b>Durak arama<\/b>: HTTP 200/);
@@ -312,7 +320,7 @@ test("otobüs: ad öğrenilmiş duraklardan gelir, test komutu ham cevabı göst
 test("otobüs: durak arama ve siteye ulaşılamazsa", async () => {
   const ctx = fakeCtx();
   assert.match(await cmdOtobus("ara agü", ctx), /🚏 <b>Duraklar<\/b> · "agü"\n<code>7548<\/code> Erkilet Bulv\. AGÜ 1/);
-  const down = fakeCtx({ routes: { [ARRIVE]: { status: 500, body: null }, [SEARCH]: { status: 500, body: null } } });
+  const down = fakeCtx({ routes: { [ARRIVE]: { status: 500, body: null }, [SEARCH]: { status: 500, body: null }, [NUMBER]: { status: 500, body: null } } });
   assert.match(await cmdOtobus("7548", down), /^🚌 <b>7548<\/b>: Kayseri Ulaşım'ın sitesi şu an cevap vermiyor/);
   assert.match(await cmdOtobus("ara agü", down), /ulaşamadım/);
 });
