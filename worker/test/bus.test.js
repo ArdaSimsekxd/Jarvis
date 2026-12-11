@@ -365,6 +365,22 @@ test("otobüs: uzaktaki bilinen durakta not düşülür", async () => {
   assert.match(text, /Bildiğim en yakın durak 560\u00a0m uzakta\. Yanındaki durağı henüz tanımıyor olabilirim/);
 });
 
+test("otobüs: arka planda alınamayan hat 6 saat beklenir, sıranın gerisi tıkanmaz", async () => {
+  const at = (h, mm) => trToMs(2026, 11, 22, h, mm);
+  const kv = fakeKv({ [INDEX_KEY]: JSON.stringify({ stops: {}, lines: {}, queue: ["250", "448"], probed: {} }) });
+  const map = (url) => (url.includes("lineId=250&") ? { status: 500, body: null } : { status: 200, body: LINE_448 });
+  const run = async (h, mm) => { const c = fakeCtx({ kv, routes: { [MAP]: map } }); c.now = at(h, mm); await crawlBus(c); return c.calls.map((x) => x.url); };
+  let urls = await run(14, 10);
+  assert.ok(urls.some((u) => u.includes("lineId=250&")) && urls.some((u) => u.includes("lineId=448&")));
+  let idx = JSON.parse(kv.values.get(INDEX_KEY));
+  assert.deepEqual(idx.queue, ["250"]);
+  assert.equal(idx.failed["250"], at(14, 10));
+  urls = await run(14, 20);
+  assert.ok(!urls.some((u) => u.includes("lineId=250&")), "6 saat dolmadan yeniden denenmez");
+  urls = await run(20, 10);
+  assert.ok(urls.some((u) => u.includes("lineId=250&")), "6 saat sonra yeniden denenir");
+});
+
 test("otobüs: arka plan taraması sıradaki hatları öğrenir, sonra durakları yoklar, bitince durur", async () => {
   const at = (mm) => trToMs(2026, 11, 22, 14, mm);
   const kv = fakeKv({ [BUS_KEY]: JSON.stringify({ stops: [{ id: "7548", label: "okul" }] }) });

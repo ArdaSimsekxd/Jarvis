@@ -320,7 +320,25 @@ export TELEGRAM_CHAT_ID=...
 python -m jarvis.agents.canvas_notifier
 ```
 
-Testler: `python -m unittest discover tests` ve `cd worker && node --test`
+Testler: `python -m unittest discover tests` ve `cd worker && node --test`. Her PR'da GitHub da ikisini çalıştırır (`tests.yml`); kırmızıysa birleştirme.
+
+Botu (Worker) bilgisayarında çalıştırmak için:
+
+```bash
+cd worker
+npx wrangler@4 login                  # bir kez; yapay zekâ Cloudflare'de çalıştığı için gerekir
+npx wrangler@4 dev --test-scheduled   # http://127.0.0.1:8787/panel
+```
+
+KV ve Durable Object yerelde, boş başlar; gerçek verine dokunmaz. Zamanlanmış işleri belirli bir saatte denemek için
+(ör. 11:07'deki kendini deneme), saati milisaniye olarak ver:
+
+```bash
+curl -X POST "http://127.0.0.1:8787/cdn-cgi/local/explorer/api/local/scheduled?worker=jarvis" \
+  -H 'Content-Type: application/json' -d '{"cron":"*/2 * * * *","scheduled_time":1797062820000}'
+```
+
+Windows'ta yerel çalışma zamanı Kayseri Ulaşım'a TLS hatasıyla bağlanamayabilir; Cloudflare'de bu sorun yok.
 
 ## Yapı
 
