@@ -198,9 +198,11 @@ export function formatTimetable(line, table, nowMs) {
 // hat sayfası HAT_YON=DEPARTURE'da ilk diziyi gösteriyor, haritayı DEPARTURE -> 1, ARRIVAL -> 2 diye istiyor.
 export const PASS_KEY = "otobus:gecis";   // { "durak:hat": [dizi, dakika, an] } ölçülen yol süreleri
 const RUN = { DEPARTURE: 0, ARRIVAL: 1 };   // canlı gelişin yönü -> tarife dizisi
-// shortcut: durak arası kuş uçuşu mesafe ve sabit hız; otobüs bir kez canlı görülünce yerine ölçülen süre geçer.
-// 11 km/sa: 10 Aralık 20:49'da 250'nin 20:25 kalkışı 3,7 km'de 25., 7,3 km'de 38. dakikadaydı.
-const KMH = 11;
+// shortcut: hattın hiçbir durağı ölçülmemişse durak arası kuş uçuşu mesafe ve sabit hız; ölçüm gelince o kullanılır.
+// 18 km/sa: 11 Aralık 19:40'ta 10 seyrek hatta yoldaki otobüslerin ortalama hızı 14-25 km/sa (ortanca ~18); 10 Aralık
+// 20:49'da 250'nin merkezden geçen yönü 11 km/sa. Hızlıdan yana hata otobüsü erken gösterir, kaçırtmaz.
+const KMH = 18;
+const PROBES = 5;   // durak ölçülmemişse hattın güzergâhından bakılan durak sayısı (her biri bir istek)
 const toMin = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 const clock = (m) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 
@@ -219,24 +221,72 @@ export async function fetchRoute(ctx, line) {
   return route;
 }
 
-// Durak hangi yönde, kalkıştan kaç dakika sonra: [{ run, min }] (halka hatta iki kez geçebilir)
-export function routeGuess(route, id) {
-  return route.flatMap((dir, run) => dir.filter(([s]) => s === id).map(([, km]) => ({ run, min: Math.round((km / KMH) * 60) })));
+// Durak hangi yönde, kalkıştan kaç dakika sonra: [{ run, min, rough? }] (halka hatta iki kez geçebilir). Aynı hattın
+// aynı yönünde ölçülmüş duraklar (passes) varsa süre onlardan mesafeye göre doğrusal bulunur (hattın başı 0 dk, son
+// ölçülen duraktan ötesi onun ortalama hızıyla); hiç yoksa sabit hızla (rough).
+// shortcut: halka hatta iki kez geçilen durağın tek ölçümü iki yerde de sayılır; halka hat sorunu çıkarsa ayrılmalı.
+export function routeGuess(route, id, passes = {}, line = "") {
+  return route.flatMap((dir, run) => {
+    const pts = dir.flatMap(([s, km]) => (passes[`${s}:${line}`]?.[0] === run && km > 0 ? [[km, passes[`${s}:${line}`][1]]] : []))
+      .sort((a, b) => a[0] - b[0]);
+    return dir.filter(([s]) => s === id).map(([, km]) => ({ run, ...along(pts, km) }));
+  });
+}
+
+function along(pts, km) {
+  if (!pts.length) return { min: Math.round((km / KMH) * 60), rough: true };
+  const i = pts.findIndex(([k]) => k >= km);
+  if (i < 0) return { min: Math.round((km * pts.at(-1)[1]) / pts.at(-1)[0]) };
+  const [k0, m0] = i ? pts[i - 1] : [0, 0];
+  const [k1, m1] = pts[i];
+  return { min: Math.round(k1 === k0 ? m1 : m0 + ((km - k0) / (k1 - k0)) * (m1 - m0)) };
 }
 
 // Şu an yaklaşan otobüs (seen: [{ min: kaç dakikada, run?: yönü }]) hangi kalkışın otobüsü: tahmine en yakın yol
 // süresini veren kalkış. Yönü bilinen geliş yalnız kendi yönünün kalkışlarıyla eşleşir. Dönen { run, min } ya da null.
+// Ölçüme dayanan tahminden çok sapan geliş (gecikmiş otobüs) sayılmaz; sabit hızlı tahmin kaba olduğundan onda
+// süre tahminin yarısı ile 2,5 katı arası (±5 dk) kabul edilir.
+const fits = (g, took) => (g.rough ? took >= g.min / 2 - 5 && took <= g.min * 2.5 + 5 : Math.abs(took - g.min) <= Math.max(10, g.min / 2));
 export function measure(runs, guesses, nowMin, seen) {
   let best = null;
   for (const g of guesses) for (const s of seen) for (const t of s.run === undefined || s.run === g.run ? runs[g.run] ?? [] : []) {
     const took = nowMin + s.min - toMin(t);
     const off = Math.abs(took - g.min);
-    if (took >= 0 && off <= Math.max(10, g.min / 2) && (!best || off < best.off)) best = { run: g.run, min: took, off };
+    if (took >= 0 && fits(g, took) && (!best || off < best.off)) best = { run: g.run, min: took, off };
   }
   return best && { run: best.run, min: best.min };
 }
 
-// how: "canli" (şu an gelen otobüsten ölçüldü), "olcum" (daha önce ölçüldü), "tahmin" (güzergâhtan)
+// Ölçülen yol süresini saklananla ortalar: tek bir gecikme her şeyi kaydırmasın
+function remember(passes, key, found, now) {
+  const old = passes[key];
+  passes[key] = [found.run, old?.[0] === found.run ? Math.round((old[1] + found.min) / 2) : found.min, now];
+}
+
+// Hattın yoldaki otobüsleri: güzergâhtan seçilen duraklarda bu hattın gelişi varsa hangi kalkışın otobüsü olduğu
+// bulunur ve o durağın yol süresi saklanır (passes'e yazar). Site henüz kalkmamış otobüsü göstermez, yoldaki otobüsü
+// önündeki her durakta (kendi "X dk" tahminiyle) gösterir; duraklar güzergâhın sonundan başa doğru eşit aralıkla seçilir.
+// Duraklar baştan sona işlenir, böylece her ölçüm sonrakinin kalkışını bulmaya yardım eder. Dönen: yeni ölçüm var mı.
+async function probeLine(ctx, route, id, line, runs, passes, nowMin, dirs) {
+  const picks = [];
+  for (const run of dirs) {
+    const dir = route[run] ?? [];
+    const step = Math.max(1, Math.ceil(dir.length / Math.ceil(PROBES / dirs.length)));
+    for (let i = dir.length - 1; i > 0; i -= step) if (dir[i][0] !== String(id)) picks.push({ run, stop: dir[i][0], km: dir[i][1] });
+  }
+  const got = await Promise.all(picks.map((p) => ctx.webFetch(arrivalsUrl(p.stop), { headers: getHeaders() })
+    .then((res) => (res.ok ? res.json() : [])).then(parseArrivals).catch(() => [])));
+  let found = false;
+  for (const [p, arrivals] of picks.map((p, i) => [p, got[i]]).sort((a, b) => a[0].km - b[0].km)) {
+    const seen = arrivals.filter((a) => plain(a.code) === line && RUN[a.dir] === p.run).map((a) => ({ min: a.min, run: p.run }));
+    const live = seen.length ? measure(runs, routeGuess(route, p.stop, passes, line).filter((g) => g.run === p.run), nowMin, seen) : null;
+    if (live) { remember(passes, `${p.stop}:${line}`, live, ctx.now); found = true; }
+  }
+  return found;
+}
+
+// how: "canli" (şu an gelen otobüsten ölçüldü), "olcum" (daha önce ölçüldü), "hat" (hattın başka duraklarındaki
+// ölçümlerden), "tahmin" (sabit hızla güzergâhtan)
 export function formatPasses(line, runs, passes, nowMs, how, day = dayOf(nowMs)) {
   const L = esc(line.toUpperCase());
   const times = [...new Set(passes.flatMap((p) => (runs[p.run] ?? []).map((t) => toMin(t) + p.min)))].sort((a, b) => a - b);
@@ -244,7 +294,11 @@ export function formatPasses(line, runs, passes, nowMs, how, day = dayOf(nowMs))
   const now = p.hh * 60 + p.mm;
   const next = times.filter((m) => m > now).slice(0, 3).map(clock);
   const took = passes.map((x) => x.min).join(" / ");
-  const why = how === "canli" ? "şu an gelen otobüse göre ölçüldü" : how === "olcum" ? "daha önce gelen bir otobüse göre ölçüldü" : "güzergâha göre tahmin, birkaç dakika sapabilir";
+  const why = {
+    canli: "şu an gelen otobüse göre ölçüldü",
+    olcum: "daha önce gelen bir otobüse göre ölçüldü",
+    hat: "hattın başka duraklarında ölçülen sürelerden hesaplandı",
+  }[how] ?? "güzergâha göre tahmin, birkaç dakika sapabilir";
   return [
     `🕒 <b>${L}</b> bu durağa bugün (${DAYS[day]}) yaklaşık şu saatlerde gelir:`,
     next.length ? `Sıradaki: ${next.join(", ")}` : "Bugün bu durağa gelecek sefer kalmadı.",
@@ -276,9 +330,11 @@ async function passText(ctx, id, line, arrivals) {
   const known = passes[key] ? [{ run: passes[key][0], min: passes[key][1] }] : null;
   const seen = arrivals.filter((a) => plain(a.code) === line).map((a) => ({ min: a.min, run: RUN[a.dir] }));
   let guesses = known;
+  let route = null;
   if (!guesses) {
     try {
-      guesses = routeGuess(await fetchRoute(ctx, line), String(id));
+      route = await fetchRoute(ctx, line);
+      guesses = routeGuess(route, String(id), passes, line);
     } catch (err) {
       console.error("hat güzergâhı alınamadı", err?.message);
       return formatTimetable(line, table, ctx.now);
@@ -290,15 +346,20 @@ async function passText(ctx, id, line, arrivals) {
     }
   }
   const p = trParts(ctx.now);
-  const live = seen.length ? measure(runs, guesses, p.hh * 60 + p.mm, seen) : null;
+  const nowMin = p.hh * 60 + p.mm;
+  const save = () => ctx.kv.put(PASS_KEY, JSON.stringify(passes)).catch((err) => console.error("yol süresi saklanamadı", err?.message));
+  const live = seen.length ? measure(runs, guesses, nowMin, seen) : null;
   if (live) {
-    const old = known?.[0];
-    const min = old && old.run === live.run ? Math.round((old.min + live.min) / 2) : live.min;   // tek bir gecikme her şeyi kaydırmasın
-    passes[key] = [live.run, min, ctx.now];
-    await ctx.kv.put(PASS_KEY, JSON.stringify(passes)).catch((err) => console.error("yol süresi saklanamadı", err?.message));
+    remember(passes, key, live, ctx.now);
+    await save();
     return formatPasses(line, runs, [live], ctx.now, "canli", day);
   }
-  return formatPasses(line, runs, guesses, ctx.now, known ? "olcum" : "tahmin", day);
+  // Bu durak hiç ölçülmemiş ve otobüs şimdi buraya gelmiyor: hattın yoldaki otobüslerinden öbür duraklar ölçülür
+  if (!known && await probeLine(ctx, route, id, line, runs, passes, nowMin, [...new Set(guesses.map((g) => g.run))])) {
+    await save();
+    guesses = routeGuess(route, String(id), passes, line);
+  }
+  return formatPasses(line, runs, guesses, ctx.now, known ? "olcum" : guesses.some((g) => g.rough) ? "tahmin" : "hat", day);
 }
 
 async function timetableText(ctx, line) {
