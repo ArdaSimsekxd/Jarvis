@@ -18,7 +18,7 @@ import { cmdEczane } from "./pharmacy.js";
 import { busLocation, cmdOtobus, crawlBus } from "./bus.js";
 import { cmdTramvay, crawlTram } from "./tram.js";
 import { cmdAklimda } from "./aklimda.js";
-import { MAX_ANI_BYTES, aniCaption, cmdAni, loadAni, saveAni, savedText } from "./ani.js";
+import { MAX_ANI_BYTES, aniCaption, aniReminder, cmdAni, loadAni, saveAni, savedText } from "./ani.js";
 import { cmdDurum, lastRun } from "./durum.js";
 import { checkWeather, cmdHava } from "./hava.js";
 import { cmdKestirme, cmdSiri, handleAsk, handleKestirme } from "./kestirme.js";
@@ -852,6 +852,7 @@ export default {
       crawlBus(c).catch((err) => console.error("durak taraması çalışmadı", err?.message)),
       crawlTram(c).catch((err) => console.error("tramvay taraması çalışmadı", err?.message)),
       checkWeather(c).catch((err) => console.error("hava uyarısı çalışmadı", err?.message)),
+      aniReminder(c).catch((err) => console.error("anı defteri hatırlatması çalışmadı", err?.message)),
       think(c, (text) => rememberOwn(c, text)).catch((err) => console.error("inisiyatif çalışmadı", err?.message)),
       sendFollowups(c, (text) => rememberOwn(c, text)).catch((err) => console.error("takip çalışmadı", err?.message)),
       relayInbox(env, push, c.now).catch((err) => console.error("bildirimler panele geçmedi", err?.message)),
