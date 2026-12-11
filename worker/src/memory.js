@@ -45,6 +45,7 @@ export function makeNote(fields, nowMs) {
   if (fields.title) note.title = clip(fields.title, 200);
   if (fields.src) note.src = String(fields.src).slice(0, 40);   // tarih notları: bulunduğu mail ya da duyuru (paneldeki kimliği)
   if (fields.day) note.day = String(fields.day).slice(0, 10);       // tarih notları: olayın günü (YYYY-AA-GG)
+  if (/^\d{4}-\d{2}-\d{2}$/.test(fields.until ?? "")) note.until = fields.until;   // tarih notları: birden çok gün sürüyorsa son gün
   if (/^\d{2}:\d{2}$/.test(fields.time ?? "")) note.time = fields.time;   // tarih notları: olayın saati (varsa)
   return note;
 }

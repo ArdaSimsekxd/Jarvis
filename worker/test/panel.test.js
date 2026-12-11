@@ -52,6 +52,12 @@ test("yaklaşanlar: tarih notları, hatırlatmalar ve fitness birlikte sıralan�
   ]);
   assert.deepEqual(items.map((i) => i.key ?? i.id ?? null), ["rem:1", null, 5], "hatırlatma ve tarih silinebilsin diye kimliğiyle gelir");
   assert.equal(upcomingItems({ fitness: [{ date: "2026-11-24", startMs: NOW + H, start: "13:00", end: "14:30" }] }, NOW)[0].date, "2026-11-24");
+  // Birden çok gün süren olay son gününe kadar görünür, başladıysa bugünün satırında
+  const going = upcomingItems({ notes: [
+    { id: 1, kind: "tarih", day: "2026-11-21", until: "2026-11-22", text: "Kongre: Cumartesi 21.11 – Pazar 22.11. Kaynak: mail" },
+    { id: 2, kind: "tarih", day: "2026-11-20", until: "2026-11-21", text: "Bitti: Cuma 20.11 – Cumartesi 21.11" },
+  ] }, NOW);
+  assert.deepEqual(going.map((u) => [u.id, u.at, u.text]), [[1, trToMs(2026, 11, 22, 12, 0), "Kongre: Cumartesi 21.11 – Pazar 22.11"]]);
 });
 
 test("yaklaşanlar: tarih panelden silinir, hatırlatmaları da gider; başka not bu yoldan silinmez", async () => {
