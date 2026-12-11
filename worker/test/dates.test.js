@@ -104,6 +104,9 @@ test("mail ve duyuru kaynakları: Canvas kopya mailleri atlanır, HTML yazıya �
   ]);
   assert.equal(anns.length, 1);
   assert.equal(anns[0].id, "ann:55");
+  assert.equal(anns[0].link, "", "dersi bilinmeyen duyuru panelde açılamaz");
+  assert.equal(announcementItems([{ type: "Announcement", id: 5, announcement_id: 55, course_id: 1, title: "x" }])[0].link, "c1-55");
+  assert.equal(mails[0].link, "7");
   assert.equal(anns[0].text, "Sınav 27 Kasım 10:30 da\nBaşarılar");
   assert.equal(htmlText("a &amp;lt; b"), "a &lt; b");
 });
@@ -126,6 +129,7 @@ test("yeni mailden tarih bulunur, kaydedilir ve haber verilir; hatırlatma ancak
   assert.match(mem.notes[0].text, /Staj fuarı: Çarşamba 02\.12 13:00\. Kaynak: mail · Kariyer Merkezi · Staj fuarı/);
 
   assert.equal(mem.notes[0].time, "13:00");
+  assert.equal(mem.notes[0].src, "7", "bulunduğu mail panelde açılabilsin");
 
   // Hatırlatma kendiliğinden kurulmaz; haber mesajı nasıl kurulacağını söyler
   assert.equal(ctx.reminders.list.length, 0);
