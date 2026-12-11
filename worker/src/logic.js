@@ -507,6 +507,7 @@ export const HELP = [
   "/pc — bilgisayarın (kilitle, uyku, ekran, kamera, konum, ses, uygulama aç; dosya: <code>/pc getir devre raporu</code>; çalınırsa <code>/pc kayıp</code>; ayrıntı: <code>/pc yardım</code>, ilk kez: <code>/pc bağla</code>)",
   "/kisilik — Jarvis'in \"efendim\" diyen, esprili konuşma tarzı (<code>/kisilik kapat</code> ile düz cevaplar)",
   "/yeni — yeni sohbet: Jarvis önceki konuşmayı unutur (notların ve listelerin durur)",
+  "/hatalar — \"yanlış anladın\" dediğin mesajların listesi (<code>/hatalar sil</code> ile temizlenir)",
   "/tanima — Jarvis'in seni nasıl tanıdığı (her gece konuşmalarınızdan güncellenir; <code>/tanima sil</code> ile unutur)",
   "",
   "/mailler — okul mailine gelen son mailler (ya da: <code>/mailler 1</code>, <code>/mailler burs</code>; bir mailin tamamı: <code>/mailler oku 3</code>)",

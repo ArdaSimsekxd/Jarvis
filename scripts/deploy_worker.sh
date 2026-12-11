@@ -90,6 +90,7 @@ curl -sS "$TG/setMyCommands" -H "Content-Type: application/json" -d '{"commands"
   {"command":"kisilik","description":"Jarvis konuşma tarzı: aç ya da kapat"},
   {"command":"yeni","description":"Yeni sohbet: önceki konuşmayı unut"},
   {"command":"tanima","description":"Jarvis seni nasıl tanıyor"},
+  {"command":"hatalar","description":"Yanlış anladığım mesajlar"},
   {"command":"bul","description":"Telefonumu bul: iPhone çalar"},
   {"command":"mailler","description":"Okul mailine gelen son mailler"},
   {"command":"yemek","description":"Bugünün yemek menüsü"},
