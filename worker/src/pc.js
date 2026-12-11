@@ -2,7 +2,7 @@
 // Durable Object'e (PcHub) WebSocket ile bağlanır. Bot bir iş gönderir, program yapar ve sonucu yazar.
 // Program bağlantıyı kendisi açtığı için modemde ayar gerekmez. Yalnızca programın tanıdığı işler yapılır.
 import { esc, isQuiet, plain, trParts } from "./logic.js";
-import { PANEL_KEY } from "./panel.js";
+import { PANEL_KEY, PHOTO_ID } from "./panel.js";
 import { addUse } from "./kota.js";
 import { makeVapidKeys, sendPush, trustedEndpoint } from "./webpush.js";
 
@@ -697,6 +697,16 @@ export class PcHub {
     if (!res.ok) {
       console.error("bilgisayardan gelen dosya gönderilemedi", res.status);
       return json({ error: "Telegram dosyayı kabul etmedi." }, 502);
+    }
+    // Ekran görüntüsü ve kamera fotoğrafı panelin sohbetine de düşer. Resim saklanmaz: Telegram'ın verdiği kimlikle
+    // panel onu /panel/foto üzerinden Telegram'dan okur.
+    const img = asPhoto ? (await res.json().catch(() => null))?.result?.photo?.at(-1)?.file_id : null;
+    if (typeof img === "string" && PHOTO_ID.test(img)) {
+      const storage = this.state.storage;
+      const line = { w: "bot", t: caption || "🖥 Bilgisayardan fotoğraf", at: Date.now(), img };
+      await storage.put("chatlog", [...((await storage.get("chatlog")) ?? []), line].slice(-CHAT_LOG_MAX));
+      await storage.delete("cache:data");
+      this.broadcast({ tip: "yenile" });
     }
     return json({ ok: true });
   }

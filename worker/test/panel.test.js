@@ -442,6 +442,23 @@ test("panel: İLGİLENMİYORUM gönderen ya da konuyu susturur, maili listeden �
   assert.deepEqual(JSON.parse(await ctx.kv.get(MUTE_KEY)).from, []);
 });
 
+test("panel: sohbetteki ekran görüntüsü yalnızca anahtarla ve sohbette varsa Telegram'dan okunur", async () => {
+  const { ctx } = panelCtx();
+  const asked = [];
+  ctx.tgFile = async (f) => { asked.push(f); if (f === "bozuk_AAAAAAAAAA") throw new Error("x"); return new Uint8Array([0xff, 0xd8, 0xff, 1]); };
+  const src = { ...SRC, chatLog: async () => [{ w: "bot", t: "🖥", at: 1, img: "ekran_AAAAAAAAAA" }, { w: "bot", t: "🖥", at: 2, img: "bozuk_AAAAAAAAAA" }] };
+  const get = (f, key = "dogru-anahtar") => handlePanel(req(`/panel/foto?f=${encodeURIComponent(f)}`, { key }), ctx, src);
+  const ok = await get("ekran_AAAAAAAAAA");
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers.get("Content-Type"), "image/jpeg");
+  assert.deepEqual([...new Uint8Array(await ok.arrayBuffer())], [0xff, 0xd8, 0xff, 1]);
+  assert.equal((await get("ekran_AAAAAAAAAA", "yanlis")).status, 401);
+  assert.equal((await get("baskasi_AAAAAAAAAA")).status, 404, "sohbette olmayan bir Telegram dosyası okunmaz");
+  assert.equal((await get("../x")).status, 404);
+  assert.equal((await get("bozuk_AAAAAAAAAA")).status, 502);
+  assert.deepEqual(asked, ["ekran_AAAAAAAAAA", "bozuk_AAAAAAAAAA"]);
+});
+
 test("panelden yalnızca güvenli bilgisayar işleri yapılır", async () => {
   const { ctx, sent } = panelCtx();
   const ok = await handlePanel(req("/panel/pc", { method: "POST", key: "dogru-anahtar", body: { is: "kilitle" } }), ctx, SRC);

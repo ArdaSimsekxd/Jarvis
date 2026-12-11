@@ -17,6 +17,8 @@ export const panelClosed = (env) => env?.PANEL === "kapali";
 export const PANEL_CLOSED = "🛡 Jarvis paneli şimdilik kapalı. Her şeye Telegram'dan ulaşabilirsin.";
 const DAY = 24 * 60 * 60 * 1000;
 const CANVAS_TTL = 10 * 60;       // Canvas'tan okunan ödevler 10 dakika saklanır (her açılışta 10+ istek olmasın)
+export const PHOTO_ID = /^[\w-]{10,200}$/;   // Telegram'ın fotoğraf kimliği (panel sohbetindeki ekran görüntüleri)
+const MAX_SHOT_BYTES = 5 * 1024 * 1024;   // panel sohbetindeki ekran görüntüsü (Telegram sıkıştırdığı için çok daha küçük)
 const DATA_TTL = 3 * 60;          // geri kalan veriler 3 dakika (KV list sınırı: günde 1.000)
 const HOMEWORK_DAYS = 14;
 const PC_ACTIONS = new Set(["durum", "kilitle", "uyku", "ekran", "medya", "ses"]);   // panelden kapatma yok
@@ -638,6 +640,21 @@ export async function handlePanel(request, ctx, src) {
     if (ok) await ctx.pc?.call("notify").catch(() => {});
     return json({ ok }, ok ? 200 : 404);
   }
+  // Panel sohbetindeki ekran görüntüsü: yalnızca sohbet geçmişinde olan bir fotoğraf, Telegram'dan okunur
+  if (path === "/panel/foto" && request.method === "GET") {
+    if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
+    const f = new URL(request.url).searchParams.get("f") ?? "";
+    if (!PHOTO_ID.test(f) || !ctx.tgFile || !src.chatLog) return json({ error: "Fotoğraf yok." }, 404);
+    const log = await src.chatLog().catch(() => []);
+    if (!log.some((h) => h?.img === f)) return json({ error: "Fotoğraf yok." }, 404);
+    try {
+      const bytes = await ctx.tgFile(f, MAX_SHOT_BYTES);
+      return new Response(bytes, { headers: { "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=86400" } });
+    } catch (err) {
+      console.error("panel: fotoğraf Telegram'dan okunamadı", err?.message);
+      return json({ error: "Fotoğraf Telegram'dan okunamadı." }, 502);
+    }
+  }
   // Son mailler: bir mailin tamamı ("Devamını göster")
   if (path === "/panel/mail" && request.method === "GET") {
     if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
@@ -791,7 +808,7 @@ export async function handlePanel(request, ctx, src) {
     const text = !r.paired ? "Bilgisayar bağlı değil. Telegram'da /pc bağla yaz."
       : !r.online ? "Bilgisayar şu an bağlı değil."
         : r.timeout ? "İletildi, cevap bekleniyor."
-          : r.reply || (is === "ekran" ? "Ekran görüntüsü Telegram'a gönderildi." : "Tamam.");
+          : r.reply || (is === "ekran" ? "Ekran görüntüsü Telegram'a ve sohbete gönderildi." : "Tamam.");
     return json({ text });
   }
   return null;

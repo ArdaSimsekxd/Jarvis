@@ -243,6 +243,7 @@ body[data-mode=panel][data-view=sheet] .home { transform: scale(.95); opacity: .
 .who time { letter-spacing: .06em; }
 .txt { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
 .line.me .txt { color: var(--text-2); }
+.line .shot { display: block; margin-top: 8px; width: 100%; max-width: 560px; aspect-ratio: 16 / 9; object-fit: contain; background: var(--sig-dim); border: 1px solid var(--line); cursor: zoom-in; }
 .line.me .txt a { color: var(--text-2); }
 .txt b, .txt strong { font-weight: 600; }
 .txt code { font: 600 14.5px var(--hud); color: var(--sig); }
@@ -389,7 +390,8 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
 .mail b { display: block; font-weight: 600; }
 .mailpre { margin-top: 6px; font-size: 14px; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .mail .mini, .mini.src { margin-top: 10px; }
-.mail .mini + .mini { margin-left: 8px; }
+.mail .mini { margin-right: 8px; }
+.mail .mutebox .mini { margin: 0; }
 .mailtext { margin-top: 10px; padding: 4px 0 4px 14px; border-left: 2px solid var(--sig-line); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.6; max-height: 60vh; overflow-y: auto; animation: rise .4s var(--out); }
 
 /* bilgisayar: tuş takımı */
@@ -2082,7 +2084,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
       b.addEventListener("click", function () {
         b.disabled = true; b.textContent = "…";
         fetch("/panel/mute", { method: "DELETE", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify({ by: x.by, k: x.k }) })
-          .then(function (res) { if (!res.ok && res.status !== 404) throw new Error("http"); $("mailState").textContent = x.label + " yeniden gelecek."; load(); })
+          .then(function (res) { if (!res.ok && res.status !== 404) throw new Error("http"); $("mailState").textContent = x.label + " bundan sonra yine gelecek."; load(); })
           .catch(function () { b.disabled = false; b.textContent = "GERİ AL"; $("mailState").textContent = "Jarvis'e ulaşılamadı, yeniden dener misin?"; });
       });
       w.appendChild(b);
@@ -2202,13 +2204,33 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(keepBottom);
   var drawing = false;   // geçmiş yeniden çizilirken satırlar kayarak girmez, yalnızca yenileri
   // Konuşma bir kayıt defteri gibi: solda kim ve saat, sağda yazı. at verilmezse şimdiki saat yazılır, 0 ise saat yazılmaz.
-  function bubble(who, html, cls, at) {
+  // Sohbetteki fotoğraf (bilgisayarın ekran görüntüsü): anahtarla okunur, dokununca tam boy açılır
+  var shotUrls = {};
+  function shot(t, f) {
+    var img = el("img", "shot");
+    img.alt = "Bilgisayarın ekran görüntüsü";
+    img.decoding = "async";
+    t.appendChild(img);
+    if (!shotUrls[f]) {
+      shotUrls[f] = fetch("/panel/foto?f=" + encodeURIComponent(f), { headers: { Authorization: "Bearer " + key } })
+        .then(function (res) { if (!res.ok) throw new Error("http"); return res.blob(); })
+        .then(function (b) { return URL.createObjectURL(b); })
+        .catch(function (err) { delete shotUrls[f]; throw err; });
+    }
+    shotUrls[f].then(function (u) {
+      img.src = u;
+      img.addEventListener("click", function () { window.open(u, "_blank"); });
+      keepBottom();
+    }).catch(function () { img.replaceWith(el("div", "empty", "Görüntü açılamadı.")); });
+  }
+  function bubble(who, html, cls, at, img) {
     var m = el("div", "line " + who + (cls ? " " + cls : "") + (drawing ? "" : " new"));
     var w = el("div", "who"), when = at === undefined ? Date.now() : at;
     w.appendChild(el("b", null, who === "bot" ? "Jarvis" : "Sen"));
     if (when) w.appendChild(el("time", null, fTime.format(new Date(when))));
     var t = el("div", "txt");
     if (who === "bot") t.appendChild(rich(html)); else t.textContent = html;
+    if (img) shot(t, img);
     m.appendChild(w);
     m.appendChild(t);
     m.txt = t;
@@ -2236,7 +2258,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
         day = k;
         log.appendChild(el("div", "day", (isToday(h.at) ? "Bugün · " : "") + fDate.format(new Date(h.at))));
       }
-      bubble(h.w, h.t, "", h.at || 0);
+      bubble(h.w, h.t, "", h.at || 0, h.img);
     });
     if (!history.length) bubble("bot", "Ne yapmamı istersin efendim? Örnek: <i>bu hafta beni ne bekliyor?</i>, <i>yarın 15:00'te kütüphaneyi hatırlat</i>, <i>bilgisayarı kilitle</i>");
     drawing = false;
@@ -2487,8 +2509,8 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
       .then(function (r) {
         if (!r || !Array.isArray(r.log) || pending) return;
         var log = r.log.filter(function (h) { return h && (h.w === "me" || h.w === "bot") && typeof h.t === "string"; })
-          .map(function (h) { return { w: h.w, t: h.t, at: Number(h.at) || 0 }; }).slice(-60);
-        var same = log.length === history.length && log.every(function (h, i) { return h.w === history[i].w && h.t === history[i].t; });
+          .map(function (h) { return typeof h.img === "string" ? { w: h.w, t: h.t, at: Number(h.at) || 0, img: h.img } : { w: h.w, t: h.t, at: Number(h.at) || 0 }; }).slice(-60);
+        var same = log.length === history.length && log.every(function (h, i) { return h.w === history[i].w && h.t === history[i].t && h.img === history[i].img; });
         if (same) return;
         var seen = history.length ? Number(history[history.length - 1].at) || 0 : 0;
         var fresh = seen ? log.filter(function (h) { return h.at > seen; }) : [];
