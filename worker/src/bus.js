@@ -15,6 +15,7 @@ export const INDEX_KEY = "otobus:duraklar";   // bilinen duraklar ve konumları 
 const LINE_TTL_MS = 14 * 24 * 3600 * 1000;    // bir hattın durakları iki haftada bir yenilenir
 const LINES_PER_ASK = 10;                     // bir durak sorulunca en fazla bu kadar hattı hemen öğrenir
 const CRAWL_LINES = 2;                        // arka planda (10 dakikada bir) öğrenilen hat sayısı
+const FAIL_WAIT_MS = 6 * 3600 * 1000;         // arka planda alınamayan hat ya da durak bu kadar beklenir (11 Aralık: aynı hat 10 dakikada bir 500 aldı ve sırayı tıkadı)
 const CRAWL_PROBES = 3;                       // öğrenilecek hat kalmadıysa yoklanan durak sayısı (yeni hat bulmak için)
 const FAR_KM = 0.2;                           // en yakın bilinen durak bundan uzaksa "dibindeki durağı tanımıyor olabilirim" denir
 const HEADERS = {
@@ -458,18 +459,20 @@ async function fetchLineStops(ctx, code, direction) {
   return parseMapStops(await res.json());
 }
 
-// KV "otobus:duraklar": { stops: { no: [ad, enlem, boylam] }, lines: { hat: öğrenildiği an }, queue: [hat], probed: { no: an } }
+// KV "otobus:duraklar": { stops: { no: [ad, enlem, boylam] }, lines: { hat: öğrenildiği an }, queue: [hat], probed: { no: an },
+//   failed: { hat ya da "d:durak": son başarısız deneme anı } }
 export async function loadIndex(kv) {
   try {
     const data = JSON.parse((await kv.get(INDEX_KEY)) ?? "null");
-    return { stops: data?.stops ?? {}, lines: data?.lines ?? {}, queue: Array.isArray(data?.queue) ? data.queue : [], probed: data?.probed ?? {} };
+    return { stops: data?.stops ?? {}, lines: data?.lines ?? {}, queue: Array.isArray(data?.queue) ? data.queue : [], probed: data?.probed ?? {}, failed: data?.failed ?? {} };
   } catch {
-    return { stops: {}, lines: {}, queue: [], probed: {} };
+    return { stops: {}, lines: {}, queue: [], probed: {}, failed: {} };
   }
 }
 
 const fresh = (idx, code, now) => now - (idx.lines[code] ?? 0) < LINE_TTL_MS;
 const okCode = (c) => /^[\w-]{1,8}$/.test(c);
+const waiting = (idx, key, now) => now - (idx.failed[key] ?? 0) < FAIL_WAIT_MS;
 
 // Verilen hatların duraklarını öğrenir (yalnızca bilinmeyen ya da eskimiş olanları). Sığmayanlar sıraya girer,
 // arka plandaki tarama (crawlBus) onları sonra öğrenir.
@@ -484,9 +487,12 @@ export async function learnLines(ctx, codes, index = null, max = LINES_PER_ASK) 
         for (const st of await fetchLineStops(ctx, code, dir)) idx.stops[st.id] = [st.name, Math.round(st.lat * 1e5) / 1e5, Math.round(st.lon * 1e5) / 1e5];
       }
       idx.lines[code] = ctx.now;
+      delete idx.failed[code];
       changed = true;
     } catch (err) {
       console.error("hat durakları alınamadı", err?.message);
+      idx.failed[code] = ctx.now;
+      changed = true;
     }
   }
   const queue = [...new Set([...idx.queue, ...wanted])].filter((c) => !fresh(idx, c, ctx.now));
@@ -504,19 +510,23 @@ export async function crawlBus(ctx) {
   if (!Object.keys(idx.lines).length && !idx.queue.length) {
     for (const s of (await loadStops(ctx.kv)).slice(0, 3)) idx.queue.push(...(await fetchArrivals(ctx, s.id).catch(() => [])).filter((x) => x.type === "bus").map((x) => x.code));
   }
-  if (idx.queue.length) {
-    await learnLines(ctx, idx.queue, idx, CRAWL_LINES);
+  // Yakında başarısız olanlar atlanır; site o hat için hata veriyorsa sıranın geri kalanı beklemez
+  const ready = idx.queue.filter((c) => !waiting(idx, c, ctx.now));
+  if (ready.length) {
+    await learnLines(ctx, ready, idx, CRAWL_LINES);
     return { learned: true, queue: idx.queue.length };
   }
-  const todo = Object.keys(idx.stops).filter((id) => !idx.probed[id]).slice(0, CRAWL_PROBES);
+  const todo = Object.keys(idx.stops).filter((id) => !idx.probed[id] && !waiting(idx, `d:${id}`, ctx.now)).slice(0, CRAWL_PROBES);
   if (!todo.length) return { done: true };
   for (const id of todo) {
     try {
       const codes = (await fetchArrivals(ctx, id)).filter((x) => x.type === "bus").map((x) => x.code);
       idx.queue.push(...codes.filter((c) => okCode(c) && !fresh(idx, c, ctx.now) && !idx.queue.includes(c)));
       idx.probed[id] = ctx.now;
+      delete idx.failed[`d:${id}`];
     } catch (err) {
       console.error("durak yoklanamadı", err?.message);
+      idx.failed[`d:${id}`] = ctx.now;
     }
   }
   await ctx.kv.put(INDEX_KEY, JSON.stringify(idx));

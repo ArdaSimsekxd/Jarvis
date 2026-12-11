@@ -1,7 +1,7 @@
 # Jarvis'in anında cevap veren kısmı (Cloudflare Workers, ücretsiz plan).
 # Kurulumu .github/workflows/deploy-worker.yml kendiliğinden yapar.
 name = "jarvis"
-main = "src/index.js"
+main = "src/main.js"
 compatibility_date = "2025-01-01"
 workers_dev = true
 
