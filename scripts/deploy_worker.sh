@@ -47,6 +47,7 @@ jq -n --arg TELEGRAM_BOT_TOKEN "$TELEGRAM_BOT_TOKEN" --arg TELEGRAM_CHAT_ID "$TE
   --arg GH_TOKEN "${DISPATCH_TOKEN:-}" --arg CANVAS_TOKEN "${CANVAS_TOKEN:-}" --arg CANVAS_BASE_URL "${CANVAS_BASE_URL:-}" \
   --arg SCHEDULE "${DERS_PROGRAMI:-}" --arg BOOKED_USERNAME "${BOOKED_USERNAME:-}" --arg BOOKED_PASSWORD "${BOOKED_PASSWORD:-}" \
   --arg TAVILY_API_KEY "${TAVILY_API_KEY:-}" --arg TRACK17_KEY "${TRACK17_KEY:-}" --arg GOOGLE_TTS_KEY "${GOOGLE_TTS_KEY:-}" \
+  --arg PROFIL "${PROFIL:-}" \
   '$ARGS.named | with_entries(select(.value != ""))' > "$RUNNER_TEMP/secrets.json"
 npx --yes wrangler@4 secret bulk "$RUNNER_TEMP/secrets.json"
 rm -f "$RUNNER_TEMP/secrets.json"
@@ -71,6 +72,7 @@ curl -sS "$TG/setMyCommands" -H "Content-Type: application/json" -d '{"commands"
   {"command":"aklimda","description":"Saatsiz yapılacaklar: /aklimda süt al"},
   {"command":"ani","description":"Anı defteri: her güne bir fotoğraf"},
   {"command":"tarihler","description":"Mail ve duyurulardaki yaklaşan tarihler"},
+  {"command":"firsatlar","description":"Sana uygun yarışma ve programlar"},
   {"command":"ara","description":"İnternette ara: /ara soru"},
   {"command":"ozetle","description":"Bağlantıdaki sayfayı özetle"},
   {"command":"panel","description":"Jarvis paneli: her şey tek ekranda"},

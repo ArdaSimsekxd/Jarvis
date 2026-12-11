@@ -24,6 +24,7 @@ import { checkWeather, cmdHava } from "./hava.js";
 import { cmdKestirme, cmdSiri, handleAsk, handleKestirme } from "./kestirme.js";
 import { cleanTranscript, cloudSpeech, goodbyeReply, isGoodbye, sayText, speechHint } from "./ses.js";
 import { cmdInisiyatif, think } from "./inisiyatif.js";
+import { cmdFirsatlar, scanOpportunities } from "./firsat.js";
 import { cmdTakip, sendFollowups } from "./takip.js";
 
 export { PcHub } from "./pc.js";   // Durable Object: bilgisayar bağlantısı
@@ -429,6 +430,7 @@ async function runCommand(cmd, ctx) {
   if (["not", "kaydet"].includes(cmd.command)) return cmdNot(cmd.args, ctx);
   if (["hafiza", "hatiralar"].includes(cmd.command)) return cmdHafiza(cmd.args, ctx);
   if (["tarihler", "tarih"].includes(cmd.command)) return cmdTarihler(cmd.args, ctx);
+  if (["firsatlar", "fırsatlar", "firsat", "fırsat"].includes(cmd.command)) return cmdFirsatlar(cmd.args, ctx);
   if (["ara", "internet", "google"].includes(cmd.command)) return cmdAra(cmd.args, ctx);
   if (["ozetle", "özetle", "oku"].includes(cmd.command)) return cmdOzetle(cmd.args, ctx);
   if (["pc", "bilgisayar"].includes(cmd.command)) return cmdPc(cmd.args, ctx);
@@ -735,6 +737,7 @@ function context(env, now = Date.now(), origin = null) {
     dropReminders: (noteId) => dropReminders(env.KV, noteId),
     // İnternette arama (Tavily). Anahtar yalnızca Cloudflare'deki gizli alanda durur.
     webKey: env.TAVILY_API_KEY || null,
+    profile: env.PROFIL || "",   // fırsat puanlaması için kısa öğrenci profili (yalnız secret'ta)
     webFetch: (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(10000) }),
     // Kargo takibi (17TRACK). Anahtar yalnızca Cloudflare'deki gizli alanda durur.
     cargoKey: env.TRACK17_KEY || null,
@@ -847,6 +850,7 @@ export default {
       runSchedule(c),
       runFitness(c).catch((err) => console.error("fitness çalışmadı", err?.message)),
       scanDates(c).catch((err) => console.error("tarihler okunamadı", err?.message)),
+      scanOpportunities(c).catch((err) => console.error("fırsat taraması çalışmadı", err?.message)),
       checkQuakes(c).catch((err) => console.error("deprem kontrolü çalışmadı", err?.message)),
       checkCargo(c).catch((err) => console.error("kargo kontrolü çalışmadı", err?.message)),
       crawlBus(c).catch((err) => console.error("durak taraması çalışmadı", err?.message)),

@@ -137,6 +137,7 @@ export function missingSetup(ctx) {
   if (!ctx.booked) out.push("fitness (<code>BOOKED_USERNAME</code>, <code>BOOKED_PASSWORD</code>)");
   if (!ctx.webKey) out.push("internette arama (<code>TAVILY_API_KEY</code>)");
   if (!ctx.cargoKey) out.push("kargo takibi (<code>TRACK17_KEY</code>)");
+  if (!ctx.profile) out.push("fırsatlar için profil (<code>PROFIL</code>)");
   return out;
 }
 

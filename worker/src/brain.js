@@ -33,7 +33,7 @@ const NOT_UNDERSTOOD = "Bunu tam anlayamadım. Biraz daha açık anlatır mısı
 
 const ACTIONS = [
   "yemek", "dersler", "odevler", "notlar", "mailler", "hatirlatma_ekle", "hatirlatmalar", "hatirlatma_sil",
-  "fitness_ekle", "fitness_liste", "fitness_iptal", "fitness_istek_sil", "hafiza_kaydet", "hafiza_ara", "hafiza_sil", "tarihler",
+  "fitness_ekle", "fitness_liste", "fitness_iptal", "fitness_istek_sil", "hafiza_kaydet", "hafiza_ara", "hafiza_sil", "tarihler", "firsatlar",
   "internet_ara", "sayfa_ozetle", "bilgisayar", "deprem", "kargo", "telefonu_bul", "nobetci_eczane", "kisilik", "otobus", "tramvay", "aklimda_ekle", "aklimda_liste", "aklimda_bitti", "ani_defteri",
   "jarvis_durumu", "kota", "sohbet_sifirla", "hava", "kestirme", "siri", "inisiyatif", "takip",
 ];
@@ -286,6 +286,7 @@ Yapabildiğin işlemler:
 - {"ad":"hafiza_ara","metin":"konuyu anlatan 2-5 anahtar kelime"} kullanıcının daha önce kaydettiği notlarda, bağlantılarda ve fotoğraflarda arar. Kullanıcı daha önce kaydettiği ya da söylediği bir şeyi, kişisel bir bilgiyi (bir kişinin doğum günü, bir site, bir adres, bir fotoğraf) sorarsa kullan. Anahtar kelimelere eş anlamlılarını da ekle.
 - {"ad":"hafiza_sil","metin":"notta geçen kelimeler"} hafızadan bir notu siler
 - {"ad":"tarihler"} mail ve Canvas duyurularından bulunan yaklaşan tarihler (sınav, son başvuru, etkinlik)
+- {"ad":"firsatlar"} Jarvis'in bulduğu, kullanıcıya uygun yarışma, kariyer ve yetenek programları ("bana uygun yarışma var mı?", "fırsatlar neler?")
 - {"ad":"internet_ara","metin":"arama motoruna yazılacak kısa sorgu"} internette arar ve kaynaklı cevap verir. Güncel ya da değişebilen her şey için kullan: haberler, fiyatlar, şehirlerarası otobüs/uçak/tren saatleri, Kayseri dışındaki şehirlerin hava durumu (Kayseri için hava), maç sonuçları, bir yerin açılış saatleri, yeni çıkan ürünler, bilmediğin ya da emin olmadığın olgular. metin'e soruyu arama motoruna yazılacak biçimde, gerekirse tarih ve şehir ekleyerek yaz (ör. "Kayseri Ankara otobüs seferleri 23 Kasım 2026").
 - {"ad":"sayfa_ozetle","metin":"bağlantı ve varsa isteği"} verilen bağlantıdaki sayfayı okuyup özetler ("şunu özetle https://...", "bu ilanda son başvuru ne zaman? https://...")
 - {"ad":"bilgisayar","metin":"iş"} kullanıcının Windows bilgisayarında bir iş yapar. metin tam olarak şunlardan biri: "durum" (açık mı, pil), "kilitle", "uyku", "kapat", "yeniden" (yeniden başlat), "iptal" (bekleyen kapatmayı durdurur), "ekran" (ekran görüntüsü gönderir), "kamera" (bilgisayarın kamerasından fotoğraf), "konum" (bilgisayar nerede), "kayip" (bilgisayar kayboldu ya da çalındı: kayıp modunu açar), "bulundu" (kayıp modunu kapatır), "ses 40" (0-100 arası), "ses ac", "ses kis", "ses kapat", "muzik oynat" (durdur ya da devam), "muzik sonraki", "muzik onceki", "ac spotify" (ac'tan sonra uygulamanın, sitenin adı ya da bağlantı), "dosyalar" (İndirilenler ve Masaüstündeki son dosyalar), "dosya 3" (listedeki 3. dosyayı gönderir), "getir devre raporu" (getir'den sonra dosyanın adı ya da adına yakın sözcükler: bilgisayarın her yerinde arar, bulduğunu Telegram'a gönderir), "getir 2" (son aramada çıkan 2. dosya), "bagla" (bilgisayarı ilk kez bağlamak için). Bir isteğin birden çok adımı varsa her biri için ayrı yaz.
@@ -418,7 +419,7 @@ export function toSteps(actions, nowMs, message = "") {
     } else if (a.ad === "dersler") {
       const n = Math.min(Math.max(Number.parseInt(a.gun_sayisi, 10) || 1, 1), MAX_DAYS);
       for (let i = 0; i < n; i += 1) steps.push({ type: "run", read: true, command: "dersler", args: dayArg((day ?? today) + i * DAY) });
-    } else if (["odevler", "notlar", "hatirlatmalar", "tarihler"].includes(a.ad)) {
+    } else if (["odevler", "notlar", "hatirlatmalar", "tarihler", "firsatlar"].includes(a.ad)) {
       steps.push({ type: "run", read: true, command: a.ad, args: "" });
     } else if (a.ad === "mailler") {
       const n = Number.parseInt(a.sayi, 10) || listNumber(a.sayi ?? "");
