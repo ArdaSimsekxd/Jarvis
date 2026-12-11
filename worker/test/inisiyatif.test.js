@@ -83,8 +83,8 @@ test("inisiyatif: modelin kararı okunur; bağlantı atılır, boş mesaj susmak
   assert.deepEqual(parseThought('{"soyle":"hayir","mesaj":"","neden":"Her şey yolunda."}'), { speak: false, text: "", why: "Her şey yolunda." });
   assert.equal(parseThought({ soyle: "evet", mesaj: "  " }).speak, false);
   assert.equal(parseThought("bozuk").speak, false);
-  assert.match(thinkPrompt(true), /efendim/);
-  assert.doesNotMatch(thinkPrompt(false), /efendim/);
+  assert.match(thinkPrompt(true), /Kendi görüşlerin var/);
+  assert.doesNotMatch(thinkPrompt(false), /Kendi görüşlerin var/);
   assert.deepEqual(THINK_SCHEMA.required, ["soyle", "mesaj", "neden"]);
 });
 
@@ -126,7 +126,7 @@ test("inisiyatif: turda bir kez düşünür, söylemeye değerse yazar ve konuş
   assert.equal(c.asked[0].options.maxTokens, 350);
   assert.match(c.asked[0].messages[1].content, /Teslimi bekleyen ödevler \(7 gün\): EE452 Lab 3 — bugün 23:59/);
   assert.match(c.asked[0].messages[1].content, /Hatırlatmalar \(48 saat\): bugün 21:00 annemi ara/);
-  assert.match(c.asked[0].messages[0].content, /efendim/);   // kişilik varsayılan açık
+  assert.match(c.asked[0].messages[0].content, /Kendi görüşlerin var/);   // kişilik varsayılan açık
   const s = await loadThinking(c.kv);
   assert.equal(s.slot, "2026-12-05 14:00");
   assert.deepEqual(s.log.map((x) => [x.said, x.why]), [[true, "Teslim ile ders aynı gün."]]);
@@ -193,7 +193,7 @@ test("inisiyatif: okunamayan kaynak boş sayılır, düşünme sürer", async ()
   assert.match(content, /Teslimi bekleyen ödevler \(7 gün\): yok/);
   assert.match(content, /Kullanıcının söylediği planlar \(Jarvis akşam soracak\): Hocaya mail atabildin mi\? \(bugün 19:00\)/);
   assert.doesNotMatch(content, /Hava/);
-  assert.doesNotMatch(c.asked[0].messages[0].content, /efendim/);   // kişilik kapalı
+  assert.doesNotMatch(c.asked[0].messages[0].content, /Kendi görüşlerin var/);   // kişilik kapalı
 });
 
 test("inisiyatif: /inisiyatif durum ve son düşünceler, kapat, aç, şimdi", async () => {

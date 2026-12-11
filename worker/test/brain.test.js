@@ -550,7 +550,8 @@ test("Jarvis kişiliği: varsayılan açık, kapatılabilir, komutlar değişmez
   assert.match(plannerPrompt(NOW, [], true), /Konuşma tarzın/);
   assert.doesNotMatch(plannerPrompt(NOW, [], false), /Konuşma tarzın/);
   assert.match(PERSONA, /Kötü bir haberde .* espri yapma/);
-  assert.ok(PERSONA.includes('"Size nasıl yardımcı olabilirim efendim?", "Başka bir arzunuz var mı efendim?"'), "Iron Man'deki Jarvis cümleleri");
+  assert.match(PERSONA, /Kendi görüşlerin var/);
+  assert.match(PERSONA, /kalıp cümleler kurma/, "hizmetkâr kalıpları istenmez");
   assert.match(await cmdKisilik("", { kv }), /açık/);
   assert.match(await cmdKisilik("kapat", { kv }), /esprisiz/);
   assert.equal(store.get(PERSONA_KEY), "kapali");

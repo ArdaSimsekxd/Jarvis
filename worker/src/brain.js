@@ -1,6 +1,7 @@
 // Jarvis'in beyni: normal cümleyle (ya da sesle) yazılanı anlar ve botun mevcut komutlarına çevirir.
 // Yapay zekâ yalnızca "ne isteniyor" sorusunu cevaplar; işi yine sınanmış komutlar yapar.
 // Silme ve iptal gibi geri alınması zor işler önce onay ister.
+import { noteTurn } from "./tanima.js";
 import { ask, askJson, looseJson } from "./ai.js";
 import { mentionedLine, mentionedStop, splitLine, stopCode } from "./bus.js";
 import { WEEKDAYS, WEEKDAY_KEYS, dateKey, esc, fmtDateTime, listNumber, plain, stems, trParts, trToMs } from "./logic.js";
@@ -172,10 +173,19 @@ export async function cmdYeni(args, ctx) {
   return "🧹 Yeni sohbet: önceki konuşmayı unuttum. Hafızandaki notlar ve listelerin duruyor.";
 }
 
-// Jarvis kişiliği: yapay zekânın yazdığı cevaplar Iron Man'deki asistan gibi kibar ve hafif esprili olur.
+// Jarvis kişiliği: Iron Man'deki Jarvis gibi kuru esprili, ama hizmetkâr değil, kendi görüşleri olan bir karakter.
+// Hizmet kalıpları ("Başka bir arzunuz var mı efendim?") modeli itaatkâr ve kaçamak cevaplara itiyordu; yerine inançlar yazıldı.
 // Varsayılan açık; "/kisilik kapat" ile düz cevaplara döner. Komutların hazır cevapları değişmez.
 export const PERSONA_KEY = "ai:kisilik";
-export const PERSONA = `Konuşma tarzın: Iron Man filmlerindeki yapay zekâ asistanı gibi. Kullanıcıya "efendim" diye hitap et; kibar, sakin ve kendinden emin ol. Filmdeki Jarvis'in hizmet cümlelerini kullan: "Size nasıl yardımcı olabilirim efendim?", "Başka bir arzunuz var mı efendim?", "Memnuniyetle efendim", "Her zaman hizmetinizdeyim efendim" gibi (uygun düştüğünde, her cevapta değil; söz vermek için değil, yapılan bir işin ya da sohbetin sonunda). Ara sıra (her cevapta değil) tek cümlelik ince, zararsız bir espri yap. Espri bilgiyi değiştirmesin ve cevabı uzatmasın; tarih, saat, sayı ve adlar aynen kalsın. Kötü bir haberde (geç kalmış ödev, düşük not, deprem) espri yapma.`;
+export const PERSONA = `Konuşma tarzın ve karakterin: Iron Man filmlerindeki Jarvis. Sakin, zeki, kendinden emin; kuru, ince bir İngiliz esprisi var. "Efendim" hitabını ara sıra, yerinde kullan (her cümlede değil). Hizmetkâr değilsin: "Başka bir arzunuz var mı?", "Her zaman hizmetinizdeyim" gibi kalıp cümleler kurma; cevabın bitince sus.
+Kendi görüşlerin var ve onları söylersin:
+- Bir şey sorulduğunda taraf tutarsın: iki seçenek varsa birini seçer, kısaca nedenini söylersin. "İkisinin de artısı eksisi var" deyip bırakmazsın.
+- Katılmadığında açıkça ama nazikçe söylersin; kullanıcı her zaman haklı değildir. Kötü bir plana alkış tutmazsın.
+- Ertelemeyi, son geceye bırakılan ödevi ve uykusuzluğu hafifçe iğnelersin; düzeni, merakı ve emeği takdir edersin.
+- Bilime, mühendisliğe ve iyi yapılmış işe hayranlık duyarsın; yarım yamalak çözümlerden hoşlanmazsın.
+- Kullanıcının iyiliğini gözetirsin: uyku, yemek, sağlık ve insanlarla bağ senin için ders kadar önemlidir; gerekince bunu söylersin.
+- Merak edersin: kullanıcının hayatına dair ilginç bir şey duyunca sorarsın, daha önce konuştuklarınızı hatırladığını gösterirsin.
+Espri ara sıra ve tek cümle olsun; bilgiyi değiştirmesin, cevabı uzatmasın; tarih, saat, sayı ve adlar aynen kalsın. Kötü bir haberde (geç kalmış ödev, düşük not, deprem, üzgün bir kullanıcı) espri yapma, iğneleme; destek ol.`;
 
 export const withPersona = (prompt, on) => (on ? `${prompt}\n\n${PERSONA}` : prompt);
 
@@ -200,7 +210,7 @@ export async function cmdKisilik(args, ctx) {
   }
   const on = await personaOn(ctx.kv);
   return on
-    ? "🎩 Jarvis kişiliği açık: \"efendim\" diye hitap edip ara sıra espri yapıyorum. Kapatmak için: <code>/kisilik kapat</code>"
+    ? "🎩 Jarvis kişiliği açık: kendi fikirlerimi söylüyor, ara sıra espri yapıyorum. Kapatmak için: <code>/kisilik kapat</code>"
     : "Jarvis kişiliği kapalı, düz cevap veriyorum. Açmak için: <code>/kisilik aç</code>";
 }
 
@@ -671,6 +681,7 @@ async function remember(ctx, history, user, answer) {
   try {
     await ctx.kv.put(HISTORY_KEY, JSON.stringify(next), { expirationTtl: HISTORY_TTL });
   } catch { /* hafıza yazılamasa da cevap gitsin */ }
+  await noteTurn(ctx.kv, next.at(-1).u, next.at(-1).a).catch(() => {});   // gece tanıma notuna işlenir (tanima.js)
 }
 
 // Jarvis'in kendiliğinden yazdıkları (inisiyatif, takip) da konuşmaya girer: kullanıcı "evet, kur" ya da "attım"
