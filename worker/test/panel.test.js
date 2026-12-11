@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import vm from "node:vm";
 import {
-  MAX_PANEL_AUDIO, PANEL_KEY, announcementCards, buildPanel, cmdPanel, isWav, greeting, handlePanel, homeworkItems, lessonDays, mailList, mailOf, menuItems, upcomingItems,
+  MAX_PANEL_AUDIO, MUTE_KEY, PANEL_KEY, announcementCards, buildPanel, cmdPanel, isWav, greeting, handlePanel, homeworkItems, lessonDays, mailList, mailOf, menuItems, senderKey, subjectKey, upcomingItems,
 } from "../src/panel.js";
 import { PANEL_HTML, PANEL_VERSION } from "../src/panel_page.js";
 import { parseSchedule, trToMs } from "../src/logic.js";
@@ -400,6 +400,46 @@ test("panel: tarih satırına bulunduğu mail gelir, mail artık listede yoksa g
   const data = await (await handlePanel(req("/panel/api", { key: "dogru-anahtar" }), ctx, SRC)).json();
   assert.deepEqual(data.dates.map((d) => [d.id, d.mail]), [[3, "7"], [4, undefined]]);
   assert.deepEqual(data.upcoming.filter((u) => u.kind === "tarih").map((u) => [u.id, u.mail]), [[3, "7"], [4, undefined]]);
+});
+
+test("panel: İLGİLENMİYORUM gönderen ya da konuyu susturur, maili listeden çıkarır; GERİ AL kaldırır", async () => {
+  // tests/test_mail_notifier.py'de aynı örnekler: iki taraf aynı anahtarı üretmeli
+  for (const [subject, k] of [["RE: Fwd: Haftalık  Bülten!", "haftalik bulten"], ["YNT: İLT: Öğrenci Dekanlığı Duyurusu", "ogrenci dekanligi duyurusu"],
+    ["(konusuz)", "konusuz"], ["Şenlik ÇAĞRISI 2027", "senlik cagrisi 2027"]]) assert.equal(subjectKey(subject), k);
+  assert.equal(senderKey({ addr: "Kulup@AGU.edu.tr", from: "Kulüp" }), "kulup@agu.edu.tr");
+  assert.equal(senderKey({ from: "Öğrenci Dekanlığı" }), "ogrenci dekanligi");
+
+  const { ctx, sent } = panelCtx();
+  await ctx.kv.put("mail:recent", JSON.stringify({ mails: [
+    { uid: 7, from: "Kulüp", addr: "kulup@agu.edu.tr", subject: "Etkinlik", at: 1, text: "a" },
+    { uid: 8, from: "Kulüp", addr: "kulup@agu.edu.tr", subject: "Yeni etkinlik", at: 2, text: "b" },
+    { uid: 9, from: "Kütüphane", subject: "RE: Haftalık bülten", at: 3, text: "c" },
+    { uid: 10, from: "Hoca", addr: "hoca@agu.edu.tr", subject: "Haftalık Bülten", at: 4, text: "d" },
+  ] }));
+  const K = { key: "dogru-anahtar" };
+  const mute = (body) => handlePanel(req("/panel/mute", { ...K, method: "POST", body }), ctx, SRC);
+  assert.equal((await mute({ id: 7, by: "from" })).status, 200);
+  assert.equal((await mute({ id: 9, by: "subject" })).status, 200);
+  assert.equal((await mute({ id: 9, by: "subject" })).status, 400, "susturulan mail listeden çıktı");
+  assert.equal((await mute({ id: 8, by: "kimse" })).status, 400);
+  assert.equal((await handlePanel(req("/panel/mute", { method: "POST", body: { id: 8, by: "from" } }), ctx, SRC)).status, 401);
+  assert.deepEqual(JSON.parse(await ctx.kv.get("mail:recent")).mails, [], "Jarvis'in listesinden de hemen çıkar: aynı gönderen ve aynı konu");
+  assert.deepEqual(JSON.parse(await ctx.kv.get(MUTE_KEY)), {
+    from: [{ k: "kulup@agu.edu.tr", n: "kulup", label: "Kulüp" }], subject: [{ k: "haftalik bulten", label: "RE: Haftalık bülten" }],
+  });
+  assert.ok(sent.some(([op]) => op === "notify"), "açık paneller yenilenir");
+
+  // Mail ajanı susturmadan önce yazmış olsa da panel göstermez
+  await ctx.kv.put("mail:recent", JSON.stringify({ mails: [{ uid: 11, from: "Kulüp", subject: "X", at: 5 }, { uid: 12, from: "Hoca", subject: "Y", at: 6 }] }));
+  ctx.cache = null;
+  const data = await (await handlePanel(req("/panel/api", K), ctx, SRC)).json();
+  assert.deepEqual(data.mails.filter((m) => !m.id.startsWith("c")).map((m) => m.id), ["12"], "adresi saklanmamış eski kayıt adıyla eşleşir");
+  assert.deepEqual(data.muted, [{ by: "from", k: "kulup@agu.edu.tr", label: "Kulüp" }, { by: "subject", k: "haftalik bulten", label: "RE: Haftalık bülten" }]);
+
+  const unmute = (body) => handlePanel(req("/panel/mute", { ...K, method: "DELETE", body }), ctx, SRC);
+  assert.equal((await unmute({ by: "from", k: "kulup@agu.edu.tr" })).status, 200);
+  assert.equal((await unmute({ by: "from", k: "kulup@agu.edu.tr" })).status, 404);
+  assert.deepEqual(JSON.parse(await ctx.kv.get(MUTE_KEY)).from, []);
 });
 
 test("panelden yalnızca güvenli bilgisayar işleri yapılır", async () => {

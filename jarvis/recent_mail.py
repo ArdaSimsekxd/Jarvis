@@ -7,6 +7,7 @@ burada bir şey bozulursa bildirimler etkilenmez.
 Repo herkese açık olduğu için kayıtlara hesap kimliği, gönderen ya da konu yazılmaz.
 """
 import json
+import re
 import urllib.error
 import urllib.request
 from email.utils import parseaddr, parsedate_to_datetime
@@ -18,6 +19,7 @@ KEY = "mail:recent"           # worker/src/logic.js içindeki MAIL_KEY ile aynı
 LIMIT = 15                    # saklanan mail sayısı
 TEXT_CHARS = 6000             # her mailden saklanan yazı uzunluğu (panelde "Devamını göster" ile tamamı okunur)
 READY_FLAG = "mail_recent_ready"
+MUTE_KEY = "mail:mute"        # worker/src/panel.js içindeki MUTE_KEY ile aynı: panelde "ilgilenmiyorum" denen gönderen ve konular
 
 
 class BotStore:
@@ -65,11 +67,48 @@ def record(uid, msg, decode, body_text, attachment_names):
     return {
         "uid": uid,
         "from": name or addr or "(bilinmeyen gönderen)",
+        "addr": addr.strip().lower(),   # panelde "bu gönderenden gelmesin" için
         "subject": decode(msg.get("Subject")) or "(konusuz)",
         "at": at,
         "text": body_text(msg, TEXT_CHARS),
         "files": attachment_names(msg)[:5],
     }
+
+
+# Gönderen ve konu karşılaştırması. worker/src/panel.js'teki foldText/subjectKey/senderKey/isMuted ile aynı olmalı
+# (iki taraftaki testler aynı örnekleri dener): Türkçe harfler sadeleşir, harf ve rakam dışı her şey tek boşluk olur,
+# konunun başındaki Re:/Fwd:/YNT:/İLT: önekleri atılır.
+_FOLD = str.maketrans("çğıöşüÇĞİÖŞÜâîû", "cgiosuCGIOSUaiu")
+
+
+def fold_text(text):
+    return re.sub(r"[^a-z0-9]+", " ", str(text or "").translate(_FOLD).lower()).strip()
+
+
+def subject_key(subject):
+    return re.sub(r"^((re|fw|fwd|ynt|ilt) )+", "", fold_text(subject))[:200]
+
+
+def sender_key(rec):
+    addr = str(rec.get("addr") or "").strip().lower()
+    return addr if "@" in addr else fold_text(rec.get("from"))[:100]
+
+
+def load_mute(store):
+    """Susturulan gönderen ve konu anahtarları: ({gönderen adresi ya da adı}, {konu}). Okunamazsa boş: o tur mail
+    engellenmez. Gönderende "n" adın sadeleşmiş hali (adresi bilinmeyen kayıtlar adıyla eşleşir)."""
+    try:
+        data = json.loads(store.get(MUTE_KEY) or "null") or {}
+        entries = {f: [e for e in data.get(f, []) if isinstance(e, dict) and e.get("k")] for f in ("from", "subject")}
+        return ({v for e in entries["from"] for v in (e["k"], e.get("n")) if v}, {e["k"] for e in entries["subject"]})
+    except Exception:   # depo kapalı ya da kayıt bozuk; hata türü run() içinde zaten görünür
+        return set(), set()
+
+
+def is_muted(rec, mute):
+    froms, subjects = mute
+    name = fold_text(rec.get("from"))[:100]
+    return sender_key(rec) in froms or (name and name in froms) or subject_key(rec.get("subject")) in subjects
 
 
 def merge(stored, new):
@@ -79,9 +118,9 @@ def merge(stored, new):
     return [by_uid[uid] for uid in sorted(by_uid)][-LIMIT:]
 
 
-def sync(store, state, new_records, load_latest):
+def sync(store, state, new_records, load_latest, mute=(set(), set())):
     """Yeni mailleri bota aktarır. Depo boşsa ya da önceki aktarım yarım kaldıysa load_latest(LIMIT) ile
-    son mailler baştan yüklenir. Dönen değer: aktarım yapıldıysa True.
+    son mailler baştan yüklenir. Susturulan (mute) mailler listeye girmez. Dönen değer: aktarım yapıldıysa True.
     """
     ready = state.data.get(READY_FLAG)
     if ready and not new_records:
@@ -92,6 +131,7 @@ def sync(store, state, new_records, load_latest):
         stored = None
     if not ready or stored is None:
         stored = load_latest(LIMIT)
-    store.put(KEY, json.dumps({"mails": merge(stored, new_records)}, ensure_ascii=False))
+    mails = [m for m in merge(stored, new_records) if not is_muted(m, mute)]
+    store.put(KEY, json.dumps({"mails": mails}, ensure_ascii=False))
     state.data[READY_FLAG] = True
     return True

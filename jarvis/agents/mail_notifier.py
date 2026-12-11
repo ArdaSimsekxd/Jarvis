@@ -349,8 +349,10 @@ def run(mailbox, send, state, on_message=None, canvas_host="", store=None):
     Canvas ajanının zaten bildirdiği Canvas mailleri (duyuru, tartışma, ödev) atlanır.
     store verilirse görülen son mailler bota da aktarılır ("en son ne mail geldi?" sorusu için).
     Bildirilen maillerin kimlikleri (mail_key) saklanır: aynı mail iki kez gönderilmez.
+    Panelde "ilgilenmiyorum" denen gönderen ya da konudaki mailler ne bildirilir ne bota aktarılır.
     """
     data = state.data
+    mute = recent_mail.load_mute(store) if store is not None else (set(), set())
     first_run = "mail_last_uid" not in data or data.get("mail_uidvalidity") != mailbox.uidvalidity
     if first_run:
         # İlk bağlantıda eski mailleri bildirme, sadece nerede kaldığımızı kaydet.
@@ -358,7 +360,7 @@ def run(mailbox, send, state, on_message=None, canvas_host="", store=None):
         data["mail_last_uid"] = mailbox.max_uid()
         data["mail_seen"] = list(mailbox.keys(mailbox.uids_since(RECOVER_DAYS)).values())[-SEEN_MAX:]
         send("📧 Okul mailin bağlandı. Bundan sonra gelen yeni mailleri buraya yazacağım.")
-        share_with_bot(store, state, mailbox, [])
+        share_with_bot(store, state, mailbox, [], mute)
         state.save()
         return 0
 
@@ -383,7 +385,7 @@ def run(mailbox, send, state, on_message=None, canvas_host="", store=None):
     else:
         uids = mailbox.uids_after(last)
     skipped = max(len(uids) - MAX_PER_RUN, 0)
-    sent = duplicates = 0
+    sent = duplicates = muted = 0
     records = []
     try:
         if recovering and uids:
@@ -395,10 +397,15 @@ def run(mailbox, send, state, on_message=None, canvas_host="", store=None):
         for uid in uids[skipped:]:
             msg = mailbox.fetch(uid)
             key = mail_key(msg) if msg is not None else None
-            if msg is not None:
-                records.append(mail_record(uid, msg))   # Canvas kopyaları da "gelen mail"dir, bota aktarılır
+            rec = mail_record(uid, msg) if msg is not None else None
+            silenced = rec is not None and recent_mail.is_muted(rec, mute)
+            if rec is not None and not silenced:
+                records.append(rec)   # Canvas kopyaları da "gelen mail"dir, bota aktarılır
             if msg is not None and key in seen:
                 pass   # daha önce bildirildi (ör. kutuya geri taşınınca yeni numara aldı)
+            elif silenced:
+                muted += 1
+                remember(data, key)
             elif msg is not None and canvas_duplicate(msg, canvas_host):
                 duplicates += 1
                 remember(data, key)
@@ -416,19 +423,21 @@ def run(mailbox, send, state, on_message=None, canvas_host="", store=None):
         if recovering:
             data["mail_last_uid"] = top
     finally:
-        share_with_bot(store, state, mailbox, records)
+        share_with_bot(store, state, mailbox, records, mute)
         state.save()
         if duplicates:
             print(f"{duplicates} Canvas maili atlandı (Canvas bildirimi olarak zaten gidiyor)")
+        if muted:
+            print(f"{muted} mail atlandı (panelde ilgilenmiyorum denmişti)")   # yalnızca sayı: gönderen ve konu kayda düşmez
     return sent
 
 
-def share_with_bot(store, state, mailbox, records):
+def share_with_bot(store, state, mailbox, records, mute=(set(), set())):
     """Son mailleri bota aktarır. Aktarım bozulsa da bildirimler etkilenmez; bir sonraki turda yeniden denenir."""
     if store is None:
         return
     try:
-        if recent_mail.sync(store, state, records, lambda count: latest_records(mailbox, count)):
+        if recent_mail.sync(store, state, records, lambda count: latest_records(mailbox, count), mute):
             print("Son mailler bota aktarıldı")
     except Exception as e:  # hesap kimliği ya da adres kayda düşmesin: yalnızca hatanın türü
         state.data[recent_mail.READY_FLAG] = False   # bu turun mailleri eksik kalmasın: sonraki turda liste baştan kurulur
