@@ -1,7 +1,7 @@
 // Jarvis botu: Telegram'dan gelen komutlara ve normal cümlelere cevap verir, hatırlatmaları zamanında gönderir.
 import {
   HELP, INBOX_KEY, MAIL_KEY, dateKey, dueJobs, esc, firstWord, fmtDateTime, formatGrades, formatMails, formatMenu, formatPending,
-  formatSchedule, fmtDate, isQuiet, parseCommand, parseDay, parseReminder, parseSchedule,
+  formatSchedule, fmtDate, isQuiet, parseCommand, parseDay, parseReminder, parseSchedule, plain,
 } from "./logic.js";
 import { cmdFitness, runFitness } from "./fitness.js";
 import { MODEL, SPEECH_MODEL, VISION_FALLBACK, VISION_MODEL, cmdKisilik, cmdYeni, converse, parseSeen, personaOn, rememberOwn } from "./brain.js";
@@ -594,6 +594,10 @@ export async function handleMessage(message, ctx) {
   }
   const cmd = parseCommand(text);
   if (cmd) return void await deliver(ctx, [await runCommand(cmd, ctx)]);
+  // Profil sorusunda model tahmin yürütmesin. Gösterim tanıma günlüğüne tekrar girmez.
+  if (typeof text === "string" && /^(?:beni nasil taniyorsun|benim hakkimda ne(?:ler)? biliyorsun)[?.!]*$/.test(plain(text))) {
+    return void await deliver(ctx, [await cmdTanima("", ctx)]);
+  }
   if (!ctx.ai || !String(text ?? "").trim()) return void await ctx.send("Komutları görmek için /yardim yaz.");
   await ctx.typing?.();
   await deliver(ctx, await converse(text, { ...ctx, reminders: () => listReminders(ctx.kv) }, (c) => runCommand(c, ctx)));

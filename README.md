@@ -200,12 +200,22 @@ Telegram'da Jarvis botuna yazılır:
 | `/bul` | Telefonumu bul: iPhone'daki Jarvis uygulaması 3 dakika bildirimle çalar; `/bul dur` |
 | `/kisilik` | Jarvis'in Iron Man'deki gibi kuru esprili ama kendi fikirleri olan karakteri (varsayılan açık): sorunca taraf tutar, katılmadığında söyler, ertelemeyi hafifçe iğneler, uykuna ve sağlığına dikkat eder; "Başka bir arzunuz var mı?" gibi hizmet kalıpları kurmaz. `/kisilik kapat` ile düz cevaplar |
 | `/yeni` | Yeni sohbet: Jarvis önceki konuşmayı unutur. Hafıza notları, hatırlatmalar, listeler ve tanıma notu durur |
-| `/tanima` | Jarvis'in seni nasıl tanıdığı: her gece 04:00'ten sonra o günkü konuşmalarınızdan ilgi alanlarını, hedeflerini, dertlerini ve kendi gözlemlerini kısa bir nota işler; sohbette bunu bilerek konuşur. Şifre ya da adres gibi gizli bilgileri yazmaz. `/tanima sil` notu ve günlüğü siler |
+| `/tanima` | “Beni nasıl tanıyorsun?” da olur. Kendi eklediklerini ve Jarvis’in konuşmalardan çıkardıklarını ayrı listeler. |
+| `/tanima ekle Kısa yanıtları seviyorum.` | Sohbette kullanılmak üzere sabit bir bilgi ekler. En fazla 8 bilgi, her biri en fazla 140 karakter. |
+| `/tanima düzelt 2 Kahveyi sade içiyorum.` | Listedeki ikinci maddeyi değiştirir. Düzeltilen çıkarım sabit bilgiler arasına taşınır. |
+| `/tanima sil 2` | Güncel listedeki ikinci maddeyi siler. Sıralama değişebileceği için önce `/tanima` ile numaraya bak. |
+| `/tanima sil` | Bütün sabit bilgileri, tanıma notunu ve tanıma günlüğünü siler. Otomatik öğrenme sonraki konuşmalarda devam eder. |
 | `/hatalar` | "Yanlış anladın", "onu sormadım" dediğin mesajların listesi: önceki soru ve Jarvis'in cevabı kaydedilir (60 gün, en fazla 50). Planlayıcının hataları buradan bulunup düzeltilir. `/hatalar sil` listeyi temizler |
 | `/pc kilitle` | Bilgisayarı yönetir: `/pc`, `/pc ekran`, `/pc kamera`, `/pc konum`, `/pc getir devre raporu`, `/pc ses 30`, `/pc aç spotify`, `/pc dosyalar`; çalınırsa `/pc kayıp`, bulununca `/pc bulundu`; ilk kez `/pc bağla` |
 | `/yardim` | Komut listesi |
 
 Hatırlatmalar 2 dakikada bir kontrol edilir, yani en fazla 2 dakika gecikebilir. Bot sadece kendi sohbetine cevap verir.
+
+### Tanıma notu nasıl güncellenir?
+
+Jarvis gece 04.00’ten sonra son konuşmalardan bir özet çıkarır. Sabitlediğin bilgiler ayrı tutulur ve bu özetle değişmez. Sohbet modeli çelişki olduğunda senin kaydına öncelik verir. Parola ve kart bilgisi gibi gizli bilgileri profiline ekleme.
+
+Tek madde silmek kaynak konuşmaları silmez. Günlükte veya yeni konuşmalarda geçen bilgiler sonraki özette tekrar görünebilir. Profil temizliği sohbet geçmişinden, panel kayıtlarından ve `/hafiza` notlarından bağımsızdır. Yeni bir sohbet başlatmak için `/yeni` kullanabilirsin.
 
 ## Fitness randevusu
 
