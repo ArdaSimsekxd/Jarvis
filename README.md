@@ -22,6 +22,14 @@ Küçük ajanlardan oluşan kişisel asistan. Bütün ajanlar Telegram'dan telef
 
 ## Konuşarak kullanmak
 
+**Haftalık kişisel hedef** seçmek için bir proje veya alışkanlık belirle. Her hafta tek bir hedef etkin olabilir. Jarvis eski hedefleri pazartesi Türkiye saatiyle 00.00'da önerilerden çıkarır.
+
+- Proje için “Haftalık hedefim cüzdan yapmak, ilk adımım kalıbı çizmek” de veya `/hedef kaydet Cüzdan yap | Kalıbı çiz` yaz.
+- Alışkanlık için “Haftalık hedefim 70 sayfa okumak, her gün 10 sayfa oku” de veya `/hedef günlük 70 sayfa oku | 10 sayfa oku` yaz.
+- “Şimdi ne yapayım?” veya `/simdi 30` ile öneri al. Takvim doğrulanırsa, en az 10 dakika uygunsa ve önümüzdeki 7 gün içinde teslim görünmüyorsa etkin hedef, kaldığın işten ve Aklımda listesinden önce gelir.
+- “Hedef adımımı tamamladım” veya `/hedef bitti` ile adımı işaretle. Proje adımı bir kez tamamlanır. Günlük adım ertesi gün yeniden önerilebilir. Aynı gün iki kez tamamlamak sayıyı artırmaz.
+- `/hedef` ile durumunu gör. Değiştirmek için `/hedef kapat` ile mevcut hedefi ve ona bağlı gün sayısını kaldırıp yeni hedef seç.
+
 **İkinci görüş** almak için “Birlikte karar verelim. Bu yaz staj mı yapayım, yaz okuluna mı gideyim? Önceliğim deneyim kazanmak.” yazabilir veya konuşabilirsin. `/karar` da aynı akışı açar. Jarvis kritik bir bilgi eksikse önce sorar. Karşılaştırmada her seçeneğin faydasını ve sakıncasını, kendi tercihini ve gerekçesini gösterir.
 
 - Son yanıta “Karar için mezuniyetime üç kredi eksik” veya `/karar devam Mezuniyetime üç kredi eksik` diye bilgi ekleyebilirsin. Öneri değişirse Jarvis hangi ifadeyi dikkate aldığını gösterir.
