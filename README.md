@@ -252,6 +252,12 @@ Bitiş saati yazılmazsa 1,5 saat sayılır. Site en fazla 2 hafta sonrasına ra
 
 **Çakışan seanslar** Aynı gün ve başlangıç saati tek başına yeterli değildir. Bitiş de aynıysa mevcut randevu gösterilir. Süreler kısmen çakışıyorsa mevcut randevu korunur ve yeni istek otomatik denenmez. Çakışmayı giderdikten sonra `/fitness dene` ile bekleyen istekleri yeniden kontrol edebilirsin. Bitişik seanslar çakışmış sayılmaz. Site kendi kurallarına göre isteği yine reddedebilir.
 
+**Saat değişikliği** için “Salı günkü randevumu 11.30’a çek” veya `/fitness taşı salı 11:30` yaz. Bitişi belirtmezsen seansın süresi korunur. Başlangıç ve bitişi birlikte vermek için `/fitness taşı 15.12 11:30-13:00` kullan. Randevu o gün tek ve henüz başlamamış olmalı.
+
+Jarvis iki saati karşılaştırır ve salon takviminden uygunluğu sorgular. Takvim tek başına kişi kontenjanını garanti etmez. On dakika içinde “evet” yazarsan kayıt yeniden kontrol edilir. Sadece o seansın saatleri mevcut kayıt üzerinden güncellenir. Haftalık programın sonraki tarihleri korunur. Site işlemi reddederse Jarvis eski randevuyu silmez veya yeni bir tane oluşturmaz. Sonuç belirsizse tekrar denemeden önce `/fitness` ile listeye bak.
+
+Site tek kaydı güncellemeyi desteklemiyorsa, kayıt ayrıntıları doğrulanamıyorsa veya kayıt sitede bir grubun ya da tekrarlayan serinin parçasıysa değişikliği siteden yap. İşlem sonucu `/islemler` içinde gösterilir.
+
 **Birden fazla günün iptali** için “Pazartesi ve salı günkü fitness randevularımı iptal et” yaz. Jarvis iki tarihi birlikte gösterir. Tarihler doğruysa “evet” yaz. Her günü ayrı kontrol eder ve sadece silme başarılı olup randevu güncel listeden kalktığında “iptal edildi” der. Bir gün başarısız olursa diğer günün sonucunu da gösterir. Seçilen günlerdeki bekleyen yeniden denemeler durur. Haftalık programın diğer tarihleri değişmez. İptal doğrulanamazsa `/fitness` ile güncel listeyi kontrol et.
 
 **Siteden kendin aldıkların:** Jarvis sitedeki randevularını saatte bir (ve `/fitness` yazınca hemen) okur. Siteden elle aldığın randevular da listede, sabah ve okul kestirmelerinde, inisiyatifte ve paneldeki yaklaşanlarda görünür; haber mesajı gelmez. Jarvis'in aldığı bir randevuyu siteden iptal edersen bunu fark eder, o günü yeniden almaz (listede 🚫 "sitede iptal edilmiş" yazar). Siteye girilemezse yarım saat sonra, şifre yanlışsa 6 saat sonra yeniden dener.

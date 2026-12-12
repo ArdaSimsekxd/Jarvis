@@ -30,6 +30,7 @@ export const USAGE = [
   "<code>/fitness sil 1</code> — listedeki 1 numaralı isteği kaldır",
   "<code>/fitness iptal pazartesi salı</code> — iki günü birlikte iptal et",
   "<code>/fitness iptal 17.11</code> — o günün randevusunu iptal et, o günü atla",
+  "<code>/fitness taşı salı 11:30</code> — mevcut seansın saatini değiştir",
   "<code>/fitness dene</code> — alınamayanları şimdi yeniden dene",
 ].join("\n");
 
@@ -194,14 +195,17 @@ export function fitnessRequest(message, now) {
   return { args, label, days, confirm: !numeric };
 }
 
-export async function loadState(kv) {
+export async function loadState(kv, strict = false) {
   try {
     const s = JSON.parse((await kv.get(STATE_KEY)) ?? "null");
     if (s && Array.isArray(s.rules)) {
       const site = s.site && Array.isArray(s.site.list) ? s.site : null;
       return { rules: s.rules, slots: s.slots ?? {}, accessoryId: s.accessoryId ?? null, site, syncNext: s.syncNext ?? 0, lastCancel: s.lastCancel };
     }
-  } catch { /* bozuk kayıt: boş başla */ }
+    if (strict && s !== null) throw new Error("Fitness kaydı okunamadı");
+  } catch (err) {
+    if (strict) throw err;
+  }
   // site: sitede en son okunan randevular { at, list: [{ ref, startMs, endMs }] }; syncNext: sonraki okuma
   return { rules: [], slots: {}, accessoryId: null, site: null, syncNext: 0 };
 }
@@ -343,7 +347,7 @@ async function openSession(cfg) {
       return hit?.id ?? null;
     },
     // Bu aralıkta bende olan randevular (Jarvis'in aldıkları ve siteden elle alınanlar): [{ ref, startMs, endMs }]
-    async list(fromMs, toMs) {
+    async list(fromMs, toMs, strict = false) {
       const q = (ms) => encodeURIComponent(new Date(ms).toISOString().replace(/\.\d{3}Z$/, "+0000"));
       const res = await call(cfg, "GET", `Reservations/?userId=${session.userId}&resourceId=${cfg.resourceId}&startDateTime=${q(fromMs)}&endDateTime=${q(toMs)}`, { session });
       if (!res.ok || !Array.isArray(res.data?.reservations)) throw new BookedError(res.status === 401 ? "auth" : "network", `HTTP ${res.status}`);
@@ -354,9 +358,38 @@ async function openSession(cfg) {
         const startMs = parseIso(x.startDate);
         if (Number.isNaN(startMs) || !x.referenceNumber) continue;
         const endMs = parseIso(x.endDate);
+        if (strict && !(endMs > startMs)) throw new BookedError("network");
         out.push({ ref: x.referenceNumber, startMs, endMs: Number.isNaN(endMs) || endMs <= startMs ? startMs + DEFAULT_MINUTES * MIN : endMs });
       }
       return out.sort((a, b) => a.startMs - b.startMs);
+    },
+    async detail(ref) {
+      const response = await call(cfg, "GET", "Reservations/" + encodeURIComponent(ref), { session });
+      return response.ok ? response.data : null;
+    },
+    async available(slot) {
+      const at = encodeURIComponent(iso(slot.date, slot.start));
+      const response = await call(cfg, "GET", `Resources/${cfg.resourceId}/Availability?dateTime=${at}`, { session });
+      if (!response.ok || !Array.isArray(response.data?.resources)) return null;
+      const resource = response.data.resources.flat().find(r => String(r.resource?.id ?? r.resource?.resourceId) === String(cfg.resourceId));
+      if (resource?.available === false) return false;
+      const until = parseIso(resource?.availableUntil);
+      return resource?.available === true && Number.isFinite(until) ? until >= slot.endMs : null;
+    },
+    async update(ref, target, detail) {
+      // LibreBooking ReservationWriteWebService.Update, scope yalnızca bu seans.
+      return call(cfg, "POST", "Reservations/" + encodeURIComponent(ref) + "?updateScope=this", {
+        session,
+        body: {
+          userId: session.userId, resourceId: cfg.resourceId,
+          startDateTime: iso(target.date, target.start), endDateTime: iso(target.date, target.end),
+          title: detail.title ?? "", description: detail.description ?? "",
+          accessories: detail.accessories.map(a => ({ accessoryId: a.id, quantityRequested: a.quantityReserved })),
+          allowParticipation: detail.allowParticipation ?? false, termsAccepted: false,
+          customAttributes: [], resources: [], participants: [], invitees: [], participatingGuests: [],
+          invitedGuests: [], retryParameters: [], recurrenceRule: null, startReminder: null, endReminder: null,
+        },
+      });
     },
     async create(slot, accessoryId) {
       // Bu adresin sonunda / olmalı.
@@ -401,6 +434,133 @@ async function openSession(cfg) {
       try { await call(cfg, "POST", "Authentication/SignOut", { body: { userId: session.userId, sessionToken: session.token } }); } catch { /* önemli değil */ }
     },
   };
+}
+
+// Tek fitness seansının saatini değiştir. İptal veya yeni rezervasyon yedeği yok.
+const MOVE_HELP = "Randevunu değiştirmedim. Tek gün ve yeni başlangıç saati yaz. Örnek: /fitness taşı salı 11:30";
+const MOVE_TTL = 10 * 60;
+
+export function moveRequest(message, cmd) {
+  if (cmd) {
+    if (!["fitness", "spor"].includes(cmd.command) || !/^(tasi|degistir)\b/.test(plain(cmd.args))) return null;
+    return plain(cmd.args).replace(/^\w+\s*/, "");
+  }
+  const s = plain(message).replace(/[.!?]+$/, "").replace(/\s+/g, " ").replace(/^lutfen /, "");
+  if (!/\b(?:fitness|spor salonu|randevu\w*|rezervasyon\w*)\b/.test(s)
+      || !/\b(?:cek|tasi|degistir|kaydir|alir misin|al)\b/.test(s)) return null;
+  const m = /^(\S+)(?: gunu| gunku| gunundeki| olan)? (?:fitness |spor salonu )?(?:randevumu|rezervasyonumu|randevusunu|rezervasyonunu) (?:saat )?(\d{1,2}[:.]\d{2}(?:\s*[-–]\s*\d{1,2}[:.]\d{2})?)(?:['’]?(?:a|e|ya|ye))? (?:cek|tasi|degistir|kaydir|al|alir misin|ceker misin|tasir misin)$/.exec(s);
+  if (m) return m[1] + " " + m[2];
+  // Eksik bir taşıma isteği yeni randevu veya iptal işlemine dönüşmemeli.
+  return /\b(?:fitness|spor salonu)\b/.test(s) && /\b(?:cek|tasi|degistir|kaydir)\b/.test(s) ? "" : null;
+}
+
+function validDetail(d, old, cfg, userId) {
+  if (!d || String(d.referenceNumber) !== String(old.ref) || String(d.owner?.userId) !== String(userId)
+      || String(d.resourceId) !== String(cfg.resourceId) || parseIso(d.startDate) !== old.startMs
+      || parseIso(d.endDate) !== old.endMs || d.isRecurring !== false || d.checkInDate) return false;
+  // Grup, ek kaynak, özel alan ve hatırlatıcı bilgilerini bir güncellemeyle kaybetme.
+  if (d.startReminder || d.endReminder || ["participants", "invitees", "customAttributes", "attachments", "invitedGuests", "participatingGuests"]
+    .some(k => Object.keys(d[k] ?? {}).length)) return false;
+  return Object.values(d.resources ?? {}).every(r => String(r.id) === String(cfg.resourceId))
+    && Array.isArray(d.accessories) && d.accessories.length > 0
+    && d.accessories.every(a => Number(a.id) > 0 && Number(a.quantityReserved) > 0);
+}
+
+async function prepareMove(args, ctx, session) {
+  const m = /^(\S+) (\d{1,2}[:.]\d{2})(?:\s*[-–]\s*(\d{1,2}[:.]\d{2}))?$/.exec(args);
+  const day = m && fitnessDay(m[1], ctx.now);
+  if (day == null || day < trToMs(...dateKey(ctx.now).split("-").map(Number)) || day > ctx.now + WINDOW_DAYS * DAY) return MOVE_HELP;
+  const rows = (await session.list(day, day + DAY, true)).filter(x => x.startMs > ctx.now && x.startMs < day + DAY && x.startMs >= day);
+  if (rows.length !== 1) return rows.length ? "O gün birden fazla fitness randevusu var. Değişiklik yapmadım." : "O gün için yaklaşan fitness randevusu bulamadım. /fitness ile kontrol et.";
+  const old = rows[0];
+  const duration = (old.endMs - old.startMs) / MIN;
+  const start = toMin(m[2].replace(".", ":"));
+  const range = parseRange(m[2] + "-" + (m[3] ?? hm(start + duration)));
+  if (!range || range.end === "24:00") return MOVE_HELP;
+  const target = slotFor(dateKey(day), range);
+  if (target.startMs <= ctx.now) return "Yeni saat geçmişte kaldı. Randevunu değiştirmedim.";
+  if (old.startMs === target.startMs && old.endMs === target.endMs) return "Randevun zaten bu saatte. Değişiklik yapmadım.";
+  const detail = await session.detail(old.ref);
+  if (!validDetail(detail, old, ctx.booked, session.userId)) return "Mevcut randevunun ayrıntılarını güvenle koruyamıyorum. Değişikliği siteden yapmalısın.";
+  const free = await session.available(target).catch(() => null);
+  const info = free === true ? "Salon takviminde bu aralık açık görünüyor. Kesin kontenjanı site belirler."
+    : free === false ? "Salon takviminde doluluk görünüyor. Kişi kontenjanını ancak site kesinleştirebilir."
+      : "Kontenjanı önceden doğrulayamadım. Site saat değişikliğini reddedebilir.";
+  const move = { old, target, expires: ctx.now + MOVE_TTL * 1000 };
+  const prompt = "🏋️ <b>" + slotLabel(slotAt(old.startMs, old.endMs)) + " → " + range.start + "–" + range.end + "</b>\n"
+    + info + "\nSadece bu seansı güncellemeyi deneyeceğim. İptal etmeyeceğim. Onaylıyorsan evet, vazgeçtiysen hayır yaz.";
+  return { move, prompt };
+}
+
+export async function previewMove(args, ctx, pendingKey) {
+  let session;
+  try {
+    let preview = args ? "Fitness bağlantısı kurulmamış." : MOVE_HELP;
+    if (args && ctx.booked) {
+      session = await openSession(ctx.booked);
+      preview = await prepareMove(args, ctx, session);
+    }
+    if (typeof preview === "string") {
+      await ctx.kv.delete(pendingKey);
+      return preview;
+    }
+    await ctx.kv.put(pendingKey, JSON.stringify({ move: preview.move }), { expirationTtl: MOVE_TTL });
+    return preview.prompt;
+  } catch {
+    await ctx.kv.delete(pendingKey).catch(() => {});
+    return "Randevu ayrıntılarını kontrol edemedim. Değişiklik yapmadım. /fitness ile kontrol et.";
+  } finally {
+    await session?.close();
+  }
+}
+
+export async function confirmMove(move, ctx) {
+  const { old, target, expires } = move;
+  if (!ctx.booked || ctx.now >= expires || Math.min(old.startMs, target.startMs) <= ctx.now) return "Onay süresi veya seans saati geçti. Değişiklik yapmadım.";
+  let session, submitted = false;
+  const result = (status, text) => {
+    ctx.record?.("move", status, target.startMs);
+    return text;
+  };
+  const unknown = "⚠️ Saat değişikliğini doğrulayamadım. Yeniden denemeden önce /fitness ile kontrol et.";
+  try {
+    session = await openSession(ctx.booked);
+    const day = trToMs(...target.date.split("-").map(Number));
+    const rows = (await session.list(day, day + DAY, true)).filter(x => x.startMs > ctx.now && dateKey(x.startMs) === target.date);
+    const detail = await session.detail(old.ref);
+    if (rows.length !== 1 || String(rows[0].ref) !== String(old.ref)
+        || !validDetail(detail, old, ctx.booked, session.userId)) {
+      return result("rejected", "Randevu değişmiş veya doğrulanamadı. Güncelleme göndermedim. /fitness ile kontrol et.");
+    }
+    const state = await loadState(ctx.kv, true);
+    submitted = true;
+    const response = await session.update(old.ref, target, detail).catch(() => null);
+    // Yanıt kaybolsa dahi ikinci bir yazma gönderme. Listeyi yeniden oku.
+    if (!await syncSite(ctx, state, session, true)) return result("unknown", unknown);
+    const today = state.site.list.filter(x => dateKey(x.startMs) === target.date);
+    const ref = response?.data?.referenceNumber ?? old.ref;
+    const moved = today.length === 1 && String(today[0].ref) === String(ref)
+      && today[0].startMs === target.startMs && today[0].endMs === target.endMs;
+    if (!moved) {
+      const unchanged = today.some(x => String(x.ref) === String(old.ref) && x.startMs === old.startMs && x.endMs === old.endMs);
+      if (unchanged) return result("failed", "⚠️ Saat değişmedi. Mevcut randevun hâlâ " + slotLabel(slotAt(old.startMs, old.endMs)) + " olarak görünüyor.");
+      return result("unknown", unknown);
+    }
+    const previous = slotAt(old.startMs, old.endMs);
+    // Yalnız taşınan günü atla. Haftalık kuralı koru, eski saati yeniden alma.
+    state.slots[previous.key] = { skip: true };
+    state.rules = state.rules.filter(r => !r.date || slotFor(r.date, r).key !== previous.key);
+    state.slots[target.key] = { ref: today[0].ref };
+    delete state.lastCancel;
+    await saveState(ctx.kv, state);
+    if (!response?.ok || !response.data?.referenceNumber || typeof response.data.isPendingApproval !== "boolean") return result("unknown", unknown);
+    if (response.data.isPendingApproval) return result("pending", "⏳ " + slotLabel(target) + " için site onayı bekleniyor.");
+    return result("ok", "✅ Fitness randevun güncellendi. " + slotLabel(target));
+  } catch {
+    return result("unknown", submitted ? unknown : "Randevuyu kontrol edemedim. Güncelleme göndermedim.");
+  } finally {
+    await session?.close();
+  }
 }
 
 function reason(err) {
@@ -489,11 +649,11 @@ export async function bookDue(ctx, state, { sync = false, rules = state.rules } 
 // Sitedeki randevuları okur: Jarvis'in aldıkları ve siteden elle alınanlar. Jarvis'in aldığı bir randevu sitede artık
 // yoksa (siteden iptal edilmiş) o gün atlanır, yeniden alınmaz. Okunamazsa eski liste kalır. Okunduysa true.
 // open: açık bir oturum verildiyse o kullanılır (kapatmak verenin işi).
-export async function syncSite(ctx, state, open = null) {
+export async function syncSite(ctx, state, open = null, strict = false) {
   let session = open;
   try {
     session ??= await openSession(ctx.booked);
-    const list = await session.list(ctx.now, ctx.now + (WINDOW_DAYS + 1) * DAY);
+    const list = await session.list(ctx.now, ctx.now + (WINDOW_DAYS + 1) * DAY, strict);
     const refs = new Set(list.map((x) => String(x.ref)));
     for (const [key, s] of Object.entries(state.slots)) {
       const at = keyStart(key);

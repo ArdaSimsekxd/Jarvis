@@ -7,7 +7,7 @@ const TTL = 7 * 86400;
 const KINDS = {
   remind: "Hatırlatma kurma", unremind: "Hatırlatma silme", note: "Not ekleme",
   forget: "Not silme", todo: "Aklımda listesine ekleme", done: "Aklımda listesinden çıkarma",
-  book: "Fitness randevusu", cancel: "Fitness iptali", rule: "Fitness isteğini kaldırma",
+  move: "Fitness saat değişikliği", book: "Fitness randevusu", cancel: "Fitness iptali", rule: "Fitness isteğini kaldırma",
   auto: "Otomatik fitness denemesi", fitness: "Fitness işlemi",
 };
 const RESULTS = {
@@ -28,7 +28,7 @@ export async function withJournal(ctx, execute) {
   const rows = [];
   const record = (kind, status, slot) => {
     if (!known(kind, status)) return;
-    rows.push(validTime(slot) && ["cancel", "book", "auto"].includes(kind) ? [kind, status, slot] : [kind, status]);
+    rows.push(validTime(slot) && ["cancel", "book", "auto", "move"].includes(kind) ? [kind, status, slot] : [kind, status]);
   };
   try {
     return await execute({ ...ctx, record });
