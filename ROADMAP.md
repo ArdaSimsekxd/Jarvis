@@ -10,7 +10,7 @@ Bu dosya ilk sürümün iş listesidir. Başlangıç noktası [#142](https://git
 | --- | --- | --- |
 | Günlük düzen | [Sabah özeti](jarvis/agents/morning_summary.py), [çalışma planı](jarvis/study_plan.py), [akşam değerlendirmesi](jarvis/study_review.py) | Arada kalan kısa süreyi değerlendirmek ve okul dışındaki hedefleri plana katmak |
 | Gün içinde eşlik | [Günüm](worker/src/gunum.js), [inisiyatif](worker/src/inisiyatif.js), [takip](worker/src/takip.js) | Günde dört değerlendirme fırsatı var. Kullanıcıdan geri bildirim alıp gereksiz tekrarları azaltmak gerekiyor. |
-| Danışmanlık | [Sohbet](worker/src/sohbet.js), [profil](worker/src/tanima.js), [düzeltmeler](worker/src/hatalar.js) | Tercihler ve projeler kaydedilebiliyor. Karar verirken varsayımları, gerekçeyi ve karşı görüşü görünür kılmak gerekiyor. |
+| Danışmanlık | [İkinci görüş](worker/src/karar.js), [sohbet](worker/src/sohbet.js), [profil](worker/src/tanima.js), [düzeltmeler](worker/src/hatalar.js) | Canlı modelin eksik bilgiyle nasıl davrandığı ve karşı görüşü nasıl tarttığı sınanmalı. |
 | Cihazlar ve ses | [Windows ajanı](pc/jarvis_pc.py), [panel](worker/src/panel_page.js), [ses](worker/src/ses.js) | Bilgisayar bağlantısı ve ortak sohbet var. Yeniden bağlanma ile gerçek oturum başlangıcını ayırmak ve ses hızını cihazda ölçmek gerekiyor. |
 | Güvenilirlik | [İşlem geçmişi](worker/src/islemler.js), [fitness](worker/src/fitness.js), [sağlık](worker/src/saglik.js), [kota](worker/src/kota.js) | Her yeni akışta eksik veri, bağlantı kaybı, çift tetikleme ve yanlış başarı bildirimi sınanmalı. |
 
@@ -26,7 +26,7 @@ Bu dosya ilk sürümün iş listesidir. Başlangıç noktası [#142](https://git
 
 ### 2. Danışmanlık ve kişisel hedefler
 
-- [ ] **04 · İkinci görüş** — “Birlikte karar verelim” isteğinde Jarvis hedefi, seçenekleri, sakıncaları ve kendi önerisinin gerekçesini açıklar. Eksik kritik bilgiyi sorar. Testte kullanıcının fikri değişince yalnızca onu memnun etmek için gerekçesini değiştirmez.
+- [x] **04 · İkinci görüş** — “Birlikte karar verelim” isteğinde Jarvis hedefi, seçenekleri, sakıncaları ve kendi önerisinin gerekçesini açıklar. Eksik kritik bilgiyi sorar. Testte kullanıcının fikri değişince yalnızca onu memnun etmek için gerekçesini değiştirmez. [Danışma testleri](worker/test/karar.test.js) sabit model yanıtları kullanır. Canlı modelin öneri kalitesi ayrıca değerlendirilecek.
 - [ ] **05 · Okul dışı hedefler** — Bir proje veya alışkanlık için haftalık hedef ve ilk adım seçilir. Kullanıcının aktif seçmediği eski projeler önerilmez. Aynı gün tamamlanan adım tekrar çıkmaz.
 - [ ] **06 · Faydalı inisiyatif** — “Bugün önerme” tüm isteğe bağlı rehber önerilerini Türkiye saatiyle ertesi güne kadar susturur. Kurulu hatırlatmalar ve işlem sonuçları iletilmeye devam eder. Aynı öneri farklı sözcüklerle tekrarlanmaz.
 

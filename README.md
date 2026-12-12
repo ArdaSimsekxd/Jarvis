@@ -22,6 +22,12 @@ Küçük ajanlardan oluşan kişisel asistan. Bütün ajanlar Telegram'dan telef
 
 ## Konuşarak kullanmak
 
+**İkinci görüş** almak için “Birlikte karar verelim. Bu yaz staj mı yapayım, yaz okuluna mı gideyim? Önceliğim deneyim kazanmak.” yazabilir veya konuşabilirsin. `/karar` da aynı akışı açar. Jarvis kritik bir bilgi eksikse önce sorar. Karşılaştırmada her seçeneğin faydasını ve sakıncasını, kendi tercihini ve gerekçesini gösterir.
+
+- Son yanıta “Karar için mezuniyetime üç kredi eksik” veya `/karar devam Mezuniyetime üç kredi eksik` diye bilgi ekleyebilirsin. Öneri değişirse Jarvis hangi ifadeyi dikkate aldığını gösterir.
+- “Emin misin?” gibi kısa itirazlarda önceki gerekçeyi korur. Yeni bir konu için tekrar `/karar` kullan. `/yeni` konuşma bağlamını temizler.
+- Danışma sırasında Jarvis işlem başlatmaz. Bekleyen işlem onayı da düşer. Örneğin “Fitness randevumu iptal etsem mi?” randevuyu iptal etmez.
+
 **Tek mesajda birkaç görev** verebilirsin. Örneğin “Yarınki menüyü göster, 30 dakika sonra raporu hatırlat ve kitap almayı Aklımda listeme ekle” dediğinde Jarvis bu üç adımı seçerse sonuçları 1/3, 2/3 ve 3/3 olarak sıralar. Sadece bilgi isteyen sorular tek yanıtta özetlenebilir. Planlayıcı altıdan fazla işlem seçerse istek bölünene kadar hiçbirini başlatmaz.
 
 Silme onayı gerektiğinde veya bir komut hata fırlattığında sonraki adımlar başlatılmaz. Onay yalnızca gösterilen işlem için geçerlidir. Başlatılmayan görevleri ayrıca iste. Sonucu belirsiz bir kayıt için önce ilgili listeyi kontrol et.
