@@ -435,6 +435,7 @@ def main():
     canvas = Canvas(os.environ["CANVAS_BASE_URL"], os.environ["CANVAS_TOKEN"])
     # Telegram'a gidenler panele de gider (CLOUDFLARE_API_TOKEN varsa): telefondaki uygulamada bildirim olur
     token = os.environ.get("CLOUDFLARE_API_TOKEN")
+    store = BotStore(token) if token else None
     shown = []
 
     def send(text):
@@ -446,9 +447,9 @@ def main():
         shown.append(caption)
 
     try:
-        sent = run(canvas, send, State("canvas"), send_file=send_file)
+        sent = run(canvas, send, State.for_agent("canvas", store), send_file=send_file)
     finally:
-        panel_inbox.relay(BotStore(token) if token else None, shown)
+        panel_inbox.relay(store, shown)
     print(f"{sent} bildirim gönderildi")
 
 

@@ -459,7 +459,7 @@ def main():
             telegram.send(text)
             shown.append(text)
 
-        state = State("mail")
+        state = State.for_agent("mail", store)
         try:
             sent = run(mailbox, send, state, on_message=lambda m: save_menu_image(m, menu_dir),
                        canvas_host=canvas_host, store=store)
