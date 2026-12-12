@@ -597,6 +597,8 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
           <button type="button" id="notify">Bildirimler</button>
           <button type="button" id="voiceReply" class="keep">Sesli cevap: açık</button>
           <button type="button" id="voicePick" class="keep" title="Türkçe sesler arasında geçer">Ses: otomatik</button>
+          <button type="button" id="voiceMeasure" class="keep" aria-pressed="false">Yanıt süresini ölç · 5 tur</button>
+          <p class="foot" id="voiceStats" aria-live="polite" hidden></p>
           <button type="button" id="bargeBtn" class="keep" title="Konuşma modunda Jarvis konuşurken söze girince susar ve seni dinler. iPhone'da kulaklıkla aç: hoparlörde mikrofon açıkken ses kısılır.">Sesle araya gir: açık</button>
           <button type="button" id="ringBtn" class="keep" title="Jarvis kendiliğinden bir şey yazınca (mail, hatırlatma, bulunan tarih) zil çalar">Zil sesi: açık</button>
           <button type="button" id="findPhone">Telefonumu bul</button>
@@ -2807,10 +2809,36 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
   }
   // Konuşma modunda sessizliği dinler. Eşik, kaydın en sessiz anına göre ayarlanır (oda gürültüsü).
   // Temiz sessizlikte erken bitir. Uzun duraksama veya arka plan sesi varsa bir saniyeyi koru.
+  // İsteğe bağlı ölçüm. Yalnızca bu sayfanın belleğinde beş süre tutulur.
+  var measure = null;
+  $("voiceMeasure").addEventListener("click", function () {
+    measure = measure ? null : { times: [] };
+    $("voiceMeasure").setAttribute("aria-pressed", measure ? "true" : "false");
+    $("voiceMeasure").textContent = measure ? "Ölçümü durdur ve temizle" : "Yanıt süresini ölç · 5 tur";
+    $("voiceStats").hidden = !measure;
+    $("voiceStats").textContent = measure ? "Sesli cevabı açıp konuşma modunda 5 tur konuş. Oynatma başlangıcı ölçülür." : "";
+  });
+  function markSpeech(r) {
+    if (measure && measure.times.length < 5) r.lastSpeech = { session: measure, at: performance.now() };
+  }
+  function playbackStart(mark) {
+    if (!mark || mark.session !== measure || mark.used || measure.times.length >= 5) return;
+    mark.used = true;
+    var times = measure.times;
+    times.push(Math.round(performance.now() - mark.at));
+    var full = times.length === 5;
+    $("voiceStats").textContent = times.length + "/5 · " + times.join(" · ") + " ms" +
+      (full ? " · Ortanca " + times.slice().sort(function (a, b) { return a - b; })[2] + " ms" : "");
+    if (full) {
+      $("voiceMeasure").textContent = "Ölçümü temizle";
+      $("voiceMeasure").setAttribute("aria-pressed", "false");
+    }
+  }
   function vad(r, v, ms) {
     r.t += ms;
     r.floor = Math.min(r.floor, v);
     if (v > Math.max(VAD_MIN, r.floor * 3)) {
+      markSpeech(r);
       if (r.heard && r.quiet >= 400) r.pauses = true;
       r.run += ms;
       if (r.run >= 150) r.heard = true;
@@ -2919,7 +2947,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
         }
         if (me.barge) {
           // Kullanıcı konuşmaya başladı: sözünün başı (son ~0,4 sn) kalır, Jarvis susar, kayıt sürer
-          if (barged(me, volume, e.inputBuffer.duration * 1000)) { me.chunks = me.chunks.slice(-5); listen(me, true); hush(); }
+          if (barged(me, volume, e.inputBuffer.duration * 1000)) { me.chunks = me.chunks.slice(-5); listen(me, true); markSpeech(me); hush(); }
           return;
         }
         var heard = vad(me, volume, e.inputBuffer.duration * 1000);
@@ -2961,7 +2989,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
     if (r.stream) r.stream.getTracks().forEach(function (t) { t.stop(); });
     var rate = r.ac.sampleRate;
     if (!convo || convo.ac !== r.ac) closeAc(r.ac);
-    return { chunks: r.chunks, rate: rate };
+    return { chunks: r.chunks, rate: rate, mark: r.lastSpeech };
   }
   // Kayıt biter. Konuşma modunda Jarvis'e gider; mikrofon düğmesiyle alınan kayıt yalnızca yazıya çevrilir.
   function stopRec(send) {
@@ -2970,7 +2998,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
     if (!r.chunks.length || (!convo && took < 600)) { if (convo) endConvo("Mikrofonu duyamadım; konuşmayı kapattım."); else micState("Çok kısa oldu. Mikrofona dokun, konuş, bitince yeniden dokun."); return; }
     micState(convo ? "Düşünüyorum… Bitirmek için mikrofona dokun." : "Yazıya çeviriyorum…");
     voiceBusy = true;   // kayıt hazırlanırken yeni kayıt başlamasın
-    encode(r.chunks, r.rate).then(function (body) { if (c) sendVoice(body, c); else dictate(body); });
+    encode(r.chunks, r.rate).then(function (body) { if (c) sendVoice(body, c, r.mark); else dictate(body); });
   }
   // Mikrofon düğmesi: söylenen yazma çubuğuna yazılır, gönderilmez. Kullanıcı doğruluğunu görür, düzeltir, kendisi gönderir.
   function dictate(body) {
@@ -2993,14 +3021,24 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
       })
       .then(function () { voiceBusy = false; });
   }
-  function sendVoice(body, c) {
+  function sendVoice(body, c, mark) {
     var mine = bubble("me", "🎙 …"), waiting = bubble("bot", "Dinledim, düşünüyorum…", "wait");
     voiceBusy = true;
     pending++;
     jarvis("think");
     var ses = cloudVoice();
-    fetch("/panel/voice" + (ses ? "?ses=" + encodeURIComponent(ses) : ""), { method: "POST", headers: { Authorization: "Bearer " + key, "Content-Type": "audio/wav" }, body: body })
-      .then(function (res) { if (res.status === 401) throw new Error("yetki"); return res.json(); })
+    // Bağlantı askıda kalırsa mikrofon kilitlenmesin. İşlem sunucuda yürümüş olabilir.
+    var control = window.AbortController ? new AbortController() : undefined;
+    var limit;
+    var deadline = new Promise(function (_, reject) {
+      limit = setTimeout(function () {
+        reject(new Error("timeout"));
+        if (control) control.abort();
+      }, 75000);
+    });
+    var response = fetch("/panel/voice" + (ses ? "?ses=" + encodeURIComponent(ses) : ""), { method: "POST", headers: { Authorization: "Bearer " + key, "Content-Type": "audio/wav" }, signal: control && control.signal, body: body })
+      .then(function (res) { if (res.status === 401) throw new Error("yetki"); return res.json(); });
+    Promise.race([response, deadline])
       .then(function (res) {
         waiting.remove();
         if (res.text) { mine.txt.textContent = "🎙 " + res.text; remember("me", "🎙 " + res.text); } else mine.remove();
@@ -3018,7 +3056,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
             if (res.end) endConvo("");
             else if (rec) { if (rec.barge) listen(rec); }   // mikrofon zaten açık: Jarvis sustu, dinlemeye geçer
             else setTimeout(function () { if (convo === c && !rec) startRec(c.ac); }, 250);
-          }, res.audio);
+          }, res.audio, mark);
         } else if (!c && voiceOn && res.say) say(res.say, null, res.audio);
         else jarvis("speak");
       })
@@ -3027,9 +3065,9 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
         if (c && convo === c) endConvo("");
         jarvis("idle");
         if (err.message === "yetki") return gate(RENEWED);
-        bubble("bot", "Jarvis'e ulaşılamadı, biraz sonra yeniden dener misin?");
+        bubble("bot", "Yanıtı alamadım. İşlem istediysen tekrar göndermeden önce sonucunu kontrol et.");
       })
-      .then(function () { voiceBusy = false; pending--; });
+      .finally(function () { clearTimeout(limit); voiceBusy = false; pending--; });
   }
 
   // ---------- konuşma modu: bir dokunuşla başlar; Jarvis sustuğunu anlar, cevabı sesli söyler ve yeniden dinler ----------
@@ -3137,14 +3175,15 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
     if (f) f(skip);
   }
   // Cevabı okur; bitince done çağrılır. audio: Jarvis'in cevapla birlikte gönderdiği Google sesi (base64 MP3)
-  function say(text, done, audio) {
+  function say(text, done, audio, mark) {
     var finished = false;
+    function started() { if (!finished && sayEnd === end) playbackStart(mark); }
     function end(skip) {
       if (finished) return;
       finished = true; talking = false;
       if (sayEnd === end) sayEnd = null;
       clearTimeout(sayTimer);
-      if (player) { player.onended = null; player.onerror = null; }
+      if (player) { player.onplaying = null; player.onended = null; player.onerror = null; }
       if (document.body.classList.contains("j-talk")) jarvis("idle");
       if (done && skip !== true) done();
     }
@@ -3154,10 +3193,10 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
     talking = true;
     sayEnd = end;
     jarvis("talk");
-    if (cloudName) cloudSay(String(text), cloudName, end, audio); else devSay(String(text), v && v.dev, end);
+    if (cloudName) cloudSay(String(text), cloudName, end, audio, started); else devSay(String(text), v && v.dev, end, started);
   }
   // Telefonun sesi: cümle cümle okur (uzun tek parça iPhone'da yarıda kesilebiliyor)
-  function devSay(text, voice, end) {
+  function devSay(text, voice, end, started) {
     var parts = (text.match(/[^.!?…\n]+[.!?…]*/g) || []).map(function (p) { return p.trim(); }).filter(Boolean);
     if (!synth || !Utter || !parts.length) { end(); return; }
     parts.forEach(function (p, i) {
@@ -3165,6 +3204,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
       u.lang = voice ? voice.lang : "tr-TR";
       u.rate = 1.1;   // telefonun sesi de varsayılan hızda ağır kalıyor
       if (voice) u.voice = voice;
+      if (i === 0) u.onstart = started;
       if (i === parts.length - 1) { u.onend = end; u.onerror = end; }
       synth.speak(u);
     });
@@ -3173,18 +3213,20 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
     sayTimer = setTimeout(end, 3000 + text.length * 90);
   }
   // Google sesi: MP3'ü Jarvis hazırlar, ses öğesi çalar. Gelmezse ya da çalınamazsa telefonun sesi okur.
-  function cloudSay(text, name, end, audio) {
+  function cloudSay(text, name, end, audio, started) {
     var gone = false;
     function fallback() {
       if (gone || sayEnd !== end) return;
       gone = true;
       if (player) { player.onended = null; player.onerror = null; try { player.pause(); } catch (e) {} }
-      devSay(text, null, end);
+      if (player) player.onplaying = null;
+      devSay(text, null, end, started);
     }
     function start(mp3) {
       if (gone || sayEnd !== end) return;   // bu arada susturuldu ya da telefonun sesine geçildi
       if (!mp3) { fallback(); return; }
       clearTimeout(sayTimer);
+      player.onplaying = started;
       player.onended = function () { end(); };
       player.onerror = fallback;
       player.src = "data:audio/mpeg;base64," + mp3;

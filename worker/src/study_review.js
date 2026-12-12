@@ -25,11 +25,27 @@ export async function cmdCalisma(args, ctx) {
     }
     const done = ids.filter(id => selected.includes(id));
     const left = ids.filter(id => !selected.includes(id));
-    await ctx.kv.put("study:answer:" + day, JSON.stringify({ done, left }), { expirationTtl: 172800 });
+    await ctx.kv.put("study:answer:" + day, JSON.stringify({ done, left }), { expirationTtl: 8 * 86400 });
     return "✅ " + done.length + "/" + ids.length + " çalışma tamamlandı. " +
       (left.length ? "Kalanlardan teslim süresi devam edenleri yarınki plan için değerlendireceğim. " : "") +
       "Canvas teslim durumunu değiştirmedim.";
   } catch {
     return "Çalışma kaydını doğrulayamadım. Biraz sonra tekrar dene.";
   }
+}
+
+// Gün ve hafta özetlerinde aynı sıra ve aynı doğrulama kullanılır.
+export async function readStudyDay(kv, day) {
+  const [plan, review, answer] = await Promise.all(["plan", "review", "answer"].map(async kind => {
+    const raw = await kv.get(`study:${kind}:${day}`);
+    return raw == null ? null : JSON.parse(raw);
+  }));
+  if ((plan !== null && !validStudyIds(plan)) || (review !== null && !validStudyIds(review))) throw Error();
+  // Akşam listesi sabah planından düşen teslimleri içermeyebilir. Numaraları değiştirme.
+  const ids = [...(review ?? []), ...(plan ?? []).filter(id => !review?.includes(id))];
+  if (ids.length > 3 || (answer && !review)) throw Error();
+  const valid = review !== null && Array.isArray(answer?.done) && Array.isArray(answer?.left) &&
+    validStudyIds([...answer.done, ...answer.left]) && answer.done.length + answer.left.length === review?.length &&
+    review.every(id => answer.done.includes(id) || answer.left.includes(id));
+  return { plan, review, answer, ids, valid };
 }
