@@ -18,6 +18,10 @@ Küçük ajanlardan oluşan kişisel asistan. Bütün ajanlar Telegram'dan telef
 
 ## Konuşarak kullanmak
 
+**Tek mesajda birkaç görev** verebilirsin. Örneğin “Yarınki menüyü göster, 30 dakika sonra raporu hatırlat ve kitap almayı Aklımda listeme ekle” dediğinde Jarvis bu üç adımı seçerse sonuçları 1/3, 2/3 ve 3/3 olarak sıralar. Sadece bilgi isteyen sorular tek yanıtta özetlenebilir. Planlayıcı altıdan fazla işlem seçerse istek bölünene kadar hiçbirini başlatmaz.
+
+Silme onayı gerektiğinde veya bir komut hata fırlattığında sonraki adımlar başlatılmaz. Onay yalnızca gösterilen işlem için geçerlidir. Başlatılmayan görevleri ayrıca iste. Sonucu belirsiz bir kayıt için önce ilgili listeyi kontrol et.
+
 Komut ezberlemek gerekmez; Jarvis'e normal cümleyle ya da sesli mesajla yazabilirsin:
 
 - "Yarın 3'te dişçim var, bir saat önce hatırlat"
