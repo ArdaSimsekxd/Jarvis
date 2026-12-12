@@ -220,6 +220,12 @@ Bot, okulun rezervasyon sitesinden (LibreBooking) senin hesabınla fitness rande
 | `/fitness iptal 17.11` | O günün randevusunu sitede iptal eder ve o günü atlar. Siteden kendin aldığın randevuyu da iptal eder |
 | `/fitness dene` | Alınamayan randevuları beklemeden yeniden dener |
 
+**Konuşarak iki gün için randevu alma**
+
+- “Pazartesi ve salı 13:00-14:30 fitness randevusu al” dersen Jarvis iki günü tek seferlik işler. Haftalık tekrar için cümleye “her” ile başla. Komutlardaki `/fitness salı 13:00` haftalık davranışı değişmez.
+- “Salı ve pazartesi günü bir ile iki buçuk arasına fitness randevusu al” gibi günlük dildeki saatlerde önce tarih ve saatleri kontrol et. Onay için “evet”, vazgeçmek için “hayır” yaz. Onay gelmeden randevu alınmaz.
+- Sonuç her gün için ayrı gösterilir. “Alındı” yanıtı için sitenin bir rezervasyon numarası döndürmesi gerekir. Onay bekleyenler ayrıca belirtilir. `/fitness` yazarak sitedeki güncel randevularını kontrol edebilirsin.
+
 Bitiş saati yazılmazsa 1,5 saat sayılır. Site en fazla 2 hafta sonrasına randevu verdiği için her randevu, tarihinden 2 hafta önce aynı saatte açılır; bot en geç 2 dakika içinde alır ve haber verir. Alamazsa bir kez haber verir, önce yarım saat sonra 6 saat arayla yeniden dener.
 
 **Siteden kendin aldıkların:** Jarvis sitedeki randevularını saatte bir (ve `/fitness` yazınca hemen) okur. Siteden elle aldığın randevular da listede, sabah ve okul kestirmelerinde, inisiyatifte ve paneldeki yaklaşanlarda görünür; haber mesajı gelmez. Jarvis'in aldığı bir randevuyu siteden iptal edersen bunu fark eder, o günü yeniden almaz (listede 🚫 "sitede iptal edilmiş" yazar). Siteye girilemezse yarım saat sonra, şifre yanlışsa 6 saat sonra yeniden dener.
