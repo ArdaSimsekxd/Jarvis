@@ -302,13 +302,28 @@ function reminderKey(at, id) {
   return `${REMINDER_PREFIX}${String(at).padStart(15, "0")}:${id}`;
 }
 
+// KV metadata sınırı karakter sayısıyla değil, JSON'un UTF-8 boyutuyla ölçülür.
+async function saveReminder(kv, at, id, input, ev) {
+  const text = Array.from(input).slice(0, MAX_TEXT).join("");
+  const metadata = ev == null ? { text } : { text, ev };
+  const key = reminderKey(at, id);
+  if (new TextEncoder().encode(JSON.stringify(metadata)).byteLength <= 1024) {
+    await kv.put(key, "1", { metadata });
+  } else {
+    await kv.put(key, text, { metadata: { inValue: true, ev } });
+  }
+  return text;
+}
+
 async function listReminders(kv) {
   const out = [];
   let cursor;
   do {
     const page = await kv.list({ prefix: REMINDER_PREFIX, cursor });
     for (const k of page.keys) {
-      out.push({ key: k.name, at: Number(k.name.split(":")[1]), text: k.metadata?.text ?? "", ev: k.metadata?.ev ?? null });
+      const text = k.metadata?.inValue ? await kv.get(k.name) : k.metadata?.text;
+      if (text == null) continue; // Silinmiş veya henüz okunamayan kaydı boş mesaj olarak gönderme.
+      out.push({ key: k.name, at: Number(k.name.split(":")[1]), text, ev: k.metadata?.ev ?? null });
     }
     cursor = page.list_complete ? undefined : page.cursor;
   } while (cursor);
@@ -388,8 +403,7 @@ async function cmdHatirlat(args, ctx) {
   }
   const existing = await listReminders(ctx.kv);
   if (existing.length >= MAX_REMINDERS) return `En fazla ${MAX_REMINDERS} bekleyen hatırlatma olabilir. Önce /hatirlatmalar ile bakıp birkaçını sil.`;
-  const text = r.text.slice(0, MAX_TEXT);
-  await ctx.kv.put(reminderKey(r.at, ctx.id()), "1", { metadata: { text } });
+  const text = await saveReminder(ctx.kv, r.at, ctx.id(), r.text);
   return `✅ Tamam, <b>${esc(fmtDateTime(r.at))}</b> için hatırlatacağım:\n${esc(text)}`;
 }
 
@@ -733,7 +747,7 @@ function context(env, now = Date.now(), origin = null) {
     id: () => crypto.randomUUID().slice(0, 8),
     // Mail ve duyurulardan bulunan tarihlerin hatırlatmaları (ev: bağlı olduğu hafıza notu)
     reminders: {
-      add: (at, text, ev) => env.KV.put(reminderKey(at, crypto.randomUUID().slice(0, 8)), "1", { metadata: { text: text.slice(0, MAX_TEXT), ev } }),
+      add: (at, text, ev) => saveReminder(env.KV, at, crypto.randomUUID().slice(0, 8), text, ev),
       room: async () => MAX_REMINDERS - (await listReminders(env.KV)).length,
       pending: () => listReminders(env.KV),
     },

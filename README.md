@@ -168,7 +168,7 @@ Telegram'da Jarvis botuna yazılır:
 | `/dersler` | Bugünün dersleri. `/dersler yarın`, `/dersler salı` da olur |
 | `/fitness salı 13:00-14:30` | Her salı o saate fitness randevusu alır. Ayrıntı aşağıda |
 | `/yemek` | Bugünün menüsü. `/yemek yarın`, `/yemek cuma`, `/yemek 17.11` de olur |
-| `/hatirlat 15:00 kütüphane` | Bugün 15:00'te hatırlatır (saat geçtiyse yarın) |
+| `/hatirlat 15:00 kütüphane` | Bugün 15:00'te hatırlatır (saat geçtiyse yarın). Hatırlatma metninin ilk 500 Unicode kod noktası saklanır. |
 | `/hatirlat yarın 09:30 hocaya mail` | Gün adıyla: `yarın`, `cuma`, `20.11` |
 | `/hatirlat 30 dk çay` | Şu andan itibaren: `dk`, `saat`, `gün` |
 | `/hatirlatmalar` | Bekleyen hatırlatmalar |
