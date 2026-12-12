@@ -882,8 +882,8 @@ test("panel: bilgisayarda Jarvis ortada, bölüm ve sohbet kendi tarafında var 
   const fpos = page.slice(page.indexOf("function fpos("), page.indexOf("function drawFlight("));
   assert.match(fpos, /s = Math\.sin\(Math\.PI \* e\), to = off \* \(1 - 0\.6 \* s\)/, "Jarvis yuvarlak kaymaz: parçacıklar yolda bir akışa toplanır");
   assert.match(fpos, /fDe\[i\] = now \+ \(1 - p\) \* 110 \+ Math\.random\(\) \* 200;/, "parçacıklar dağınık kalkar, yapı hedefte inenlerle kurulur");
-  assert.match(page, /hex\(99, 2\.6, DISC,/, "Jarvis'in ortası altıgen");
-  assert.match(page, /g\.fillStyle = disc; hexPath\(g, 97\); g\.fill\(\);/, "ortadaki dolgu da altıgen");
+  assert.doesNotMatch(page, /function hex(?:Path)?\(/, "eski köşeli çekirdek kullanılmaz");
+  assert.match(page, /drawOrb\(bg, fGrad, ga\[GLOBE\]\)/, "geçişte de küre çizilir");
   assert.match(page, /if \(ev\.pointerType === "mouse"\) core\.corners\(r, true\);/, "fareyle gelinen göstergenin köşe işaretleri parçacıklardan kurulur");
   assert.match(page, /function showChat\(\) \{\s*if \(wide\(\)\) \{ go\("log", true\); return; \}/, "bilgisayarda soru sorulunca sohbet açılır");
   assert.match(page, /\["focus", "click", "input"\]\.forEach[\s\S]{0,140}showChat\(\)/, "sohbet çubuğuna basınca sohbet açılır");
@@ -1324,4 +1324,54 @@ test("askıda kalan ses isteği mikrofonu kilitlemez, geç cevap çalınmaz", as
   await settle();
   assert.deepEqual(v.spoken.map(x => x.text), ["Yeni cevap"]);
   assert.equal(v.sent.length, 2);
+});
+
+test("küre küçük ve büyük tuvalde canlı parçacıklarla çizilir, geçişten sonra geri gelir", () => {
+  const start = PANEL_HTML.indexOf("var core = (function");
+  const source = PANEL_HTML.slice(start, PANEL_HTML.indexOf("  })();", start) + 7);
+  for (const width of [250, 620]) {
+    let now = 0, curves = 0, particles = 0, queue = [];
+    const states = new Set();
+    const host = { classList: { add() {}, contains: s => states.has(s) }, addEventListener() {} };
+    const ctx = {
+      save() {}, restore() {}, setTransform() {}, clearRect() {}, translate() {}, scale() {},
+      createRadialGradient: () => ({ addColorStop() {} }), moveTo() {}, beginPath() {}, stroke() {}, fillRect() {}, fill() {},
+      rect(x, y) { assert.ok(Number.isFinite(x + y)); particles++; },
+      quadraticCurveTo(x, y, endX, endY) {
+        assert.ok(Number.isFinite(x + y + endX + endY));
+        assert.ok(Math.hypot(x - endX, y - endY) <= 33, "kopan parçacıklar uzun çizgiyle bağlanmaz");
+        curves++;
+      },
+    };
+    const canvas = { clientWidth: width, getContext: () => ctx };
+    const doc = { body: host, createElement: () => ({}) };
+    const core = vm.runInNewContext(source + "; core", {
+      $: id => id.endsWith("Cv") ? canvas : host, wide: () => width > 400, mode: "panel", view: "chat",
+      document: doc, window: { innerWidth: 1200, innerHeight: 850, performance: { now: () => now }, requestAnimationFrame: fn => queue.push(fn) },
+      Math, Number, Date, Float32Array, Float64Array, Uint16Array, Uint8Array,
+    });
+    function frame(dt) {
+      now += dt;
+      curves = particles = 0;
+      queue.splice(0).forEach(fn => fn(now));
+    }
+    core.wake();
+    for (let i = 0; i < 14; i++) frame(68);
+    assert.ok(curves > 1500 && particles > 2000);
+    states.add("j-listen");
+    core.level(1);
+    core.burst();
+    frame(34);
+    assert.ok(curves > 0);
+    const box = { left: 0, top: 0, width, height: width };
+    const duration = core.move(box, { ...box, left: 600 });
+    assert.ok(duration > 400);
+    frame(50);
+    assert.ok(curves > 0);
+    frame(duration);
+    assert.ok(curves > 1500);
+    doc.hidden = true;
+    frame(20);
+    assert.equal(queue.length, 0);
+  }
 });
