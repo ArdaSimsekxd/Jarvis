@@ -212,6 +212,8 @@ Telegram'da Jarvis botuna yazılır:
 | `/pc kilitle` | Bilgisayarı yönetir: `/pc`, `/pc ekran`, `/pc kamera`, `/pc konum`, `/pc getir devre raporu`, `/pc ses 30`, `/pc aç spotify`, `/pc dosyalar`; çalınırsa `/pc kayıp`, bulununca `/pc bulundu`; ilk kez `/pc bağla` |
 | `/yardim` | Komut listesi |
 
+“Yarın raporu hatırlat” dediğinde Jarvis saat sorarsa 10 dakika içinde `18:30` ya da `saat 18.30 olsun` yazabilirsin. Tarih ilk mesajdan alınır. “Vazgeçtim” veya `/yeni` bekleyen soruyu kapatır.
+
 Hatırlatmalar 2 dakikada bir kontrol edilir, yani en fazla 2 dakika gecikebilir. Bot sadece kendi sohbetine cevap verir.
 
 ### Tanıma notu nasıl güncellenir?

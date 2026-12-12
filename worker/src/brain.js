@@ -170,7 +170,7 @@ export function leakedAction(text, { commands = false } = {}) {
 
 // "/yeni": konuşma geçmişini unutur. Hafıza notları, hatırlatmalar ve listeler durur.
 export async function cmdYeni(args, ctx) {
-  await ctx.kv.delete(HISTORY_KEY);
+  await Promise.all([ctx.kv.delete(HISTORY_KEY), ctx.kv.delete(PENDING_KEY)]);
   return "🧹 Yeni sohbet: önceki konuşmayı unuttum. Hafızandaki notlar ve listelerin duruyor.";
 }
 
@@ -449,7 +449,7 @@ export function toSteps(actions, nowMs, message = "") {
       const at = clock(a.saat);
       if (!note) steps.push({ type: "say", text: "Neyi hatırlatmamı istersin?" });
       else if (Number.isInteger(minutes) && minutes > 0) steps.push({ type: "run", command: "hatirlat", args: `${minutes} dk ${note}` });
-      else if (!at) steps.push({ type: "say", text: `"${note}" için saat kaçta hatırlatayım?` });
+      else if (!at) steps.push({ type: "say", text: `${day === null ? "" : dayArg(day) + " "}"${esc(note)}" için saat kaçta hatırlatayım?` });
       else steps.push({ type: "run", command: "hatirlat", args: `${day === null ? "" : `${dayArg(day)} `}${at} ${note}` });
     } else if (a.ad === "hatirlatma_sil") {
       steps.push({ type: "reminder", text: a.metin ?? "" });
@@ -595,10 +595,33 @@ function fitnessCancellation(text, now) {
   };
 }
 
+// Tarihi ilk mesajda sabitle. Gece yarısı geçse de "yarın" yeniden hesaplanmaz.
+async function completeTime(message, ctx, run, draft) {
+  const text = plain(message).replace(/[.!]+$/, "");
+  const match = /^(?:saat )?(\d{1,2}[:.]\d{2})(?:['’]?(?:da|de|ta|te))?(?: olsun)?$/.exec(text);
+  const expired = ctx.now >= draft.until;
+  const time = match && clock(match[1]);
+  if (match && !expired && !time) return "Geçerli bir saat yaz, örneğin 18:30. Henüz hatırlatma kurmadım.";
+  await ctx.kv.delete(PENDING_KEY);
+  if (/^(?:hayir|iptal|vazgectim|vazgec|bosver)$/.test(text)) return "Tamam, hatırlatma kurmadım.";
+  if (!match) return null;
+  if (expired) return "Saat bekleyen isteğin süresi doldu. Hatırlatmayı günü ve saatiyle yeniden yazar mısın?";
+  const args = (draft.date ? draft.date + " " : "") + time + " " + draft.note;
+  try {
+    const result = await run({ command: "hatirlat", args });
+    const history = await readJson(ctx.kv, HISTORY_KEY);
+    await remember(ctx, Array.isArray(history) ? history : [], message, result);
+    return result;
+  } catch {
+    return "Hatırlatmanın kaydını doğrulayamadım. Tekrar denemeden önce /hatirlatmalar ile kontrol et.";
+  }
+}
+
 // Onay bekleyen bir iş varsa ve mesaj "evet"/"hayır" ise sonucu döndürür; yoksa null (mesaj normal işlenir).
 export async function resolvePending(message, ctx, run) {
   const pending = await readJson(ctx.kv, PENDING_KEY);
   if (!pending) return null;
+  if (pending.timeDraft) return completeTime(message, ctx, run, pending.timeDraft);
   await ctx.kv.delete(PENDING_KEY);   // başka bir şey yazıldıysa da bekleyen iş düşer
   if (pending.command === "fitness" && /^iptal /.test(pending.args)) {
     const s = plain(message).replace(/[.!?]+$/, "");
@@ -848,6 +871,15 @@ export async function converse(input, ctx, run, { context = "", quiet = false, s
     return ["Randevu işlemi başlatmadım. Günleri ve saatleri örneğin “Pazartesi ve salı 13:00-14:30 fitness randevusu al” şeklinde yazar mısın?"];
   }
   if (actions.some(a => a.ad === "fitness_iptal") && (context || actions.length !== 1)) return [cancelHelp];
+  if (!context && !quiet && actions.length === 1 && actions[0].ad === "hatirlatma_ekle") {
+    const a = actions[0];
+    const day = parseIsoDay(a.tarih);
+    const note = (a.metin ?? "").replace(/\s+/g, " ").trim();
+    if (note && !clock(a.saat) && !(Number.parseInt(a.dakika, 10) > 0) && (!a.tarih || day !== null)) {
+      const timeDraft = { note, date: day === null ? "" : dayArg(day), until: ctx.now + PENDING_TTL * 1000 };
+      await ctx.kv.put(PENDING_KEY, JSON.stringify({ timeDraft }), { expirationTtl: PENDING_TTL });
+    }
+  }
   const note = await followupNote(ctx, plan, actions, context);
   const withNote = (list) => (note ? [...list, note] : list);
   const steps = toSteps(actions, ctx.now, message);
