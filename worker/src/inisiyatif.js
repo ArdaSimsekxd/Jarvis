@@ -9,12 +9,12 @@ import { HISTORY_KEY, PERSONA, personaOn } from "./brain.js";
 import { fitnessBookings, loadState } from "./fitness.js";
 import { daySummary, fetchForecast, weatherAlerts } from "./hava.js";
 import { DAILY_NEURONS, quotaDay } from "./kota.js";
-import { WEEKDAYS, dateKey, esc, isQuiet, plain, trParts, trToMs } from "./logic.js";
+import { INISIYATIF_KEY, WEEKDAYS, dateKey, esc, isQuiet, plain, trParts, trToMs } from "./logic.js";
 import { loadMemory } from "./memory.js";
 import { lessonsFor } from "./panel.js";
 import { TAKIP_HOUR, askDay, loadTakip } from "./takip.js";
 
-export const INISIYATIF_KEY = "inisiyatif";
+export { INISIYATIF_KEY };
 export const THINK_TIMES = [[10, 30], [14, 0], [18, 0], [22, 0]];   // Türkiye saati; sabah özeti 08:00, akşam önizlemesi 21:00
 const SLOT_MINUTES = 90;              // bu süre içinde ilk uygun turda düşünür
 export const QUOTA_SHARE = 0.7;       // günlük kotanın bu kadarı harcandıysa düşünmez: kalan senin mesajlarına

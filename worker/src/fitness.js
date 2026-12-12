@@ -1,5 +1,6 @@
 // Fitness randevuları: okulun rezervasyon sitesinin (LibreBooking) resmi API'siyle randevu alır.
 // Giriş ekranındaki güvenlik kodu aşılmaz; yalnızca sitenin programlar için açtığı kapı kullanılır.
+import { fitnessAdvice, sendAdvice } from "./fitness_advice.js";
 import { withJournal } from "./islemler.js";
 import { WEEKDAYS, WEEKDAY_KEYS, dateKey, esc, parseDay, plain, trParts, trToMs } from "./logic.js";
 
@@ -30,6 +31,7 @@ export const USAGE = [
   "<code>/fitness sil 1</code> — listedeki 1 numaralı isteği kaldır",
   "<code>/fitness iptal pazartesi salı</code> — iki günü birlikte iptal et",
   "<code>/fitness iptal 17.11</code> — o günün randevusunu iptal et, o günü atla",
+  "<code>/fitness öneri</code> — sonraki 7 gündeki ilk ders çakışmasını ve alternatifleri göster",
   "<code>/fitness taşı salı 11:30</code> — mevcut seansın saatini değiştir",
   "<code>/fitness dene</code> — alınamayanları şimdi yeniden dene",
 ].join("\n");
@@ -359,7 +361,7 @@ async function openSession(cfg) {
         if (Number.isNaN(startMs) || !x.referenceNumber) continue;
         const endMs = parseIso(x.endDate);
         if (strict && !(endMs > startMs)) throw new BookedError("network");
-        out.push({ ref: x.referenceNumber, startMs, endMs: Number.isNaN(endMs) || endMs <= startMs ? startMs + DEFAULT_MINUTES * MIN : endMs });
+        out.push({ ref: x.referenceNumber, startMs, ...(endMs > startMs ? { endMs } : { endMs: startMs + DEFAULT_MINUTES * MIN, estimated: true }) });
       }
       return out.sort((a, b) => a.startMs - b.startMs);
     },
@@ -536,7 +538,7 @@ export async function confirmMove(move, ctx) {
     submitted = true;
     const response = await session.update(old.ref, target, detail).catch(() => null);
     // Yanıt kaybolsa dahi ikinci bir yazma gönderme. Listeyi yeniden oku.
-    if (!await syncSite(ctx, state, session, true)) return result("unknown", unknown);
+    if (!await syncSite(ctx, state, session, { strict: true })) return result("unknown", unknown);
     const today = state.site.list.filter(x => dateKey(x.startMs) === target.date);
     const ref = response?.data?.referenceNumber ?? old.ref;
     const moved = today.length === 1 && String(today[0].ref) === String(ref)
@@ -581,7 +583,7 @@ function markFailed(state, slot, err, nowMs) {
 
 // Zamanı gelen randevuları alır, durumu günceller. Dönen liste: { slot, ok, pending?, text?, first? }
 // sync: true ise aynı oturumda sitedeki randevular da okunur (ikinci kez giriş yapılmasın).
-export async function bookDue(ctx, state, { sync = false, rules = state.rules } = {}) {
+export async function bookDue(ctx, state, { sync = false, rules = state.rules, onList } = {}) {
   const due = dueSlots({ ...state, rules }, ctx.now);
   if (!due.length) return [];
   const failAll = (err) => {
@@ -639,7 +641,7 @@ export async function bookDue(ctx, state, { sync = false, rules = state.rules } 
         results.push({ slot, ok: false, uncertain: err?.kind === "network", text: reason(err), first: markFailed(state, slot, err, ctx.now) === 1 });
       }
     }
-    if (sync) await syncSite(ctx, state, session);
+    if (sync) await syncSite(ctx, state, session, { onList });
   } finally {
     await session.close();
   }
@@ -649,7 +651,7 @@ export async function bookDue(ctx, state, { sync = false, rules = state.rules } 
 // Sitedeki randevuları okur: Jarvis'in aldıkları ve siteden elle alınanlar. Jarvis'in aldığı bir randevu sitede artık
 // yoksa (siteden iptal edilmiş) o gün atlanır, yeniden alınmaz. Okunamazsa eski liste kalır. Okunduysa true.
 // open: açık bir oturum verildiyse o kullanılır (kapatmak verenin işi).
-export async function syncSite(ctx, state, open = null, strict = false) {
+export async function syncSite(ctx, state, open = null, { strict = false, onList } = {}) {
   let session = open;
   try {
     session ??= await openSession(ctx.booked);
@@ -661,6 +663,8 @@ export async function syncSite(ctx, state, open = null, strict = false) {
     }
     state.site = { at: ctx.now, list };
     state.syncNext = ctx.now + SYNC_EVERY;
+    // Öneri hatası başarılı bir eşitlemenin sonucunu değiştirmesin.
+    if (onList) await onList(list, session).catch(() => console.error("Fitness önerisi hazırlanamadı"));
     return true;
   } catch (err) {
     // Şifre yanlışsa sık denemek hesabı kilitleyebilir
@@ -700,9 +704,11 @@ async function scheduledFitness(ctx) {
   // Sitedeki randevular saatte bir okunur (siteden elle alınanlar Jarvis'in her yerinde görünsün): randevu alınıyorsa
   // aynı oturumda, alınmıyorsa ayrıca. Dakikası 10'un katı olan turlarda okunmaz: o turlarda durak taraması alt istek harcıyor.
   const sync = state.syncNext <= ctx.now && trParts(ctx.now).mm % 10 !== 0;
-  const results = await bookDue(ctx, state, { sync });
+  let advice;
+  const onList = async (list, session) => { advice = await fitnessAdvice(ctx, list, session, true); };
+  const results = await bookDue(ctx, state, { sync, onList });
   reportBookings(ctx, results, "auto");
-  if (sync && state.syncNext <= ctx.now) await syncSite(ctx, state);
+  if (sync && state.syncNext <= ctx.now) await syncSite(ctx, state, null, { onList });
   if (pruned || results.length || sync) await saveState(ctx.kv, state);
   // Aynı randevu için başarısızlık yalnızca ilk seferde bildirilir; sonraki denemeler sessizdir.
   const news = results.filter((r) => (r.ok ? !r.existing : r.first));
@@ -710,6 +716,7 @@ async function scheduledFitness(ctx) {
     const failed = news.some((r) => !r.ok && !r.conflict);
     await ctx.send(`🏋️ <b>Fitness</b>\n${resultLines(news).join("\n")}${failed ? "\n\nAralıklarla yeniden deneyeceğim. Vazgeçmek için: <code>/fitness iptal gün</code>" : ""}`);
   }
+  await sendAdvice(ctx, advice).catch(() => console.error("Fitness önerisi iletilemedi"));
   return results;
 }
 
@@ -753,6 +760,18 @@ export async function cmdFitness(args, ctx) {
 
 async function fitnessCommand(args, ctx) {
   if (!ctx.booked) return "Fitness randevusu henüz kurulmamış. GitHub'da <code>BOOKED_USERNAME</code> ve <code>BOOKED_PASSWORD</code> kayıtlarını ekleyip <b>Botu kur</b> iş akışını bir kez çalıştırmak gerekiyor.";
+  if (!Array.isArray(args) && plain(args) === "oneri") {
+    let session;
+    try {
+      session = await openSession(ctx.booked);
+      const list = await session.list(ctx.now, ctx.now + 7 * DAY, true);
+      return (await fitnessAdvice(ctx, list, session)).text;
+    } catch {
+      return "Fitness randevularını güvenle kontrol edemedim. Daha sonra /fitness öneri ile tekrar dene.";
+    } finally {
+      await session?.close();
+    }
+  }
   // Çok günlük istek tek KV kaydı ve tek site oturumu kullanır.
   const batch = Array.isArray(args) ? args.map(a => parseFitness(a, ctx.now)) : null;
   if (batch && (!batch.length || batch.some(c => c.action !== "add"))) return "Gün ve saatleri tekrar belirtir misin? Randevu işlemi yapılmadı.";

@@ -2,7 +2,7 @@
 // Sayfanın kendisi veri içermez; veriler yalnızca gizli anahtarla (/panel komutunun verdiği bağlantı) okunur.
 import { addItem, doneById, loadItems } from "./aklimda.js";
 import { MAX_ANI_BYTES, aniImage, aniList, aniSummary, dropAni, isJpeg, loadAni, saveAni, setCaption, validDay } from "./ani.js";
-import { MAIL_KEY, WEEKDAYS, dateKey, esc, isMissing, isSubmitted, oneLine, plain, trParts, trToMs } from "./logic.js";
+import { lessonsFor, MAIL_KEY, WEEKDAYS, dateKey, esc, isMissing, isSubmitted, oneLine, plain, trParts, trToMs } from "./logic.js";
 import { loadMemory, removeNote } from "./memory.js";
 import { dateSuggestions, htmlText, remindNote } from "./dates.js";
 import { cmdFitness, fitnessBookings, loadState } from "./fitness.js";
@@ -31,17 +31,7 @@ export function newKey() {
 
 // ---------- veriyi panel için sadeleştiren saf fonksiyonlar (test edilir) ----------
 
-export function lessonsFor(schedule, dayMs, names = {}) {
-  return (schedule?.[trParts(dayMs).wd] ?? []).map((x) => {
-    const [sh, sm] = x.start.split(":").map(Number);
-    const [eh, em] = x.end.split(":").map(Number);
-    const p = trParts(dayMs);
-    return {
-      start: x.start, end: x.end, code: x.code, name: names?.[x.code] ?? "", room: x.room ?? "",
-      startMs: trToMs(p.y, p.m, p.d, sh, sm), endMs: trToMs(p.y, p.m, p.d, eh, em),
-    };
-  });
-}
+export { lessonsFor };
 
 // Bugünün dersleri; bugün ders kalmadıysa sıradaki dersli gün de verilir.
 export function lessonDays(schedule, nowMs, names = {}) {

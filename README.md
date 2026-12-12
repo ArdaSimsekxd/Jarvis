@@ -252,6 +252,14 @@ Bitiş saati yazılmazsa 1,5 saat sayılır. Site en fazla 2 hafta sonrasına ra
 
 **Çakışan seanslar** Aynı gün ve başlangıç saati tek başına yeterli değildir. Bitiş de aynıysa mevcut randevu gösterilir. Süreler kısmen çakışıyorsa mevcut randevu korunur ve yeni istek otomatik denenmez. Çakışmayı giderdikten sonra `/fitness dene` ile bekleyen istekleri yeniden kontrol edebilirsin. Bitişik seanslar çakışmış sayılmaz. Site kendi kurallarına göre isteği yine reddedebilir.
 
+**Dersle çakışan fitness randevuları** için Jarvis saatlik site kontrolünde önümüzdeki 48 saate bakar. İlk çakışmayı bildirir, sonraki kontrolde daha önce bildirilmemiş bir çakışma varsa onu gösterir. Saat 00.00–07.00 arasında veya `/inisiyatif kapat` seçiliyken otomatik öneri göndermez. Aynı seans için başarıyla gönderilen uyarıyı tekrarlamaz.
+
+`/fitness öneri` veya “Fitness randevum dersimle çakışıyor mu?” ile önümüzdeki yedi günün ilk çakışmasını kendin de kontrol edebilirsin. Bu sorgu, otomatik öneriler kapalıyken de çalışır.
+
+- Jarvis seans süresini korur. Aynı gün 08.00–22.00 arasında, en az 30 dakika sonra başlayan, derslerle arasında 15 dakika olan ve mevcut seansla örtüşmeyen saatleri arar. Bekleyen hatırlatmaların zamanlarını da mümkünse dışarıda bırakır.
+- Eski seansın öncesi ve sonrasındaki en yakın birer aralığı salon takviminde kontrol eder. Dolu görüneni önermez. Salon bilgisi alınamazsa belirtir. Salonun açık görünmesi kişi kontenjanını garanti etmez.
+- Öneri randevunu değiştirmez. Mesajdaki tarihli `/fitness taşı` komutunu gönderirsen Jarvis değişikliği önce onayına sunar.
+
 **Saat değişikliği** için “Salı günkü randevumu 11.30’a çek” veya `/fitness taşı salı 11:30` yaz. Bitişi belirtmezsen seansın süresi korunur. Başlangıç ve bitişi birlikte vermek için `/fitness taşı 15.12 11:30-13:00` kullan. Randevu o gün tek ve henüz başlamamış olmalı.
 
 Jarvis iki saati karşılaştırır ve salon takviminden uygunluğu sorgular. Takvim tek başına kişi kontenjanını garanti etmez. On dakika içinde “evet” yazarsan kayıt yeniden kontrol edilir. Sadece o seansın saatleri mevcut kayıt üzerinden güncellenir. Haftalık programın sonraki tarihleri korunur. Site işlemi reddederse Jarvis eski randevuyu silmez veya yeni bir tane oluşturmaz. Sonuç belirsizse tekrar denemeden önce `/fitness` ile listeye bak.

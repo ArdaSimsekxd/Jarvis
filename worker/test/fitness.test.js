@@ -748,3 +748,159 @@ test("yerel fitness durumu okunamazsa siteye yazılmaz", async () => {
   assert.equal(updates.length, 0);
   assert.equal(ctx.kv.values.get(STATE_KEY), "bozuk");
 });
+
+function adviceCtx() {
+  const site = pairSite(), ctx = chatCtx(site);
+  const checks = [];
+  ctx.schedule = { 1: [{ start: "14:00", end: "15:00", code: "EE4005" }] };
+  ctx.reminders = { pending: async () => [] };
+  ctx.booked.fetch = async (url, init) => {
+    if (!url.includes("/Resources/3/Availability?")) return site.fetch(url, init);
+    checks.push(new URL(url).searchParams.get("dateTime"));
+    return Response.json({ resources: [[{ resource: { id: 3 }, available: true, availableUntil: "2026-12-14T22:00:00+0300" }]] });
+  };
+  return { site, ctx, checks };
+}
+
+test("ders çakışması aynı oturumda iki seçenek sunar ve aynı seansı tekrar bildirmez", async () => {
+  const { site, ctx, checks } = adviceCtx();
+  const before = structuredClone(site.reservations);
+  await runFitness(ctx);
+  assert.equal(site.logins, 1);
+  assert.equal(site.signouts, 1);
+  assert.equal(ctx.sent.length, 1);
+  const out = ctx.sent[0];
+  assert.match(out, /Pazartesi 14\.12 13:00–14:30/);
+  assert.match(out, /14:00–15:00 · EE4005/);
+  assert.match(out, /11:30–13:00 · salon takviminde açık/);
+  assert.match(out, /15:15–16:45/);
+  assert.match(out, /\/fitness taşı 14\.12\.2026 11:30/);
+  assert.equal(checks.length, 2);
+  assert.equal(ctx.kv.values.has("ai:pending"), false);
+  ctx.now += 60 * MIN;
+  await runFitness(ctx);
+  assert.equal(checks.length, 2);
+  assert.equal(ctx.sent.length, 1);
+  assert.deepEqual(site.reservations, before);
+  assert.equal(site.calls.some(c => c.startsWith("DELETE") || c.startsWith("POST Reservations")), false);
+});
+
+test("hatırlatma ve diğer ders hesaba katılır, uygunluk belirsizse açık denmez", async () => {
+  const { ctx, site } = adviceCtx();
+  ctx.booked.fetch = site.fetch;
+  ctx.reminders.pending = async () => [{ at: trToMs(2026, 12, 14, 12, 30), text: "özel not" }];
+  ctx.schedule[1].push({ start: "16:00", end: "17:00", code: "EE420" });
+  await handleMessage(msg("/fitness öneri"), ctx);
+  const out = ctx.sent.pop();
+  assert.match(out, /11:00–12:30/);
+  assert.match(out, /17:15–18:45/);
+  assert.match(out, /uygunluğu doğrulanamadı/);
+  assert.doesNotMatch(out, /özel not|takviminde açık/);
+  assert.equal(ctx.kv.values.has("fit:advice"), false);
+});
+
+test("sessiz saatler, kapalı inisiyatif ve uç uca seans otomatik öneri üretmez", async () => {
+  for (const mode of ["gece", "kapalı", "bitiş", "uzak"]) {
+    const { ctx, checks } = adviceCtx();
+    if (mode === "gece") ctx.now = trToMs(2026, 12, 13, 2, 4);
+    if (mode === "kapalı") ctx.kv.values.set("inisiyatif", JSON.stringify({ off: true }));
+    if (mode === "bitiş") ctx.schedule[1][0].start = "14:30";
+    if (mode === "uzak") ctx.now -= DAY;
+    await runFitness(ctx);
+    assert.deepEqual(ctx.sent, [], mode);
+    assert.equal(checks.length, 0);
+    if (mode === "kapalı") {
+      await handleMessage(msg("/fitness öneri"), ctx);
+      assert.match(ctx.sent[0], /EE4005/);
+    }
+  }
+});
+
+test("reddedilen bildirim sonraki başarılı eşitlemede tekrar denenir, eski liste uyarı üretmez", async () => {
+  const { ctx, site } = adviceCtx();
+  const send = ctx.send;
+  ctx.send = async () => false;
+  await runFitness(ctx);
+  assert.equal(ctx.kv.values.has("fit:advice"), false);
+  ctx.send = send;
+  site.down = true;
+  ctx.now += 60 * MIN;
+  await runFitness(ctx);
+  assert.equal(ctx.sent.length, 0);
+  site.down = false;
+  ctx.now += 60 * MIN;
+  await runFitness(ctx);
+  assert.equal(ctx.sent.length, 1);
+  assert.match(ctx.sent[0], /EE4005/);
+});
+
+test("dolu saat önerilmez, aynı gündeki birden fazla randevuya taşıma komutu verilmez", async () => {
+  const { ctx, site } = adviceCtx();
+  ctx.booked.fetch = async (url, init) => url.includes("/Availability?")
+    ? Response.json({ resources: [{ resource: { id: 3 }, available: false }] }) : site.fetch(url, init);
+  await handleMessage(msg("/fitness öneri"), ctx);
+  assert.match(ctx.sent.pop(), /alternatif bulamadım/);
+  site.reservations.push({ ...site.reservations[0], ref: "second" });
+  await handleMessage(msg("/fitness öneri"), ctx);
+  const text = ctx.sent.pop();
+  assert.match(text, /birden fazla/);
+  assert.doesNotMatch(text, /fitness taşı/);
+});
+
+test("doğal dilde öneri sorgusu modeli çağırmaz, saat önerisi onayı kendisi vermez", async () => {
+  const { site, ctx } = adviceCtx();
+  ctx.ai.chat = async () => assert.fail("Sorgu modele gitmemeli");
+  await handleMessage(msg("Fitness randevum dersimle çakışıyor mu?"), ctx);
+  const reply = ctx.sent.pop();
+  assert.match(reply, /EE4005/);
+  assert.equal(ctx.kv.values.has("ai:pending"), false);
+  assert.equal(site.calls.some(c => c.startsWith("DELETE") || c.startsWith("POST Reservations")), false);
+});
+
+test("otomatik alınan seansın önerisi aynı site oturumunu kullanır", async () => {
+  const { ctx, site } = adviceCtx();
+  site.reservations = [];
+  ctx.kv.values.set(STATE_KEY, JSON.stringify({ rules: [{ date: "2026-12-14", start: "13:00", end: "14:30" }], slots: {} }));
+  await runFitness(ctx);
+  assert.equal(site.logins, 1);
+  assert.equal(site.signouts, 1);
+  assert.equal(site.reservations.length, 1);
+  assert.match(ctx.sent[0], /alındı/);
+  assert.match(ctx.sent[1], /EE4005/);
+});
+
+test("öneri bugün geçmiş saatleri atlar ve gerçek seans süresini kullanır", async () => {
+  const { ctx, site } = adviceCtx();
+  ctx.now = trToMs(2026, 12, 14, 12, 44);
+  site.reservations[0].endDate = "2026-12-14T11:15:00+0000";
+  await runFitness(ctx);
+  const out = ctx.sent[0];
+  assert.match(out, /15:15–16:30/);
+  assert.doesNotMatch(out, /11:45–13:00/);
+});
+
+test("öneri ayarına ulaşılamazsa eşitleme başarılı kalır ve mesaj gönderilmez", async () => {
+  const { ctx } = adviceCtx();
+  const get = ctx.kv.get;
+  ctx.kv.get = async k => {
+    if (k === "inisiyatif") throw Error("offline");
+    return get(k);
+  };
+  await runFitness(ctx);
+  assert.equal(stateOf(ctx).site.at, ctx.now);
+  assert.equal(stateOf(ctx).syncNext, ctx.now + 60 * MIN);
+  assert.deepEqual(ctx.sent, []);
+});
+
+test("önerideki tarihli komut sadece önizleme açar, hayır yanıtı kaydı korur", async () => {
+  const { ctx, site, updates } = moveSite();
+  ctx.schedule = { 2: [{ start: "14:00", end: "15:00", code: "EE4005" }] };
+  await handleMessage(msg("/fitness öneri"), ctx);
+  const command = /<code>(\/fitness taşı [^<]+)<\/code>/.exec(ctx.sent.pop())[1];
+  assert.equal(command, "/fitness taşı 15.12.2026 11:30");
+  await handleMessage(msg(command), ctx);
+  assert.match(ctx.sent.pop(), /Salı 15\.12 13:00–14:30 → 11:30–13:00/);
+  await handleMessage(msg("hayır"), ctx);
+  assert.equal(updates.length, 0);
+  assert.equal(site.reservations[1].startDate, "2026-12-15T10:00:00+0000");
+});

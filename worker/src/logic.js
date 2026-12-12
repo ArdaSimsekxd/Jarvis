@@ -82,6 +82,8 @@ export const MORNING_HOUR = 8;      // Türkiye saati
 export const MORNING_UNTIL = 12;    // bu saatten sonra o günün özeti artık gönderilmez
 export const EVENING_HOUR = 21;     // akşam önizlemesi; gece yarısına kadar yakalanır
 
+export const INISIYATIF_KEY = "inisiyatif";
+
 // Sessiz saatler (Türkiye saati): bu aralıkta Canvas/mail kontrolü başlatılmaz, yani bildirim gelmez.
 // Birikenler sabah ilk kontrolde gönderilir. Aynı değerler Python tarafında da var: jarvis/agents/canvas_notifier.py
 export const QUIET_FROM = 0;
@@ -233,6 +235,18 @@ export function parseSchedule(text) {
   }
   for (const list of Object.values(out)) list.sort((a, b) => (a.start + a.code < b.start + b.code ? -1 : 1));
   return out;
+}
+
+export function lessonsFor(schedule, dayMs, names = {}) {
+  return (schedule?.[trParts(dayMs).wd] ?? []).map((x) => {
+    const [sh, sm] = x.start.split(":").map(Number);
+    const [eh, em] = x.end.split(":").map(Number);
+    const p = trParts(dayMs);
+    return {
+      start: x.start, end: x.end, code: x.code, name: names?.[x.code] ?? "", room: x.room ?? "",
+      startMs: trToMs(p.y, p.m, p.d, sh, sm), endMs: trToMs(p.y, p.m, p.d, eh, em),
+    };
+  });
 }
 
 // Ders adının başında dersin kendisini anlatmayan kelimeler (dönem, şube) atlanır.

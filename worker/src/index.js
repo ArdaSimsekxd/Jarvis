@@ -660,6 +660,9 @@ async function processMessage(message, ctx) {
   const history = cmd ? (cmd.command === "islemler" ? cmd.args : null) : historyQuestion(text);
   if (history !== null) return void await deliver(ctx, [await cmdIslemler(history, ctx)]);
   if (cmd) return void await deliver(ctx, [await runCommand(cmd, ctx)]);
+  if (/^(?:fitness (?:randevum|randevularim) (?:dersimle|derslerimle) cakisiyor mu|fitness icin alternatif saat oner|fitness cakismalarini goster)[.!?]*$/.test(plain(text))) {
+    return void await deliver(ctx, [await cmdFitness("öneri", ctx)]);
+  }
   const agenda = /^(bugun|yarin) (?:programim nasil|planim ne|beni ne bekliyor)[?.!]*$/.exec(plain(text));
   if (agenda) return void await deliver(ctx, [await cmdGunum(agenda[1], ctx)]);
   // Profil sorusunda model tahmin yürütmesin. Gösterim tanıma günlüğüne tekrar girmez.
