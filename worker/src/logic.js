@@ -498,6 +498,7 @@ export const HELP = [
   "/takip — söylediğin planlar: \"yarın hocaya mail atacağım\" dersen o gün akşam 19:00'da sorarım (<code>/takip sil 1</code>, <code>/takip kapat</code>)",
   "/siri — \"Hey Siri, Jarvis\": telefona dokunmadan sor, cevabı Siri sesli okusun",
   "/kestirme — iPhone tetikleyicileri: alarmı kapatınca günaydın, okula ve eve varınca o ana uygun bilgiler",
+  "/islemler — son işlemler, /islemler bugün, /islemler son, /islemler hata",
   "/durum — Jarvis'in durumu: zamanlanmış işler en son ne zaman çalıştı, yapay zekâ, bilgisayar, eksik kurulumlar",
   "/kota — bugünkü yapay zekâ kotasından ne kadarı harcandı, kaç mesaj kaldı",
   "/deprem — son depremler; yakınında, Türkiye'de ya da dünyada büyük bir deprem olunca haber veririm (şehir ekle: <code>/deprem ekle İzmir</code>)",

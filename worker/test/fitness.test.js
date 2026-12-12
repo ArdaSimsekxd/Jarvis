@@ -48,13 +48,16 @@ test("fitness: hangi randevular açık", () => {
 });
 
 function fakeKv() {
-  const values = new Map();
+  const values = new Map(), metadata = new Map();
   return {
-    values,
-    async put(key, value) { values.set(key, value); },
+    values, metadata,
+    async put(key, value, opts) { values.set(key, value); metadata.set(key, opts?.metadata); },
     async get(key) { return values.get(key) ?? null; },
-    async delete(key) { values.delete(key); },
-    async list() { return { keys: [], list_complete: true }; },
+    async delete(key) { values.delete(key); metadata.delete(key); },
+    async list({ prefix }) {
+      const keys = [...values.keys()].filter(k => k.startsWith(prefix)).sort().map(name => ({ name, metadata: metadata.get(name) }));
+      return { keys, list_complete: true };
+    },
   };
 }
 
@@ -573,4 +576,56 @@ test("fitness: iki haftalık kuralın yalnız seçilen günleri iptal olur", asy
   await runFitness(ctx);
   assert.deepEqual(site.reservations.map(r => r.startDateTime.slice(0, 10)), ["2026-12-21", "2026-12-22"]);
   assert.equal(stateOf(ctx).rules.length, 2);
+});
+
+test("işlem geçmişi iki iptali ayrı kaydeder, hata filtresi yalnız salıyı gösterir", async () => {
+  const site = pairSite(), ctx = chatCtx(site);
+  ctx.booked.fetch = (url, init) => init.method === "DELETE" && url.endsWith("day15")
+    ? new Response("{}") : site.fetch(url, init);
+  await handleMessage(msg("/fitness iptal 14.12 15.12"), ctx);
+  const requests = site.calls.length;
+  await handleMessage(msg("/islemler"), ctx);
+  const all = ctx.sent.pop();
+  assert.match(all, /Fitness iptali \(Pazartesi 14\.12 13:00\)\n✅ Tamamlandı/);
+  assert.match(all, /Fitness iptali \(Salı 15\.12 13:00\)\n❌ Başarısız/);
+  await handleMessage(msg("Hangi işlemler başarısız oldu?"), ctx);
+  const issues = ctx.sent.pop();
+  assert.match(issues, /Salı 15\.12/);
+  assert.doesNotMatch(issues, /Pazartesi|day15/);
+  assert.equal(site.calls.length, requests);
+});
+
+test("fitness geçmişi onay bekleyen işlemi tamamlandı saymaz", async () => {
+  const site = fakeSite(), ctx = chatCtx(site);
+  ctx.booked.fetch = (url, init) => init.method === "POST" && url.endsWith("Reservations/")
+    ? Response.json({ referenceNumber: "özeldir", isPendingApproval: true }) : site.fetch(url, init);
+  await handleMessage(msg("/fitness 15.12 13:00-14:30"), ctx);
+  await handleMessage(msg("/islemler son"), ctx);
+  const out = ctx.sent.pop();
+  assert.match(out, /Site onayı bekleniyor/);
+  assert.doesNotMatch(out, /Tamamlandı|özeldir/);
+});
+
+test("otomatik fitness denemesi geçmişte görünür, boş tur kayıt oluşturmaz", async () => {
+  const site = fakeSite(), ctx = chatCtx(site);
+  ctx.kv.values.set(STATE_KEY, JSON.stringify({ rules: [{ date: "2026-12-15", start: "13:00", end: "14:30" }], slots: {} }));
+  await runFitness(ctx);
+  ctx.now += 2 * MIN;
+  await runFitness(ctx);
+  await handleMessage(msg("/islemler"), ctx);
+  assert.equal(ctx.sent.pop().match(/Otomatik fitness denemesi/g).length, 1);
+});
+
+test("rezervasyon yanıtı kaybolduğunda kayıt doğrulanamadı olarak gösterilir", async () => {
+  const site = fakeSite(), ctx = chatCtx(site);
+  ctx.booked.fetch = async (url, init) => {
+    const result = await site.fetch(url, init);
+    if (init.method === "POST" && url.endsWith("Reservations/")) throw Error("offline");
+    return result;
+  };
+  await handleMessage(msg("/fitness 15.12 13:00-14:30"), ctx);
+  assert.equal(site.reservations.length, 1);
+  await handleMessage(msg("/islemler hata"), ctx);
+  assert.match(ctx.sent.pop(), /Salı 15\.12 13:00\)\n⚠️ Doğrulanamadı/);
+  assert.equal(site.reservations.length, 1);
 });

@@ -1,5 +1,6 @@
 // Fitness randevuları: okulun rezervasyon sitesinin (LibreBooking) resmi API'siyle randevu alır.
 // Giriş ekranındaki güvenlik kodu aşılmaz; yalnızca sitenin programlar için açtığı kapı kullanılır.
+import { withJournal } from "./islemler.js";
 import { WEEKDAYS, WEEKDAY_KEYS, dateKey, esc, parseDay, plain, trParts, trToMs } from "./logic.js";
 
 const MIN = 60 * 1000;
@@ -229,7 +230,7 @@ function siteAdd(state, ref, slot) {
 }
 // Yalnızca seçilen günün canlı listesinde gördüğümüz kayıtları sil.
 // Diğer güne geçmeden önce aynı listeyi tekrar okuyup sonucu doğrula.
-async function cancelDay(state, date, now, session) {
+async function cancelDay(state, date, now, session, record) {
   const start = trToMs(...date.split("-").map(Number));
   const wd = trParts(start).wd;
   const label = WEEKDAYS[wd] + " " + date.slice(5).split("-").reverse().join(".");
@@ -249,7 +250,11 @@ async function cancelDay(state, date, now, session) {
     if (!before?.some(x => x.startMs === slot.startMs)) lines.push(`🚫 <b>${esc(slotLabel(slot))}</b> atlanacak`);
   }
   state.rules = state.rules.filter(r => r.date !== date);
-  if (!before) return [...lines, `⚠️ ${label} için site listesine ulaşamadım. İptal doğrulanamadı. /fitness ile kontrol et.`];
+  if (!before) {
+    record?.("cancel", "unknown", start);
+    return [...lines, `⚠️ ${label} için site listesine ulaşamadım. İptal doğrulanamadı. /fitness ile kontrol et.`];
+  }
+  if (!before.length) record?.("cancel", slots.length ? "skip" : "empty", slots[0]?.startMs ?? start);
   if (!before.length && !slots.length) lines.push(`${label} — O gün için bir fitness randevun ya da isteğin yok. Liste için: /fitness`);
   const removed = new Set();
   for (const x of before) {
@@ -262,10 +267,13 @@ async function cancelDay(state, date, now, session) {
   for (const x of before) {
     const name = "<b>" + esc(slotLabel(slotAt(x.startMs, x.endMs))) + "</b>";
     if (after?.some(y => String(y.ref) === String(x.ref) || y.startMs === x.startMs)) {
+      record?.("cancel", "failed", x.startMs);
       lines.push(`⚠️ ${name} hâlâ sitede görünüyor. İptal edilemedi.`);
     } else if (!after || !removed.has(String(x.ref))) {
+      record?.("cancel", "unknown", x.startMs);
       lines.push(`⚠️ ${name} için iptal doğrulanamadı. /fitness ile kontrol et.`);
     } else {
+      record?.("cancel", "ok", x.startMs);
       lines.push(`🚫 ${name} iptal edildi` + (own.has(String(x.ref)) ? "" : " (siteden almıştın)"));
     }
   }
@@ -468,7 +476,7 @@ export async function bookDue(ctx, state, { sync = false, rules = state.rules } 
         siteAdd(state, made.ref, slot);
         results.push({ slot, ok: true, pending: made.pending });
       } catch (err) {
-        results.push({ slot, ok: false, text: reason(err), first: markFailed(state, slot, err, ctx.now) === 1 });
+        results.push({ slot, ok: false, uncertain: err?.kind === "network", text: reason(err), first: markFailed(state, slot, err, ctx.now) === 1 });
       }
     }
     if (sync) await syncSite(ctx, state, session);
@@ -512,8 +520,20 @@ function resultLines(results) {
   });
 }
 
+function reportBookings(ctx, results, kind) {
+  for (const r of results) {
+    const status = r.conflict ? "conflict" : r.uncertain ? "unknown" : !r.ok ? "failed" : r.pending ? "pending"
+      : r.cached ? "cached" : r.existing ? "existing" : "ok";
+    ctx.record?.(kind, status, r.slot.startMs);
+  }
+}
+
 // Zamanlayıcıdan çağrılır: açılan randevuları alır, sonucu haber verir.
 export async function runFitness(ctx) {
+  return withJournal(ctx, scheduledFitness);
+}
+
+async function scheduledFitness(ctx) {
   if (!ctx.booked) return [];
   const state = await loadState(ctx.kv);
   const pruned = prune(state, ctx.now);
@@ -521,6 +541,7 @@ export async function runFitness(ctx) {
   // aynı oturumda, alınmıyorsa ayrıca. Dakikası 10'un katı olan turlarda okunmaz: o turlarda durak taraması alt istek harcıyor.
   const sync = state.syncNext <= ctx.now && trParts(ctx.now).mm % 10 !== 0;
   const results = await bookDue(ctx, state, { sync });
+  reportBookings(ctx, results, "auto");
   if (sync && state.syncNext <= ctx.now) await syncSite(ctx, state);
   if (pruned || results.length || sync) await saveState(ctx.kv, state);
   // Aynı randevu için başarısızlık yalnızca ilk seferde bildirilir; sonraki denemeler sessizdir.
@@ -560,6 +581,17 @@ function listText(state, nowMs, warn = "") {
 
 // "/fitness" komutu
 export async function cmdFitness(args, ctx) {
+  return withJournal(ctx, async tracked => {
+    try {
+      return await fitnessCommand(args, tracked);
+    } catch (err) {
+      tracked.record("fitness", "unknown");
+      throw err;
+    }
+  });
+}
+
+async function fitnessCommand(args, ctx) {
   if (!ctx.booked) return "Fitness randevusu henüz kurulmamış. GitHub'da <code>BOOKED_USERNAME</code> ve <code>BOOKED_PASSWORD</code> kayıtlarını ekleyip <b>Botu kur</b> iş akışını bir kez çalıştırmak gerekiyor.";
   // Çok günlük istek tek KV kaydı ve tek site oturumu kullanır.
   const batch = Array.isArray(args) ? args.map(a => parseFitness(a, ctx.now)) : null;
@@ -582,6 +614,7 @@ export async function cmdFitness(args, ctx) {
     if (cmd.n > state.rules.length) return state.rules.length ? `1 ile ${state.rules.length} arasında bir numara yaz. Liste için: /fitness` : "Kaldırılacak istek yok.";
     const [gone] = state.rules.splice(cmd.n - 1, 1);
     await saveState(ctx.kv, state);
+    ctx.record?.("rule", "ok");
     return `🗑 Kaldırıldı: ${gone.date ? "" : "Her "}<b>${esc(ruleLabel(gone))}</b>\nAlınmış randevular duruyor. Birini iptal etmek için: <code>/fitness iptal 17.11</code>`;
   }
 
@@ -591,7 +624,7 @@ export async function cmdFitness(args, ctx) {
     const session = await openSession(ctx.booked).catch(() => null);
     const lines = [];
     try {
-      for (const date of dates) lines.push(...await cancelDay(state, date, ctx.now, session));
+      for (const date of dates) lines.push(...await cancelDay(state, date, ctx.now, session, ctx.record));
       state.lastCancel = { at: ctx.now, result: lines.join("\n") };
       await saveState(ctx.kv, state);
     } finally {
@@ -630,7 +663,9 @@ export async function cmdFitness(args, ctx) {
       else if (saved?.fails) results.push({ slot, ok: false, text: "Önceki deneme başarısız. Şimdi tekrar denemek için /fitness dene yaz." });
     }
   }
+  reportBookings(ctx, results, "book");
   if (!results.length) {
+    if (!retry) ctx.record?.("book", "queued");
     return `${head}\n${retry ? "Şu an alınacak randevu yok." : "Randevular en fazla 2 hafta öncesinden açılıyor; açılınca alıp haber veririm."}`;
   }
   const tail = [];
