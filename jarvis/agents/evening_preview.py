@@ -13,6 +13,8 @@ from jarvis.agents.canvas_notifier import LOCAL_TZ, Canvas, esc, is_submitted
 from jarvis.agents.canvas_notifier import parse_time as parse
 from jarvis.agents.morning_summary import DAYS
 from jarvis.channels import telegram
+from jarvis import study_review
+from jarvis.recent_mail import BotStore
 
 
 def build(courses, course_assignments, now, menu=None, schedule=None):
@@ -57,7 +59,7 @@ def build(courses, course_assignments, now, menu=None, schedule=None):
     return "\n\n".join([f"🌙 <b>Yarın:</b> {DAYS[tomorrow.weekday()]}, {tomorrow:%d.%m.%Y}"] + parts)
 
 
-def run(canvas, send, now=None):
+def run(canvas, send, now=None, store=None):
     now = now or datetime.now(timezone.utc)
     raw_courses = canvas.get("courses", {"enrollment_state": "active", "per_page": 100})
     courses = {
@@ -71,14 +73,19 @@ def run(canvas, send, now=None):
         for cid in courses
     }
     text = build(courses, course_assignments, now, menu_mod.load(), schedule)
+    prompt, ids = study_review.question(store, now, courses, course_assignments) if store else ("", [])
+    if prompt:
+        text = "\n\n".join(filter(None, [prompt, text]))
     if text:
         send(text)
+        study_review.save(store, "review", now.astimezone(LOCAL_TZ).date(), ids)
     return bool(text)
 
 
 def main():
     canvas = Canvas(os.environ["CANVAS_BASE_URL"], os.environ["CANVAS_TOKEN"])
-    sent = run(canvas, telegram.send)
+    token = os.environ.get("CLOUDFLARE_API_TOKEN")
+    sent = run(canvas, telegram.send, store=BotStore(token, timeout=5) if token else None)
     print("Akşam önizlemesi gönderildi" if sent else "Yarın için gösterilecek bir şey yok, mesaj gönderilmedi")
 
 

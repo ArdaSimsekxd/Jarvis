@@ -44,13 +44,18 @@ def _round_up(at):
     return base if base == at else base + 5 * MINUTE
 
 
-def daily_plan(now, tasks, schedule, store):
+def daily_plan(now, tasks, schedule, store, planned=None, left=()):
     """Yerel saatle, teslim sırasına göre her ödeve en fazla bir oturum ayır."""
-    tasks = sorted(tasks, key=lambda task: task[0])
+    # Önce bugünkü teslimler, ardından dünden kalanlar, sonra diğer yaklaşanlar.
+    def priority(task):
+        due, _, _, key = task
+        return (0 if due.date() == now.date() else 1 if key in left else 2, due)
+
+    tasks = sorted(tasks, key=priority)
 
     def label(task):
-        _, course, name = task
-        return esc(" ".join(f"{course or ''} {name or ''}".split())[:72])
+        _, course, name, key = task
+        return ("Dünden · " if key in left else "") + esc(" ".join(f"{course or ''} {name or ''}".split())[:72])
 
     header = "💡 <b>Bugünün çalışma önerisi</b>"
     try:
@@ -61,7 +66,7 @@ def daily_plan(now, tasks, schedule, store):
         # KV hatası özeti engellemesin. Özel kayıtları ve hatayı günlüğe yazma.
         return f"{header}\nÖnce {label(tasks[0])} üzerinde çalış. Programın tamamını doğrulayamadığım için saat önermedim."
 
-    busy.extend((due, due + MINUTE) for due, _, _ in tasks)
+    busy.extend((due, due + MINUTE) for due, _, _, _ in tasks)
     busy.sort()
     start = _round_up(max(now + 5 * MINUTE, now.replace(hour=8, minute=0, second=0, microsecond=0)))
     limit = now.replace(hour=22, minute=0, second=0, microsecond=0)
@@ -77,5 +82,7 @@ def daily_plan(now, tasks, schedule, store):
             lines.append(f"• {label(task)} için bugün teslimden önce 45 dakika bulamadım.")
             continue
         lines.append(f"• <b>{start:%H:%M}–{finish:%H:%M}</b> · {label(task)}")
+        if planned is not None and task[3]:
+            planned.append(task[3])
         start = finish + 10 * MINUTE
     return "\n".join(lines)

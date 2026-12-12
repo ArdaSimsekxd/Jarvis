@@ -33,22 +33,23 @@ class StudyPlanTest(unittest.TestCase):
         self.assertIn("10:25–11:10</b> · MAT A &lt; B", text)
         self.assertIn("12:05–12:50</b> · MAT Sonraki", text)
         kv.keys.assert_called_once_with("rem:")
-        kv.get.assert_called_once_with("fit:state")
+        kv.get.assert_any_call("fit:state")
+        kv.get.assert_any_call("study:answer:2026-12-13")
 
     def test_urgent_deadline_does_not_hide_next_task(self):
-        tasks = [(at(8, 25), "A", "Quiz"), (at(10), "B", "Lab")]
+        tasks = [(at(8, 25), "A", "Quiz", "1:1"), (at(10), "B", "Lab", "2:1")]
         text = daily_plan(at(8), tasks, {1: []}, store())
         self.assertIn("Quiz için", text)
         self.assertIn("08:30–09:15</b> · B Lab", text)
 
     def test_exact_fit_and_cap(self):
-        tasks = [(at(8, 50), "A", "Quiz")] + [(at(17), "B", str(i)) for i in range(4)]
+        tasks = [(at(8, 50), "A", "Quiz", "1:1")] + [(at(17), "B", str(i), f"2:{i}") for i in range(4)]
         text = daily_plan(at(8), tasks, {1: []}, store())
         self.assertIn("08:05–08:50", text)
         self.assertEqual(text.count("–"), 3)
 
     def test_late_run_and_evening_cutoff(self):
-        tasks = [(at(23), "A", "Quiz")]
+        tasks = [(at(23), "A", "Quiz", "1:1")]
         for now, expected in [(at(11, 2).replace(second=1), "11:10–11:55"),
                               (at(21, 10), "21:15–22:00"), (at(21, 11), "45 dakika bulamadım")]:
             self.assertIn(expected, daily_plan(now, tasks, {1: []}, store(updated=now)))
@@ -59,7 +60,7 @@ class StudyPlanTest(unittest.TestCase):
         for kv, schedule in [(None, {1: []}), (store(), {}), (broken, {1: []}),
                              (store(updated=at(8) - timedelta(minutes=121)), {1: []}),
                              (store([(at(10), at(9))]), {1: []})]:
-            text = daily_plan(at(8), [(at(12), "A", "Quiz")], schedule, kv)
+            text = daily_plan(at(8), [(at(12), "A", "Quiz", "1:1")], schedule, kv)
             self.assertIn("Önce A Quiz", text)
             self.assertNotIn("private", text)
             self.assertNotIn("–", text)
