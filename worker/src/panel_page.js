@@ -352,6 +352,11 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
 .what { min-width: 0; overflow-wrap: anywhere; }
 .sub { display: block; margin-top: 3px; font-size: 13.5px; line-height: 1.45; color: var(--text-2); }
 .kind { display: block; margin-bottom: 3px; font: 600 11.5px var(--hud); letter-spacing: .15em; color: var(--text-3); }
+#flowToggle { width: 100%; margin-bottom: 12px; white-space: normal; min-height: 44px; }
+#flowToggle[aria-expanded="true"] { border-color: var(--sig); color: var(--sig); }
+#dayFlow .row { border-left: 2px solid var(--text-3); padding-left: 10px; }
+#dayFlow .row.now { border-color: var(--sig); }
+#dayFlow .row.overlap { border-color: var(--amber); }
 .row.past { opacity: .42; }
 .row.now .when { color: var(--sig); }
 .row.late .when { color: var(--red); }
@@ -620,7 +625,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
     <section class="sheet" id="sheet" aria-label="Bölüm">
       <div class="sheetbar"><button type="button" class="backbtn" id="back" aria-label="Bölümü kapat"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg><span class="bl-m">Geri</span><span class="bl-d">Kapat</span></button></div>
       <div class="sheetin">
-        <section class="panel" id="s-bugun"><h2>Dersler <span class="count" id="cLessons"></span></h2><div id="lessons"></div></section>
+        <section class="panel" id="s-bugun"><h2>Dersler <span class="count" id="cLessons"></span></h2><button class="mini" id="flowToggle" type="button" aria-expanded="false" aria-controls="dayFlow">Gün akışını göster</button><div id="dayFlow" hidden></div><div id="lessons"></div></section>
         <section class="panel" id="s-odev"><h2>Ödevler <span class="count" id="cHomework"></span></h2><div id="homework"></div></section>
         <section class="panel" id="s-yakin"><h2>Yaklaşanlar <span class="count" id="cUpcoming"></span></h2><div id="upcoming"></div></section>
         <section class="panel" id="s-hatir"><h2>Hatırlatmalar <span class="count"><span id="cReminders"></span><button type="button" class="mini" id="addReminder">+ Ekle</button></span></h2><div id="reminders"></div></section>
@@ -1414,7 +1419,34 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
     sub("kAniSub", a.streak >= 2 ? a.streak + " gün üst üste" : a.count ? a.count + " sayfa" : "İlk sayfayı aç");
   }
 
+  $("flowToggle").onclick = function () {
+    var open = $("dayFlow").hidden;
+    $("dayFlow").hidden = !open;
+    $("lessons").hidden = open;
+    this.setAttribute("aria-expanded", String(open));
+    this.textContent = open ? "Yalnızca dersleri göster" : "Gün akışını göster";
+    if (lastData) renderFlow(lastData);
+  };
+
+  function renderFlow(data) {
+    var box = $("dayFlow"), now = Date.now(), ul = el("ul", "list");
+    if (box.hidden) return;
+    box.textContent = "";
+    (data.dayFlow || []).forEach(function (x) {
+      var active = x.at <= now && now < x.end;
+      var title = el("span", null, x.title);
+      if (x.conflict) title.appendChild(el("span", "tag soon", "ÇAKIŞMA"));
+      var detail = x.detail + (x.end ? " · " + fTime.format(x.at) + "–" + fTime.format(x.end) : "");
+      var cls = active ? "now" : (x.end || x.at) <= now ? "past" : "";
+      ul.appendChild(row(fTime.format(x.at), title, detail + (active ? " · ŞU AN" : ""), cls + (x.conflict ? " overlap" : "")));
+    });
+    if (ul.childElementCount) box.appendChild(ul);
+    else empty(box, "Bugün için gösterilecek kayıt yok.");
+    if (!data.canvas) box.appendChild(el("div", "empty", "Canvas teslimleri şu an gösterilemiyor."));
+  }
+
   function renderLessons(data) {
+    renderFlow(data);
     var box = $("lessons"), now = Date.now(), list = data.lessons.today, ul = el("ul", "list"), n = 0;
     box.textContent = "";
     list.forEach(function (x) {
@@ -3100,7 +3132,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
   tick();
   setInterval(function () { if (!document.hidden) tick(); }, 1000);
   // Göstergelerdeki kalan süreler dakikada bir güncellenir (veri yeniden istenmez)
-  setInterval(function () { if (!document.hidden) renderDeck(); }, 60000);
+  setInterval(function () { if (!document.hidden) { renderDeck(); if (lastData) renderFlow(lastData); } }, 60000);
   setInterval(function () { if (!document.hidden) load(); }, 180000);
   load();
   live();

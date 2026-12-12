@@ -182,6 +182,22 @@ export function greeting(nowMs) {
   return "İyi geceler efendim";
 }
 
+// Hatırlatma ve teslim tek bir anı gösterir, zaman aralığını doldurmaz.
+export function dayFlow(lessons, fitness, reminders, homework, now) {
+  const today = dateKey(now);
+  const rows = [
+    ...lessons.map(x => ({ at: x.startMs, end: x.endMs, title: x.name || x.code, detail: ["Ders", x.room].filter(Boolean).join(" · ") })),
+    ...fitness.map(x => ({ at: x.startMs, end: x.endMs, title: "Fitness", detail: "Randevu" })),
+    ...reminders.map(x => ({ at: x.at, title: x.text, detail: "Hatırlatma" })),
+    ...homework.map(x => ({ at: x.due, title: x.name, detail: ["Teslim", x.course].filter(Boolean).join(" · ") })),
+  ].filter(x => Number.isFinite(x.at) && dateKey(x.at) === today).sort((a, b) => a.at - b.at);
+  const blocks = rows.filter(x => x.end > x.at);
+  for (const x of blocks) {
+    x.conflict = blocks.some(y => x !== y && x.at < y.end && y.at < x.end);
+  }
+  return rows;
+}
+
 // ---------- veriyi toplama ----------
 
 async function cached(ctx, name, ttl, make) {
@@ -226,6 +242,7 @@ export async function buildPanel(ctx, src) {
     const p = trParts(now);
     return {
       lessons: lessonDays(ctx.schedule, now, names),
+      dayFitness: fitnessBookings(fit, trToMs(p.y, p.m, p.d) - 1, 1).map(({ startMs, endMs }) => ({ startMs, endMs })),
       upcoming: upcomingItems({ notes: mem.notes, reminders, fitness }, now),
       reminders: reminderItems(reminders, now),
       dates: dateSuggestions(mem.notes, reminders, now),
@@ -238,11 +255,12 @@ export async function buildPanel(ctx, src) {
   });
 
   const pcPart = ctx.pc ? ctx.pc.call("status").catch(() => null) : Promise.resolve(null);
-  const [canvas, data, pc] = await Promise.all([canvasPart, dataPart, pcPart]);
+  const [canvas, { dayFitness = [], ...data }, pc] = await Promise.all([canvasPart, dataPart, pcPart]);
   return {
     now, greeting: greeting(now), v: PANEL_VERSION,
     homework: canvas.homework, canvas: canvas.ok,
     ...data,
+    dayFlow: dayFlow(data.lessons.today, dayFitness, data.reminders, canvas.homework, now),
     mails: mergeMailCards(data.mails, canvas.ann),
     pc: pc ? { paired: Boolean(pc.paired), online: Boolean(pc.online) } : null,
     voices: ctx.tts ? CLOUD_VOICES : [],   // Google sesleri (anahtar varsa); yoksa panel telefonun sesini kullanır
