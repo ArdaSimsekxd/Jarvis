@@ -7,7 +7,7 @@ import { fetchPharmacies } from "./pharmacy.js";
 import { HEADERS as TRAM_HEADERS, parseTramStops, tramMapUrl } from "./tram.js";
 
 export const SAGLIK_KEY = "saglik";
-export const PROBE_AT = { hh: 11, mm: 7 };   // sessiz saatlerin dışında; 10'un katı olmayan dakika (otobüs taraması istek harcamasın)
+export const PROBE_AT = { hh: 11, mm: 2 };   // sessiz saatlerin dışında; 10'un katı olmayan dakika (otobüs taraması istek harcamasın)
 const PROBE_STOP = "7548";                  // AGÜ önündeki durak
 const PROBE_LINE = "250";
 
@@ -62,20 +62,24 @@ async function loadState(kv) {
 // Zamanlanmış görev: günde bir kez dener; durum değiştiyse haber verir
 export async function selfCheck(ctx, probes = PROBES) {
   const p = trParts(ctx.now);
-  if (p.hh !== PROBE_AT.hh || p.mm !== PROBE_AT.mm) return null;
+  if (p.hh !== PROBE_AT.hh || p.mm % 10 !== PROBE_AT.mm) return null;
   const before = await loadState(ctx.kv);
   if (before?.day === dateKey(ctx.now)) return null;
   const results = await runProbes(ctx, probes);
-  await ctx.kv.put(SAGLIK_KEY, JSON.stringify({ day: dateKey(ctx.now), at: ctx.now, results }));
+  const save = () => ctx.kv.put(SAGLIK_KEY, JSON.stringify({ day: dateKey(ctx.now), at: ctx.now, results }));
   const was = before?.results ?? {};
   const broke = Object.entries(results).filter(([n, why]) => why && !was[n]);
   const fixed = Object.entries(was).filter(([n, why]) => why && n in results && !results[n]);
-  if (!broke.length && !fixed.length) return results;
+  if (!broke.length && !fixed.length) {
+    await save();
+    return results;
+  }
   const lines = ["🩺 <b>Kendini deneme</b>"];
   for (const [n, why] of broke) lines.push(`⚠️ ${esc(n)} bozuk: ${esc(why)}`);
   for (const [n] of fixed) lines.push(`✅ ${esc(n)} yeniden çalışıyor`);
   if (broke.length) lines.push("", "Site değişmiş olabilir; bu kısma sorulan sorular şimdilik cevapsız kalabilir.");
-  await ctx.send(lines.join("\n"));
+  // Telegram reddederse eski durumu koru. Aynı saat içindeki bir sonraki tur tekrar dener.
+  if (await ctx.send(lines.join("\n")) !== false) await save();
   return results;
 }
 

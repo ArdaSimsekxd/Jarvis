@@ -127,9 +127,9 @@ export async function tramIndex(ctx) {
   return refreshTrams(ctx, idx);
 }
 
-// Arka planda (10 dakikada bir, dakika 5'te): duraklar eskidiyse yeniler; aksi halde hiçbir istek yapmaz.
+// Arka planda (10 dakikada bir, dakika 6'da): duraklar eskidiyse yeniler; aksi halde hiçbir istek yapmaz.
 export async function crawlTram(ctx) {
-  if (trParts(ctx.now).mm % 10 !== 5) return { skipped: true };
+  if (trParts(ctx.now).mm % 10 !== 6) return { skipped: true };
   const idx = await loadTramIndex(ctx.kv);
   if (Object.keys(idx.stops).length && ctx.now - idx.at < TRAM_TTL_MS) return { fresh: true };
   const next = await refreshTrams(ctx, idx);

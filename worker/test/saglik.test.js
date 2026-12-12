@@ -8,7 +8,7 @@ function fakeKv(init = {}) {
   return { values, async get(k) { return values.get(k) ?? null; }, async put(k, v) { values.set(k, v); }, async delete(k) { values.delete(k); } };
 }
 
-const day = (d, hh = 11, mm = 7) => trToMs(2026, 12, d, hh, mm);
+const day = (d, hh = 11, mm = 2) => trToMs(2026, 12, d, hh, mm);
 
 test("kendini deneme: günde bir kez, yalnız bozulunca ve düzelince haber verir", async () => {
   const kv = fakeKv();
@@ -20,7 +20,7 @@ test("kendini deneme: günde bir kez, yalnız bozulunca ve düzelince haber veri
   ];
   const ctx = (now) => ({ kv, now, send: async (t) => { sent.push(t); } });
 
-  assert.equal(await selfCheck(ctx(day(12, 11, 8)), probes), null, "yalnız 11:07'de");
+  assert.equal(await selfCheck(ctx(day(12, 11, 8)), probes), null, "deneme dakikası dışında");
   assert.deepEqual(await selfCheck(ctx(day(12)), probes), { Otobüs: null, Eczane: null });
   assert.equal(sent.length, 0, "hepsi çalışıyorsa sessiz");
   assert.match((await healthLines(kv)).join("\n"), /hepsi çalışıyor/);
@@ -57,6 +57,17 @@ test("kendini deneme: gerçek denemeler önbelleğe bakmadan siteye gider, HTTP 
 });
 
 test("kendini deneme: /durum satırı henüz denenmediyse saati söyler; bozuk kayıt çökertmez", async () => {
-  assert.match((await healthLines(fakeKv())).join(""), /henüz denenmedi \(her gün 11:07/);
+  assert.match((await healthLines(fakeKv())).join(""), /henüz denenmedi \(her gün 11:02/);
   assert.match((await healthLines(fakeKv({ [SAGLIK_KEY]: "bozuk" }))).join(""), /henüz denenmedi/);
+});
+
+test("ilk tur kaçarsa 11:12'de dener, mesaj reddedilirse sonraki turda tekrar yollar", async () => {
+  const kv = fakeKv();
+  const probes = [{ name: "Durak", run: async () => { throw new Error("HTTP 500"); } }];
+  let attempts = 0;
+  for (const mm of [12, 22, 32]) {
+    await selfCheck({ kv, now: day(12, 11, mm), send: async () => ++attempts > 1 }, probes);
+  }
+  assert.equal(attempts, 2);
+  assert.match((await healthLines(kv)).join(""), /Durak: HTTP 500/);
 });

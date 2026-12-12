@@ -307,6 +307,14 @@ Canvas ve okul maili ajanları hangi olayları bildirdiklerini GitHub Actions ö
 - İki kayıt da yoksa ajan ilk kurulum gibi davranır ve eski olayları sessizce kaydeder. Bu yüzden ilk yedek oluşmadan önce önbelleği silme. KV yazma hataları Actions kaydında uyarı olarak görünür.
 - Birleştirmeden sonra ilk gündüz kontrolünde **Actions → Canvas bildirimleri** kaydına bak. KV'de iki ajan da çalıştıysa her iki anahtarın oluştuğunu doğrula. İçeriklerini paylaşma.
 
+### Otomatik sağlık kontrolü
+
+`DISPATCH_TOKEN` tanımlıysa Jarvis, Türkiye saatiyle 07.28–23.58 arasında on dakikada bir GitHub'da tamamlanan son **Canvas bildirimleri** çalışmasını kontrol eder. Bu iş akışı okul mailini de kapsar. Çalışma hata verdiyse veya başlangıcından beri 25 dakikadan fazla geçtiyse bir kez uyarır. Güncel ve başarılı bir sonuç gördüğünde düzelmeyi bildirir. GitHub'a ulaşılamazsa önceki durum korunur.
+
+Bu kontrol tek tek mesajların teslimini doğrulamaz. Worker durursa otomatik uyarı da çalışmaz. Ayrıntı için Telegram'dan `/durum` yazabilir veya GitHub Actions kaydını açabilirsin.
+
+Otobüs, tramvay ve eczane sitelerinin günlük kontrolü 11.02'de başlar. İlk tur kaçarsa veya Telegram uyarıyı reddederse aynı saat içinde on dakika arayla yeniden denenir. Tramvay duraklarını yenileme kontrolü her saatin 06, 16, 26, 36, 46 ve 56. dakikalarında yapılır.
+
 ## Bilmen gerekenler
 
 - **Sessiz saatler:** 00:00 ile 07:00 arasında Canvas ve mail kontrolü yapılmaz, yani bildirim gelmez. Gece biriken her şey 07:00'deki ilk kontrolde gönderilir. Teslim hatırlatması geceye denk gelen ödevin hatırlatması öne çekilir ve 23:30'da gelir. Kendi kurduğun `/hatirlat` hatırlatmaları ve komut cevapları gece de çalışır. Saatleri değiştirmek için `jarvis/agents/canvas_notifier.py` ve `worker/src/logic.js` içindeki `QUIET_FROM` ve `QUIET_UNTIL` değerlerini değiştir.
@@ -340,11 +348,11 @@ npx wrangler@4 dev --test-scheduled   # http://127.0.0.1:8787/panel
 ```
 
 KV ve Durable Object yerelde, boş başlar; gerçek verine dokunmaz. Zamanlanmış işleri belirli bir saatte denemek için
-(ör. 11:07'deki kendini deneme), saati milisaniye olarak ver:
+(ör. 11:02'deki kendini deneme), saati milisaniye olarak ver:
 
 ```bash
 curl -X POST "http://127.0.0.1:8787/cdn-cgi/local/explorer/api/local/scheduled?worker=jarvis" \
-  -H 'Content-Type: application/json' -d '{"cron":"*/2 * * * *","scheduled_time":1797062820000}'
+  -H 'Content-Type: application/json' -d '{"cron":"*/2 * * * *","scheduled_time":1797062520000}'
 ```
 
 Windows'ta yerel çalışma zamanı Kayseri Ulaşım'a TLS hatasıyla bağlanamayabilir; Cloudflare'de bu sorun yok.
