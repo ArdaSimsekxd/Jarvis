@@ -23,14 +23,15 @@ READY_FLAG = "mail_recent_ready"
 class BotStore:
     """Botun deposuna Cloudflare API'siyle erişim."""
 
-    def __init__(self, token):
+    def __init__(self, token, timeout=30):
+        self.timeout = timeout
         self.token = token
         self.base = None
 
     def _call(self, method, url, data=None):
         req = urllib.request.Request(url, data=data, method=method, headers={
             "Authorization": f"Bearer {self.token}", "Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        with urllib.request.urlopen(req, timeout=self.timeout) as resp:
             return resp.read()
 
     def _locate(self):
@@ -49,6 +50,22 @@ class BotStore:
             if e.code == 404:
                 return None
             raise
+
+    def keys(self, prefix):
+        """Yalnızca anahtar adlarını ver. Eksik listeyi tam sayma."""
+        url = self._locate().removesuffix("values/") + "keys?prefix=" + quote(prefix, safe="")
+        cursor = ""
+        for _ in range(5):
+            page = json.loads(self._call("GET", url + cursor))
+            if page.get("success") is not True or not isinstance(page["result"], list):
+                raise ValueError("KV listesi okunamadı")
+            for item in page["result"]:
+                yield item["name"]
+            token = page["result_info"].get("cursor")
+            if not token:
+                return
+            cursor = "&cursor=" + quote(token, safe="")
+        raise ValueError("KV listesi tamamlanamadı")
 
     def put(self, key, text, ttl=None):
         """ttl: saniye; verilirse anahtar o süre sonra kendiliğinden silinir (en az 60)."""
