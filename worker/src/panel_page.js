@@ -1,8 +1,8 @@
 // Jarvis panelinin sayfası. Sayfa veri içermez: verileri adresin # kısmındaki gizli anahtarla /panel/api'den okur.
 // Bütün yazılar textContent ile basılır (mail konusu gibi dışarıdan gelen yazılar HTML olarak çalışmaz).
 // Tasarım: bir cihazın ön paneli gibi. Siyaha yakın zemin, tek sinyal rengi (kan kırmızısı), ince çizgili ızgara, keskin köşeler;
-// yazılar Saira (metin) ve Rajdhani (etiketler, tuşlar, rakamlar). Ortada Jarvis'in halkalı çekirdeği (içinde altıgen ve
-// dönen bir kristal) binlerce parçacıktan çizilir: imleç üstünden geçince parçacıklar savrulur, gidince yeniden birleşir; dinlerken gerçek ses
+// yazılar Saira (metin) ve Rajdhani (etiketler, tuşlar, rakamlar). Ortadaki kızıl küre ve saat hareketli
+// parçacıklardan çizilir: imleç üstünden geçince parçacıklar savrulur, gidince yeniden birleşir; dinlerken gerçek ses
 // düzeyiyle büyür, düşünürken hızlanır. Altında bölümleri açan gösterge hücreleri, konuşma ise bir kayıt defteri gibi
 // (balon yok). Telefonda Panel ve Konuşma iki görünüm; geniş ekranda yan yana, açılan bölüm sağda. Geçişler animasyonlu.
 const PAGE = String.raw`<!doctype html>
@@ -126,7 +126,7 @@ body.j-off .halo { opacity: .25; animation: none; }
   font: 700 calc(var(--core) * .2)/1 var(--hud); letter-spacing: .02em; color: var(--text); }
 .core.cv .clock { opacity: 0; }   /* parçacıklar çizerken saat yazısı yalnızca yedek */
 .cstate { position: absolute; left: 0; right: 0; top: 61%; text-align: center; pointer-events: none;
-  font: 600 11px var(--hud); letter-spacing: .26em; margin-right: -.26em; text-transform: uppercase; color: var(--sig); transition: color .3s var(--ease); }
+  font: 600 11px var(--hud); letter-spacing: .26em; margin-right: -.26em; text-transform: uppercase; color: #ff8589; text-shadow: 0 1px 4px #000, 0 0 8px #000; transition: color .3s var(--ease); }
 .cstate.swap { animation: swap .5s var(--out); }
 @keyframes swap { from { opacity: 0; letter-spacing: .6em; } }
 body.j-off .cstate { color: var(--red); }
@@ -830,19 +830,17 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
     try { g = window.requestAnimationFrame && cv.getContext ? cv.getContext("2d") : null; } catch (e) { g = null; }
     if (!g) return none;
     host.classList.add("cv");
-    var TAU = Math.PI * 2, CAP = 6800, N = 0;
+    var TAU = Math.PI * 2, CAP = 10400, N = 0;
     var hx = new Float32Array(CAP), hy = new Float32Array(CAP), ha = new Float32Array(CAP), fr = new Float32Array(CAP);
     var x = new Float32Array(CAP), y = new Float32Array(CAP), vx = new Float32Array(CAP), vy = new Float32Array(CAP);
     var sz = new Float32Array(CAP), al = new Float32Array(CAP), rn = new Float32Array(CAP);
     var gp = new Uint8Array(CAP), cl = new Uint8Array(CAP), bk = new Uint8Array(CAP), order = new Uint16Array(CAP);
     // Parça grupları ve dönme hızları (tur/saniye; eksi: ters yön)
-    var STILL = 0, TICKS = 1, SEG = 2, DOTS = 3, SCAN = 4, THINK = 5, BREATH = 6, TRACK = 7, TEXT = 8, DUST = 9, DISC = 10, AIM = 11, GLOBE = 12, G = 13;
-    var SPEED = [0, 1 / 180, -1 / 70, 1 / 110, 1 / 9, 1 / 0.9, 0, 0, 0, 1 / 40, 0, 0, 1 / 30];
+    var STILL = 0, TICKS = 1, SEG = 2, DOTS = 3, SCAN = 4, THINK = 5, RIBBON = 6, TRACK = 7, TEXT = 8, DUST = 9, AIM = 10, GLOBE = 11, G = 12;
+    var SPEED = [0, 1 / 180, -1 / 70, 1 / 110, 1 / 9, 1 / 0.9, 0, 0, 0, 1 / 40, 0, 0];
     // Derinlik: Jarvis bir yere bakınca iç katmanlar dıştakilerden çok kayar (göz gibi; birim, tam bakışta)
-    var DEPTH = [1.5, 1, 2.5, 3, 5, 5, 6, 4, 9, 7, 6, 0, 7];
+    var DEPTH = [1.5, 1, 2.5, 3, 5, 5, 6, 4, 9, 7, 0, 7];
     var rot = new Float32Array(G), gc = new Float32Array(G), gs = new Float32Array(G), gr = new Float32Array(G), ga = new Float32Array(G);
-    // Kristal noktalarının birim küredeki 3B yeri ve öne bakma payı (-1 arka, 1 ön): step() döndürüp izdüşürür, draw() soluklaştırır
-    var gX = new Float32Array(CAP), gY = new Float32Array(CAP), gZ = new Float32Array(CAP), gdz = new Float32Array(CAP);
     // Koordinatlar 400 birimlik bir kare içinde, merkez (200, 200); tuval her yandan 40 birim taşar
     function add(r, a, grp, c, size, alpha) {
       if (N >= CAP) return;
@@ -858,56 +856,48 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
       var n = Math.max(1, Math.round(len * r / step));
       for (var k = 0; k < n; k++) add(r, from + len * (k + 0.5) / n, grp, c, size, alpha);
     }
-    // Altıgen: köşe yarıçapı r, köşeleri 0, 60, ... derecede (üstü ve altı düz); kenarlar boyunca step birim arayla
-    function hex(r, step, grp, c, size, alpha) {
-      for (var e = 0, n = Math.round(r / step); e < 6; e++) {
-        var x0 = Math.cos(e * TAU / 6) * r, y0 = Math.sin(e * TAU / 6) * r, x1 = Math.cos((e + 1) * TAU / 6) * r, y1 = Math.sin((e + 1) * TAU / 6) * r;
-        for (var k = 0; k < n; k++) { var X = x0 + (x1 - x0) * k / n, Y = y0 + (y1 - y0) * k / n; add(Math.sqrt(X * X + Y * Y), Math.atan2(Y, X), grp, c, size, alpha); }
-      }
-    }
+    // Prototipteki ince ölçek, yörüngeler ve iki tarama yayı.
     var k, j;
-    for (k = 0; k < 72; k++) {   // ölçek: 72 çentik, her 30 derecede uzun ve parlak
-      var major = k % 6 === 0, r0 = major ? 176 : 185, n = major ? 8 : 4;
-      for (j = 0; j < n; j++) add(r0 + (195 - r0) * j / (n - 1), k * TAU / 72, TICKS, major ? 2 : 1, major ? 1.7 : 1.4, major ? 0.95 : 0.7);
+    for (k = 0; k < 180; k++) {
+      var n = k % 15 === 0 ? 6 : k % 5 === 0 ? 3 : 2;
+      for (j = 0; j < n; j++) add(189 + j * 1.6, k * TAU / 180, TICKS, 0, 1.1, n === 6 ? 0.65 : 0.25);
     }
-    for (k = 0; k < 12; k++) for (j = 0; j < 3; j++) for (n = -j; n <= j; n++) add(213 + j * 2.6, (k + 0.5) * TAU / 12 + n * 0.0105, TICKS, 0, 1.5, 0.9);   // dış çemberde içe bakan 12 üçgen
-    arc(211, 0, TAU, 3.4, STILL, 1, 1.1, 0.3);   // üçgenlerin oturduğu ince dış çember
-    arc(172, 0, TAU, 3.4, STILL, 1, 1.1, 0.35);
-    var dash = [170, 22, 64, 22, 36, 22, 250, 22, 96, 22, 150, 22, 80, 27.31], run = 0;   // bölümlü halka: eski Jarvis'teki dizilim
-    for (k = 0; k < dash.length; k++) { if (k % 2 === 0) arc(160, run / 160, dash[k] / 160, 2.3, SEG, 0, 1.8, 0.55); run += dash[k]; }
-    arc(147, 0, TAU, 12.83, DOTS, 1, 2.4, 0.9);
-    arc(134, 0, TAU, 2.6, TRACK, 0, 1.4, 0.13);
-    arc(120, 0, 0.75, 1.8, SCAN, 0, 1.6, 0.85);
-    arc(120, 3.14, 0.33, 1.8, SCAN, 0, 1.6, 0.85);
-    arc(118.5, 0, 1.25, 1.7, THINK, 0, 1.8, 1);
-    arc(121.5, 0, 1.25, 1.7, THINK, 0, 1.8, 1);
-    hex(110, 2.5, BREATH, 0, 1.3, 0.5);   // ortası yuvarlak değil: iki altıgen
-    hex(99, 2.6, DISC, 1, 1.1, 0.45);
+    arc(217, 0, TAU, 3.5, STILL, 1, 1.2, 0.35);
+    arc(182, 0, TAU, 3.5, DOTS, 1, 1.2, 0.45);
+    arc(167, 0, TAU, 2.8, TRACK, 0, 1.2, 0.13);
+    for (k = 0; k < 4; k++) arc(189, k * TAU / 4, 0.39, 1.7, SEG, 0, 1.6, 0.6);
+    arc(167, 0, 0.75, 1.8, SCAN, 0, 1.6, 0.85);
+    arc(167, Math.PI, 0.33, 1.8, SCAN, 0, 1.6, 0.85);
+    arc(170, 0, 1.25, 1.7, THINK, 0, 1.8, 1);
+    arc(170, Math.PI, 1.25, 1.7, THINK, 0, 1.8, 1);
     // Nişan işareti: dış halkanın üstünde, Jarvis'in baktığı ya da basılan kutuyu gösterir
     arc(205, -0.17, 0.34, 1.5, AIM, 0, 1.6, 1);
     arc(208.5, -0.1, 0.2, 1.5, AIM, 0, 1.6, 1);
     add(199.5, 0, AIM, 0, 2.2, 1); add(202, -0.012, AIM, 0, 2, 1); add(202, 0.012, AIM, 0, 2, 1);
-    for (k = 0; k < 120; k++) add(14 + Math.random() * 76, Math.random() * TAU, DUST, 0, 1, 0.22);
-    // Kristal: noktalardan bir ikosahedron (12 köşe, 30 kenar, yüzlerinde seyrek noktalar); saatin arkasında döner
-    function dot(X, Y, Z, size, alpha) { add(88 * Math.sqrt(X * X + Z * Z), Math.atan2(X, Z), GLOBE, 0, size, alpha); gX[N - 1] = X; gY[N - 1] = Y; gZ[N - 1] = Z; }
-    var PH = (1 + Math.sqrt(5)) / 2, VL = Math.sqrt(1 + PH * PH), V = [], e1, e2, e3;
-    for (k = -1; k <= 1; k += 2) for (j = -1; j <= 1; j += 2) V.push([0, k / VL, j * PH / VL], [k / VL, j * PH / VL, 0], [j * PH / VL, 0, k / VL]);
-    function edge(u, v) { var d0 = u[0] - v[0], d1 = u[1] - v[1], d2 = u[2] - v[2]; return Math.abs(d0 * d0 + d1 * d1 + d2 * d2 - 4 / (VL * VL)) < 0.01; }
-    for (e1 = 0; e1 < 12; e1++) {
-      dot(V[e1][0], V[e1][1], V[e1][2], 2.6, 1);
-      for (e2 = e1 + 1; e2 < 12; e2++) {
-        if (!edge(V[e1], V[e2])) continue;
-        for (j = 1; j < 36; j++) dot(V[e1][0] + (V[e2][0] - V[e1][0]) * j / 36, V[e1][1] + (V[e2][1] - V[e1][1]) * j / 36, V[e1][2] + (V[e2][2] - V[e1][2]) * j / 36, 1.5, 0.9);
-        for (e3 = e2 + 1; e3 < 12; e3++) {
-          if (!edge(V[e1], V[e3]) || !edge(V[e2], V[e3])) continue;
-          for (j = 0; j < 14; j++) {   // yüz: üç köşenin rastgele ağırlıklı ortası
-            var w1 = Math.random(), w2 = Math.random() * (1 - w1), w3 = 1 - w1 - w2;
-            dot(V[e1][0] * w1 + V[e2][0] * w2 + V[e3][0] * w3, V[e1][1] * w1 + V[e2][1] * w2 + V[e3][1] * w3, V[e1][2] * w1 + V[e2][2] * w2 + V[e3][2] * w3, 1.2, 0.3);
-          }
+    for (k = 0; k < 520; k++) add(95 + Math.random() * 139, Math.random() * TAU, DUST, 0, 0.6 + Math.random() * 1.6, Math.random() * 0.65);
+
+    // Her çizginin düğümleri de fizik motorunun parçacıklarıdır. Saat için 2800 nokta ayır.
+    var orbTime = 0, strands = [];
+    var small = !wide(), meridians = small ? 32 : 48, ribbons = small ? 24 : 36;
+    var gx = new Float32Array(CAP), gy = new Float32Array(CAP), gz = new Float32Array(CAP);
+    function strand(group, index, count, samples) {
+      var q = index / count, b = q * TAU;
+      strands.push({ start: N, length: samples });
+      for (var j = 0; j < samples; j++) {
+        var a = TAU * j / samples, i = N;
+        add(140, a, group, 0, 0.8 + Math.random() * 0.9, group === GLOBE ? 0.24 : 0.45);
+        if (group === GLOBE) {
+          gx[i] = Math.cos(a); gy[i] = Math.sin(a) * Math.cos(b); gz[i] = Math.sin(a) * Math.sin(b);
+          hx[i] = 3 * b + 2 * a; hy[i] = 6 * a + b;
+        } else {
+          gx[i] = Math.cos(a); gy[i] = Math.sin(a); gz[i] = q;
         }
       }
     }
-    var T0 = N, TN = CAP - N;   // kalan parçacıklar saatin rakamlarını çizer
+    for (k = 0; k < meridians; k++) strand(GLOBE, k, meridians, 52);
+    var ribbonStart = N;
+    for (k = 0; k < ribbons; k++) strand(RIBBON, k, ribbons, 68);
+    var T0 = N, TN = Math.min(2800, CAP - N);   // kalan parçacıklar saatin rakamlarını çizer
     for (k = 0; k < TN; k++) add(Math.random() * 30, Math.random() * TAU, TEXT, 2, 1.35, 0);
 
     // Saat: yazı gizli bir tuvale çizilir, dolu pikseller parçacıkların yeni yeri olur. Noktalar soldan sağa
@@ -971,11 +961,10 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
       }
       ga[AIM] *= 0.2 + 0.8 * aimOn;
       gr[TICKS] = 1 + lvl * 0.04; gr[SEG] = 1 + lvl * 0.07; gr[DOTS] = 1 + lvl * 0.05;
-      gr[BREATH] = 1 + lvl * 0.32 + (speaking ? 0.03 * Math.sin(now / 90) : 0.02 * Math.sin(now / 573));
       ga[THINK] = think; ga[SCAN] *= 1 - think * 0.5;
-      gr[GLOBE] = 1 + lvl * 0.12 + (speaking ? 0.025 * Math.sin(now / 90) : 0);
-      // Kristal üstten hafif eğik görünür, baktığı yöne doğru döner
-      var tl = -0.38 + gzy * 0.5, gC = Math.cos(tl), gS = Math.sin(tl), gL = rot[GLOBE] + gzx * 0.8, gM = 88 * gr[GLOBE], lC = Math.cos(gL), lS = Math.sin(gL);
+      orbTime += 0.008 * (off ? 0.3 : 1 + think * 2);
+      var t = orbTime, radius = 144 * (1 + lvl * 0.105 - think * 0.045 +
+        (speaking ? 0.035 * Math.sin(now / 90) : 0.024 * Math.sin(t * 3)));
       pvx *= 0.7; pvy *= 0.7;
       for (i = 0; i < N; i++) {
         var gq = gp[i], tx, ty;
@@ -984,9 +973,21 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
           tx = 200 + hx[i] + gzx * dep; ty = 200 + hy[i] + gzy * dep;
           if (lvl > 0.02) { tx += Math.sin(now / 37 + rn[i] * 40) * lvl * 2.5; ty += Math.cos(now / 41 + rn[i] * 50) * lvl * 2.5; }
         } else if (gq === GLOBE) {
-          var X3 = gX[i] * lC + gZ[i] * lS, Y3 = gY[i], Z3 = gZ[i] * lC - gX[i] * lS;
-          gdz[i] = Y3 * gS + Z3 * gC;
-          tx = 200 + X3 * gM + gzx * dep; ty = 200 + (Y3 * gC - Z3 * gS) * gM + gzy * dep;
+          // Dönüş açısını kürenin derinliği ve yüzey dalgasıyla değiştir.
+          var X = gx[i], Y = gy[i], Z = gz[i];
+          var wave = Math.sin(Y * 4.4 + t * 1.3 + Z * 3) + 0.52 * Math.cos(X * 5.2 - t * 1.6 - Z * 3.1) +
+            0.32 * Math.sin(Y * 7 + X * 4 + t * 2);
+          var angle = wave * 0.74 + 0.42 * Math.sin(3 * Z + t) + t * 0.26 + gzx * 0.14;
+          var scale = radius * (0.932 + 0.064 * Math.sin(hx[i] + t) + 0.041 * Math.cos(hy[i] - t * 2) + 0.025 * Math.sin(5 * X - 6 * Y + t));
+          var ca = Math.cos(angle), sa = Math.sin(angle);
+          tx = 200 + (X * ca - Y * sa) * scale + gzx * dep;
+          ty = 200 + (X * sa + Y * ca) * scale + gzy * dep;
+        } else if (gq === RIBBON) {
+          var u = ha[i], v = gz[i];
+          var band = radius * (0.85 + 0.105 * Math.sin(u * 3 + t + v * 3.3) +
+            0.053 * Math.sin(u * 5 - t * 1.2 + v * 4) + 0.065 * Math.cos(2 * u + t * 1.7 - v * 4) +
+            0.014 * Math.sin(u * 10 + v * 9));
+          tx = 200 + gx[i] * band + gzx * dep; ty = 200 + gy[i] * band + gzy * dep;
         } else {
           var m = gr[gq];
           // Baktığı kutunun yönünde halkalar hafifçe dışarı şişer
@@ -1012,9 +1013,39 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
     // Çizim: parçacıklar renk ve parlaklığa göre kovalara ayrılır, her kova tek seferde boyanır
     var COL = ["#FF3040", "#A0131F", "#FFE2DE"], DIM = ["#7C2028", "#5C161C", "#A07E80"];
     var cnt = new Uint16Array(27), pos = new Uint16Array(27), cw = 0, dpr = 1, disc = null;
-    // Ortadaki altıgen dolgu (400 birimlik karede, merkez 200, 200) ve koyu kızıl degradesi
-    function hexPath(c, r) { c.beginPath(); for (var k = 0; k < 6; k++) c.lineTo(200 + Math.cos(k * TAU / 6) * r, 200 + Math.sin(k * TAU / 6) * r); c.closePath(); }
-    function discGrad(c) { var d = c.createRadialGradient(200, 175, 8, 200, 200, 98); d.addColorStop(0, "#4A0A12"); d.addColorStop(1, "#140306"); return d; }
+    function discGrad(c) {
+      var d = c.createRadialGradient(200, 200, 0, 200, 200, 232);
+      d.addColorStop(0, "#260710"); d.addColorStop(0.44, "#660913");
+      d.addColorStop(0.62, "#8a0a1655"); d.addColorStop(1, "#ce111100");
+      return d;
+    }
+    // Savrulan komşuları uzun çizgilerle bağlama. Taşınırken iplikler son parçalarla birlikte belirir.
+    function drawOrb(c, glow, brightness) {
+      if (!c.globalAlpha) return;
+      c.save();
+      c.globalAlpha *= Math.min(1, brightness);
+      c.fillStyle = glow; c.fillRect(-32, -32, 464, 464);
+      c.globalCompositeOperation = "lighter";
+      for (var k = 0; k < strands.length; k++) {
+        var line = strands[k], start = line.start, rim = start >= ribbonStart;
+        c.strokeStyle = rim ? (k % 7 ? "#ff302552" : "#ff685b95") : "#ff282a45";
+        c.lineWidth = rim ? 1.12 : 0.86;
+        c.beginPath();
+        var last = start + line.length - 1;
+        var gap = true;
+        // Kapalı eğriyi iki komşunun orta noktaları arasında yumuşat.
+        for (var j = -1; j < line.length; j++) {
+          var i = j < 0 ? last : start + j, next = i === last ? start : i + 1;
+          var dx = x[next] - x[i], dy = y[next] - y[i];
+          if (dx * dx + dy * dy > (rim ? 1400 : 4200)) { gap = true; continue; }
+          if (gap) c.moveTo(x[i] + dx / 2, y[i] + dy / 2);
+          else c.quadraticCurveTo(x[i], y[i], x[i] + dx / 2, y[i] + dy / 2);
+          gap = false;
+        }
+        c.stroke();
+      }
+      c.restore();
+    }
     function draw(now) {
       var w = cv.clientWidth || 0;
       if (w !== cw) { cw = w; dpr = Math.min(2, window.devicePixelRatio || 1); cv.width = Math.round(w * dpr); cv.height = Math.round(w * dpr); disc = null; }
@@ -1027,20 +1058,20 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
       g.clearRect(0, 0, cv.width, cv.height);
       g.setTransform(s, 0, 0, s, 40 * s, 40 * s);
       if (!disc) disc = discGrad(g);
-      // Yer değiştirirken burada yalnızca inmiş parçacıklar çizilir; altıgen son 400 ms'de, yapı kurulurken belirir
+      // Yer değiştirirken burada yalnızca inmiş parçacıklar çizilir; küre son 400 ms'de, yapı kurulurken belirir
       var moving = fB && now < fEnd;
       g.save(); g.translate(gzx * 6, gzy * 6);
       if (moving) g.globalAlpha = Math.max(0, 1 - (fEnd - now) / 400);
-      g.fillStyle = disc; hexPath(g, 97); g.fill();
+      drawOrb(g, disc, ga[GLOBE] * bright);
       g.restore();
       cnt.fill(0);
       for (i = 0; i < N; i++) {
         var q = gp[i];
         if (!al[i] || moving && now < fDe[i] + fDu[i]) { bk[i] = 0; cnt[0]++; continue; }
         a = al[i] * ga[q];
-        if (q === TRACK) a = (fr[i] <= secF ? 0.9 : 0.13) * ga[q];   // geçen saniyeler parlak
-        else if (q === GLOBE) a *= 0.12 + 0.44 * (gdz[i] + 1);   // kristalin arkası soluk
-        else if (q < SCAN || q === BREATH) {   // tarayan ışığın arkasındaki halkalar parlar
+        if (q === TRACK) a = (fr[i] <= secF ? 0.46 : 0.13) * ga[q];   // geçen saniyeler parlak
+        else if (q === GLOBE) a *= 0.54 + 0.46 * gz[i];
+        else if (q < SCAN) {   // tarayan ışığın arkasındaki halkalar parlar
           var dd = ((sweep - ha[i] - rot[q]) % TAU + TAU) % TAU;
           if (dd < 0.9) a += (1 - dd / 0.9) * 0.4 * ga[q];
         }
@@ -1141,7 +1172,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
     // kenar önce): Jarvis bir bütün olarak kaymaz, kenarından çözülür. Yolda parçacıklar iki merkezi birleştiren eksene (fC)
     // toplanıp bir akış olur (fJ: akıştaki yanal yeri), sonra yeni yerlerine açılır. Varış noktası her karede parçacığın Jarvis'teki
     // o anki yeridir (halkalar dönse de iniş kesintisiz); vardığı an Jarvis'in kendi tuvaline geçer, yapı inenlerle kurulur.
-    // Ortadaki altıgen eski yerinde söner (fO), yenisinde son parçacıklarla belirir (draw()).
+    // Küre eski yerinde söner (fO), yenisinde son parçacıklarla belirir (draw()).
     var fAx = new Float32Array(CAP), fAy = new Float32Array(CAP), fJ = new Float32Array(CAP), fDe = new Float64Array(CAP), fDu = new Float32Array(CAP);   // fDe: performance.now(), günler sonra da hassas
     var fB = null, fO = null, fT0 = 0, fEnd = 0, fC = [0, 0, 1, 0], fGrad = null;
     function onScreen(r, i) { var k = r.width / 400; return [r.left + x[i] * k, r.top + y[i] * k]; }
@@ -1174,7 +1205,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
       return end - now;
     }
     // Yoldaki parçacıklar renk ve parlaklık kümelerine ayrılıp küme küme boyanır. İz yok: izler akışta üst üste binip çizgi gibi
-    // görünüyordu. Soluk olanlar yolda çizilmez, inince belirir. Çıkış yerindeki altıgen ilk 300 ms'de söner.
+    // görünüyordu. Soluk olanlar yolda çizilmez, inince belirir. Çıkış yerindeki küre ilk 300 ms'de söner.
     var FA = [0.25, 0.55, 0.9];
     function drawFlight(now) {
       if (!fB || now >= fEnd) return;
@@ -1182,7 +1213,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
       if (fO && now - fT0 < 300) {
         if (!fGrad) fGrad = discGrad(bg);
         bg.save(); bg.globalAlpha = 1 - (now - fT0) / 300; bg.translate(fO.left, fO.top); bg.scale(fO.width / 400, fO.width / 400);
-        bg.fillStyle = fGrad; hexPath(bg, 97); bg.fill(); bg.restore();
+        drawOrb(bg, fGrad, ga[GLOBE]); bg.restore();
       }
       for (i = 0; i < N; i++) {
         a = al[i] * ga[gp[i]];
