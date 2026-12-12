@@ -701,7 +701,39 @@ test("ikinci yazma belirsizse ilk sonuç korunur, üçüncü işlem durur", asyn
   };
   await handleMessage(msg("üçünü de hatırlat"), ctx);
   assert.equal(writes, 2);
+  assert.match(ctx.sent[2], /3\/3 · Hatırlatma[\s\S]*Başlatılmadı/);
   assert.match(ctx.sent[0], /ders/);
   assert.match(ctx.sent[1], /doğrulayamadım.*hatirlatmalar.*Kalan/);
   assert.doesNotMatch(ctx.sent.join(" "), /özel hata|Hepsini/);
+});
+
+test("karışık görevler istek sırasıyla gösterilir, okunan veri sohbet geçmişine sızmaz", async () => {
+  const ctx = fakeCtx([plan([
+    { ad: "yemek", tarih: "2026-11-16" },
+    { ad: "hatirlatma_ekle", dakika: "15", metin: "ders" },
+    { ad: "aklimda_ekle", metin: "kitap" },
+  ])], NOW, ["hepsi tamam"]);
+  await handleMessage(msg("menüyü göster, dersi hatırlat ve kitabı aklımda tut"), ctx);
+  assert.match(ctx.sent[0], /1\/3 · Yemek menüsü[\s\S]*Tavuk sote/);
+  assert.match(ctx.sent[1], /2\/3 · Hatırlatma[\s\S]*ders/);
+  assert.match(ctx.sent[2], /3\/3 · Aklımda[\s\S]*kitap/);
+  assert.equal(ctx.talked.length, 0);
+  assert.doesNotMatch(ctx.kv.values.get(HISTORY_KEY), /Tavuk sote/);
+});
+
+test("onay bekleyen silmeden sonraki yazma başlamaz", async () => {
+  const ctx = fakeCtx([plan([{ ad: "hatirlatma_sil", metin: "ders" }, { ad: "hatirlatma_ekle", dakika: "5", metin: "yeni" }])]);
+  await handleMessage(msg("/hatirlat yarın 16:00 ders"), ctx);
+  await handleMessage(msg("dersi sil ve yenisini kur"), ctx);
+  assert.match(ctx.sent.at(-2), /1\/2.*Hatırlatma silme[\s\S]*onay/i);
+  assert.match(ctx.sent.at(-1), /2\/2[\s\S]*Başlatılmadı/);
+  await handleMessage(msg("evet"), ctx);
+  assert.deepEqual(remaining(ctx), []);
+});
+
+test("altıdan fazla görev içeren planın ilk altısı sessizce çalışmaz", async () => {
+  const ctx = fakeCtx([plan(Array(7).fill({ ad: "hatirlatma_ekle", metin: "rapor", dakika: "5" }))]);
+  await handleMessage(msg("yedi hatırlatma kur"), ctx);
+  assert.match(ctx.sent[0], /Hiçbirini başlatmadım/);
+  assert.deepEqual(remaining(ctx), []);
 });

@@ -374,12 +374,13 @@ export function parsePlan(raw) {
   }
   if (!data || typeof data !== "object") return { actions: [], comment: false, reply: "", chat: false };
   const list = Array.isArray(data.islemler) ? data.islemler : [];
-  const actions = list
-    .filter((a) => a && typeof a === "object" && ACTIONS.includes(a.ad))
+  const recognized = list.filter((a) => a && typeof a === "object" && ACTIONS.includes(a.ad));
+  const actions = recognized
     .slice(0, MAX_ACTIONS)
     .map((a) => Object.fromEntries(Object.entries(a).map(([k, v]) => [k, String(v ?? "").trim()])));
   const followup = String(data.takip_soru ?? "").trim();
   return {
+    ...(recognized.length > MAX_ACTIONS ? { overflow: true } : {}),
     actions, comment: plain(data.yorum) === "evet", reply: String(data.cevap ?? "").trim(), chat: plain(data.sohbet) === "evet",
     ...(followup ? { followup: { question: followup, day: String(data.takip_tarih ?? "").trim() } } : {}),
   };
@@ -820,6 +821,18 @@ async function followupNote(ctx, plan, actions, context) {
   }
 }
 
+const TASK_NAMES = {
+  hatirlat: "Hatırlatma", hatirlatmalar: "Hatırlatmalar", aklimda: "Aklımda", not: "Hafıza notu",
+  yemek: "Yemek menüsü", dersler: "Dersler", odevler: "Ödevler", notlar: "Notlar", mailler: "E-postalar",
+  fitness: "Fitness", hava: "Hava durumu", tarihler: "Tarihler", reminder: "Hatırlatma silme",
+  forget: "Not silme", rule: "Fitness isteği", memory: "Hafıza", say: "Eksik bilgi",
+};
+
+function taskTitle(step, index, count) {
+  const key = step.command || step.type;
+  return `<b>${index + 1}/${count} · ${esc(TASK_NAMES[key] || step.label || key)}</b>`;
+}
+
 // Normal cümleyle yazılmış bir mesajı işler; gönderilecek mesajların listesini döndürür.
 // run({command, args}) botun komut çalıştırıcısıdır.
 // context: mesajla birlikte gelen fotoğrafın içeriği (yalnızca veri). quiet: yapılacak bir şey yoksa sessiz kal.
@@ -921,6 +934,7 @@ export async function converse(input, ctx, run, { context = "", quiet = false, s
     // Hâlâ yalnızca söz veriyorsa (soru da sormuyorsa) gönderilmez: cevabı taslaksız sohbet modeli yazar, o da olmazsa "anlayamadım"
     if (!plan.actions.length && !plan.chat && stalls(plan.reply) && !plan.reply.trim().endsWith("?")) plan.reply = "";
   }
+  if (plan.overflow) return ["Tek mesajda en fazla altı görev işleyebiliyorum. Hiçbirini başlatmadım. İsteği iki mesaja böler misin?"];
   const dropped = new Set([...(context ? ["hafiza_kaydet", "bilgisayar"] : []), ...skip]);   // fotoğraf zaten kaydedildi
   const recurring = /\b(her (?:hafta|pazartesi|sali|carsamba|persembe|cuma|cumartesi|pazar)|haftalik|haftada|duzenli|(?:pazartesi|sali|carsamba|persembe|cuma|cumartesi|pazar)(?:lari?|leri?))\b/.test(text)
     && !/\b(tek sefer|sadece bu hafta|tekrarlama|haftalik degil)\b/.test(text);
@@ -977,43 +991,63 @@ export async function converse(input, ctx, run, { context = "", quiet = false, s
   // İşlem çıktıları değişmeden gösterilir. Yalnızca bilgi sorguları özetlenebilir.
   // Onay soruları, fotoğraflar, bir mailin tam metni ve internet/bilgisayar cevapları (later) olduğu gibi arkasından gider.
   const out = [], done = [], reads = [], later = [], shown = new Set(), hidden = new Set(), queries = [], elsewhere = [];
-  let ran = false, asked = false;
-  for (const step of steps) {
-    if (step.type === "say") done.push(step.text);
-    else if (step.type === "memory") queries.push(step.query);
-    else if (step.type === "private") { const r = await run(step); hidden.add(r); later.push(r); shown.add(step.label); elsewhere.push(step.label); }
-    else if (step.type === "run") {
-      let r;
-      try {
-        r = await run(step);
-      } catch {
-        const check = { hatirlat: "/hatirlatmalar", fitness: "/fitness", not: "/hafiza", aklimda: "/aklimda" }[step.command];
-        done.push("⚠️ " + esc(step.command) + " işleminin sonucunu doğrulayamadım."
-          + (check ? " Tekrar denemeden önce " + check + " ile kontrol et." : "")
-          + (step !== steps.at(-1) ? " Kalan adımları çalıştırmadım." : ""));
-        break;
+  const onlyReads = steps.every(s => s.type === "run" && s.read && s.command !== "fitness");
+  const showTasks = steps.length > 1 && !onlyReads;
+  // Sunum sırasını geçmişten ayrı tut. Okunan özel veriler ve fotoğraflar geçmişe girmesin.
+  const ordered = steps.map(() => []);
+  let ran = false;
+  for (const [i, step] of steps.entries()) {
+    const record = (group, value) => {
+      group.push(value);
+      ordered[i].push(value);
+    };
+    let stop = false;
+    try {
+      if (step.type === "say") record(done, step.text);
+      else if (step.type === "memory") queries.push(step.query);
+      else if (step.type === "private") {
+        const r = await run(step);
+        hidden.add(r);
+        record(later, r);
+        shown.add(step.label);
+        elsewhere.push(step.label);
+      } else if (step.type === "run") {
+        const r = await run(step);
+        if (step.read) shown.add(step.command);
+        if (r && typeof r === "object") { record(later, r); shown.add(step.command); elsewhere.push(step.command); }
+        else if (step.verbatim) { record(later, r); hidden.add(r); elsewhere.push(step.command); }
+        else if (step.read) { record(reads, r); ran = true; }
+        else if (r) { record(done, r); ran = true; }
+        else { record(done, "⚠️ Sonuç alınamadı."); stop = true; }
+      } else {
+        const found = step.type === "confirm" ? { pending: step }
+          : step.type === "reminder" ? await findReminder(ctx, step.text)
+            : step.type === "forget" ? await findNote(ctx, step.text) : await findRule(ctx, step);
+        if (found.say) record(done, found.say);
+        else {
+          const { command, args, label, reminder, what } = found.pending;
+          record(later, await askConfirm(ctx, reminder ? { reminder, what, label } : { command, args, label }));
+        }
+        // Onaylanmamış silmeye bağlı olabilecek bir sonraki işlemi başlatma.
+        stop = true;
       }
-      if (step.read) shown.add(step.command);
-      if (r && typeof r === "object") { later.push(r); shown.add(step.command); elsewhere.push(step.command); }   // fotoğraf (anı defteri gibi)
-      else if (step.verbatim) { later.push(r); hidden.add(r); elsewhere.push(step.command); }
-      else if (step.read) { reads.push(r); ran = true; }
-      else if (r) { done.push(r); ran = true; }
+    } catch {
+      const check = { hatirlat: "/hatirlatmalar", fitness: "/fitness", not: "/hafiza", aklimda: "/aklimda" }[step.command];
+      record(done, "⚠️ " + esc(TASK_NAMES[step.command] || step.command || "Görev") + " işleminin sonucunu doğrulayamadım."
+        + (check ? " Tekrar denemeden önce " + check + " ile kontrol et." : "")
+        + (i + 1 < steps.length ? " Kalan adımları çalıştırmadım." : ""));
+      stop = true;
     }
-    else if (asked) done.push("Silme ve iptal işlerini tek tek onaylaman gerekiyor; diğerini bundan sonra söyler misin?");
-    else {
-      const found = step.type === "confirm" ? { pending: step }
-        : step.type === "reminder" ? await findReminder(ctx, step.text)
-          : step.type === "forget" ? await findNote(ctx, step.text) : await findRule(ctx, step);
-      if (found.say) done.push(found.say);
-      else {
-        const { command, args, label, reminder, what } = found.pending;
-        later.push(await askConfirm(ctx, reminder ? { reminder, what, label } : { command, args, label }));
-        asked = true;
+    if (stop) {
+      for (let k = i + 1; k < steps.length; k++) {
+        const skipped = "Başlatılmadı. Bu görevi ayrıca isteyebilirsin.";
+        ordered[k].push(skipped);
+        done.push(taskTitle(steps[k], k, steps.length) + " " + skipped);
       }
+      break;
     }
   }
 
-  const onlyReads = steps.every(s => s.type === "run" && s.read && s.command !== "fitness");
   const spoken = ran && onlyReads && !done.length ? await speakResults(ctx, {
     message, done: done.map(stripTags), data: reads.map(stripTags), elsewhere,
     history, persona: persona ? PERSONA : "", started,
@@ -1028,7 +1062,13 @@ export async function converse(input, ctx, run, { context = "", quiet = false, s
   out.push(...later);
 
   if (queries.length) {
-    const found = await answerFromMemory(ctx, message, queries.join(" "), persona);
+    const found = await answerFromMemory(ctx, message, queries.join(" "), persona)
+      .catch(() => ["⚠️ Hafızayı okuyamadım."]);
+    const first = steps.findIndex(s => s.type === "memory");
+    ordered[first].push(...found);
+    for (let i = first + 1; i < steps.length; i++) {
+      if (steps[i].type === "memory" && !ordered[i].length) ordered[i].push("İlk hafıza sorgusuyla birlikte yanıtlandı.");
+    }
     for (const f of found) hidden.add(f);
     out.push(...found);
     shown.add("hafıza");
@@ -1045,7 +1085,14 @@ export async function converse(input, ctx, run, { context = "", quiet = false, s
   if (out.some((o) => typeof o !== "string" || hidden.has(o))) said.push(`(${[...shown].join(", ")} bilgisi gösterildi)`);
   // "yeni sohbet" istendiyse eski konuşma geri yazılmaz
   await remember(ctx, steps.some((s) => s.command === "yeni") ? [] : history, message, said.join(" "));
-  return withNote(out);
+  if (!showTasks) return withNote(out);
+  return withNote(ordered.flatMap((items, i) => {
+    const title = taskTitle(steps[i], i, steps.length);
+    const [first, ...rest] = items;
+    if (!first) return [title + "\n⚠️ Sonuç alınamadı."];
+    if (typeof first !== "string" || title.length + first.length >= 4000) return [title, ...items];
+    return [title + "\n" + first, ...rest];
+  }));
 }
 
 export { askJson, looseJson };
