@@ -2,7 +2,8 @@
 // Zamanlayıcı kendi çalışma zamanını kaydetmez: 2 dakikada bir KV'ye yazmak ücretsiz plandaki günlük 1.000 yazma
 // sınırını aşardı. Onun yerine botun başlattığı GitHub işlerinin son çalışması okunur; Canvas kontrolü düzenli
 // çalışıyorsa zamanlayıcı da çalışıyordur.
-import { dateKey, fmtDateTime, isQuiet, trParts } from "./logic.js";
+import { dateKey, fmtDateTime, isQuiet, plain, trParts } from "./logic.js";
+import { loadState as fitnessState } from "./fitness.js";
 import { quotaLine } from "./kota.js";
 import { healthLines } from "./saglik.js";
 
@@ -169,7 +170,31 @@ export function missingSetup(ctx) {
 }
 
 // "/durum" komutu. ctx.version: çalışan sürümün kurulduğu an (ms) ya da null; ctx.runs: lastRun'ı çağıran işlev ya da null.
+// Kayıtlı sonuçlar canlı kontrol yerine geçmez. Özellikle fitness için siteye giriş yapma.
+async function quickStatus(ctx) {
+  const [fit, alert, sites] = await Promise.all([
+    ctx.booked ? fitnessState(ctx.kv) : null,
+    Promise.resolve().then(() => ctx.kv.get(ALERT_KEY)).catch(() => undefined),
+    healthLines(ctx.kv).catch(() => ["Site kayıtları okunamadı."]),
+  ]);
+  const lines = ["🩺 <b>Hızlı durum</b> · Kayıtlı sonuçlar", "🤖 Bot çalışıyor"];
+  if (!fit) lines.push("🏋️ Fitness kurulmamış.");
+  else {
+    const at = fit.site?.at;
+    if (!Number.isFinite(at) || at <= 0 || at > ctx.now) lines.push("🏋️ Fitness için doğrulanabilir bir okuma yok. /fitness ile kontrol et.");
+    else {
+      lines.push("🏋️ Fitness listesi en son " + when(at, ctx.now) + " okundu.");
+      if (ctx.now - at > 2 * 3600000) lines.push("⚠️ Fitness kaydı eski. Güncel liste için /fitness yaz.");
+    }
+  }
+  if (alert === "1") lines.push("⚠️ Canvas ve mail için son uyarı hâlâ açık.");
+  else if (alert === undefined) lines.push("Canvas ve mail uyarı kaydı okunamadı.");
+  else lines.push("Canvas ve mail için kayıtlı açık uyarı yok.");
+  return [...lines, ...sites, "", "Canlı kontrol yapılmadı. Ayrıntılı kontrol için /durum yaz."].join("\n");
+}
+
 export async function cmdDurum(args, ctx) {
+  if (plain(args) === "hizli") return quickStatus(ctx);
   const [ai, pc, jobs, sites] = await Promise.all([aiPart(ctx), pcPart(ctx), jobsPart(ctx), healthLines(ctx.kv).catch(() => [])]);
   const bot = ctx.version ? `🤖 Bot çalışıyor · son kurulum ${when(ctx.version, ctx.now)}` : "🤖 Bot çalışıyor";
   const lines = ["🩺 <b>Jarvis durumu</b>", bot, ai, ...(pc ? [pc] : []), "", "<b>Zamanlanmış işler</b>", ...jobs, ...(sites.length ? ["", ...sites] : [])];
