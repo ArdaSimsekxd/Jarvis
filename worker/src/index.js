@@ -13,6 +13,7 @@ import { cmdAra, cmdOzetle } from "./web.js";
 import { PC_FILE, WHERE_HEADER, cmdPc, placeOf } from "./pc.js";
 import { closedPanel, cmdBul, cmdPanel, handlePanel, homeworkItems, panelClosed, plainText } from "./panel.js";
 import { checkQuakes, cmdDeprem } from "./quake.js";
+import { cmdGunum } from "./gunum.js";
 import { checkCargo, cmdKargo } from "./cargo.js";
 import { cmdEczane } from "./pharmacy.js";
 import { busLocation, cmdOtobus, crawlBus } from "./bus.js";
@@ -481,6 +482,7 @@ async function runCommand(cmd, ctx) {
   if (["tanima", "tanıma", "tanimak"].includes(cmd.command)) return cmdTanima(cmd.args, ctx);
   if (["hatalar", "yanlis"].includes(cmd.command)) return cmdHatalar(cmd.args, ctx);
   if (["durum", "sistem", "saglik"].includes(cmd.command)) return cmdDurum(cmd.args, ctx);
+  if (cmd.command === "gunum") return cmdGunum(cmd.args, ctx);
   if (["kota", "kotam"].includes(cmd.command)) return cmdKota(cmd.args, ctx);
   if (["hava", "havadurumu"].includes(cmd.command)) return cmdHava(cmd.args, ctx);
   if (["kestirme", "kestirmeler", "tetik", "iphone"].includes(cmd.command)) return cmdKestirme(cmd.args, ctx);
@@ -594,6 +596,8 @@ export async function handleMessage(message, ctx) {
   }
   const cmd = parseCommand(text);
   if (cmd) return void await deliver(ctx, [await runCommand(cmd, ctx)]);
+  const agenda = /^(bugun|yarin) (?:programim nasil|planim ne|beni ne bekliyor)[?.!]*$/.exec(plain(text));
+  if (agenda) return void await deliver(ctx, [await cmdGunum(agenda[1], ctx)]);
   // Profil sorusunda model tahmin yürütmesin. Gösterim tanıma günlüğüne tekrar girmez.
   if (typeof text === "string" && /^(?:beni nasil taniyorsun|benim hakkimda ne(?:ler)? biliyorsun)[?.!]*$/.test(plain(text))) {
     return void await deliver(ctx, [await cmdTanima("", ctx)]);

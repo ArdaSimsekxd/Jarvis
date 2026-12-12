@@ -242,6 +242,12 @@ Bitiş saati yazılmazsa 1,5 saat sayılır. Site en fazla 2 hafta sonrasına ra
 
 Giriş için rezervasyon sitesindeki kullanıcı adın ve şifren `BOOKED_USERNAME` ve `BOOKED_PASSWORD` secret'larına girilir, ardından **Botu kur** iş akışı bir kez çalıştırılır. Bu ikisi girilmeden `/fitness` çalışmaz. Şifreyi değiştirirsen secret'ı güncelleyip **Botu kur**'u yeniden çalıştır.
 
+## Günlük plan
+
+`/gunum` veya “Bugün beni ne bekliyor?” kalan dersleri, fitness randevularını, Canvas teslimlerini ve hatırlatmaları Türkiye saatine göre sıralar. `/gunum yarın` ertesi günü gösterir. Ders ve fitness saatleri çakışırsa uyarı verir.
+
+Jarvis 08.00–22.00 arasında görünen etkinliklere göre 45 dakikalık bir çalışma aralığı arar. En yakın teslimi dikkate alır. Kaynak eksikse veya bağlı fitness hesabının son güncellemesi iki saati geçtiyse eksikliği gösterir ve öneriyi atlar. Yol süresini ve dış takvimleri hesaba katmaz. Planı görüntülemek yeni bir hatırlatma veya randevu oluşturmaz.
+
 ## Ders programı
 
 Ders programı kişisel bilgi olduğu ve repo herkese açık olduğu için dosyada değil, `DERS_PROGRAMI` adlı secret'ta durur. Her satırda bir ders yazılır; sıra gün, saat aralığı, ders, derslik ve isteğe bağlı bir nottur:
