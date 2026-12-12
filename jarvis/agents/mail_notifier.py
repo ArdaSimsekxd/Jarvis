@@ -354,6 +354,7 @@ def run(mailbox, send, state, on_message=None, canvas_host="", store=None):
     first_run = "mail_last_uid" not in data or data.get("mail_uidvalidity") != mailbox.uidvalidity
     if first_run:
         # İlk bağlantıda eski mailleri bildirme, sadece nerede kaldığımızı kaydet.
+        data[recent_mail.READY_FLAG] = False  # Önceki kutunun UID’leri yeni listeyle birleştirilemez.
         data["mail_uidvalidity"] = mailbox.uidvalidity
         data["mail_last_uid"] = mailbox.max_uid()
         data["mail_seen"] = list(mailbox.keys(mailbox.uids_since(RECOVER_DAYS)).values())[-SEEN_MAX:]
@@ -394,15 +395,17 @@ def run(mailbox, send, state, on_message=None, canvas_host="", store=None):
             data["mail_last_uid"] = uids[skipped - 1]
         for uid in uids[skipped:]:
             msg = mailbox.fetch(uid)
-            key = mail_key(msg) if msg is not None else None
-            if msg is not None:
-                records.append(mail_record(uid, msg))   # Canvas kopyaları da "gelen mail"dir, bota aktarılır
-            if msg is not None and key in seen:
-                pass   # daha önce bildirildi (ör. kutuya geri taşınınca yeni numara aldı)
-            elif msg is not None and canvas_duplicate(msg, canvas_host):
+            if msg is None:
+                # Son başarılı UID korunur. Sonraki SEARCH silinen maili zaten listelemez.
+                raise RuntimeError("Mail okunamadı, sonraki kontrolde yeniden denenecek.")
+            key = mail_key(msg)
+            records.append(mail_record(uid, msg))   # Canvas kopyaları da bota aktarılır
+            if key in seen:
+                pass   # bu turda ya da daha önce bildirildi
+            elif canvas_duplicate(msg, canvas_host):
                 duplicates += 1
                 remember(data, key)
-            elif msg is not None:
+            else:
                 send(notification(msg))
                 sent += 1
                 remember(data, key)
@@ -411,6 +414,7 @@ def run(mailbox, send, state, on_message=None, canvas_host="", store=None):
                         on_message(msg)
                     except Exception as e:  # ek iş bozulsa da bildirimler sürsün
                         print(f"Ek işlem hatası: {type(e).__name__}")
+            seen.add(key)
             if not recovering:
                 data["mail_last_uid"] = uid
         if recovering:
