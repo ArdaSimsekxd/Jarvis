@@ -215,9 +215,21 @@ export async function think(ctx, remember = null) {
   }
   await saveThinking(ctx.kv, s);
   const t = await decide(ctx, s);
+  // Tur önceden ayrıldı. Yalnızca Telegram'ın kabul ettiği öneri tekrarları engellesin.
+  if (t.speak) {
+    try {
+      t.delivered = await ctx.send(thoughtText(t.text)) === true;
+    } catch {
+      t.delivered = false;
+    }
+    if (!t.delivered) {
+      const entry = s.log.at(-1);
+      entry.said = false;
+      entry.failed = true;
+    }
+  }
   await saveThinking(ctx.kv, s);
-  if (!t.speak) return t;
-  if ((await ctx.send(thoughtText(t.text))) !== false && remember) await remember(t.text).catch(() => {});
+  if (t.delivered && remember) await remember(t.text).catch(() => {});
   return t;
 }
 
@@ -251,6 +263,7 @@ export async function cmdInisiyatif(args, ctx) {
   const log = s.log.slice(-5).reverse().map((x) => {
     const p = trParts(x.at);
     const stamp = `${WEEKDAYS[p.wd]} ${hhmm(x.at)}`;
+    if (x.failed) return `• <b>${stamp}</b> gönderim doğrulanamadı`;
     return x.said ? `• <b>${stamp}</b> yazdım: ${esc(cut(x.text, 160))}` : `• <b>${stamp}</b> sustum${x.why ? `: <i>${esc(cut(x.why, 160))}</i>` : ""}`;
   });
   return [head, ...(log.length ? ["", "<b>Son düşüncelerim</b>", ...log] : []), "",
