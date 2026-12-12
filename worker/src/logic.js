@@ -512,6 +512,7 @@ export const HELP = [
   "/ozetle bağlantı — sayfayı okuyup özetle",
   "/panel — Jarvis paneli: her şey tek ekranda",
   "/hava — Kayseri'de hava (ya da: <code>/hava yarın</code>); kar, buzlanma, fırtına gibi önemli bir durum olunca sabah 07:00'de ve akşam 21:00'de kendim yazarım",
+  "Bugün önerme · /inisiyatif bugün önerme ile otomatik önerilere gece yarısına kadar ara ver.",
   "/inisiyatif — günde 4 kez (10:30, 14:00, 18:00, 22:00) durumu kendim gözden geçirir, söylemeye değer bir şey görürsem yazarım (<code>/inisiyatif simdi</code> hemen bakar, <code>/inisiyatif kapat</code>)",
   "/takip — söylediğin planlar: \"yarın hocaya mail atacağım\" dersen o gün akşam 19:00'da sorarım (<code>/takip sil 1</code>, <code>/takip kapat</code>)",
   "/siri — \"Hey Siri, Jarvis\": telefona dokunmadan sor, cevabı Siri sesli okusun",

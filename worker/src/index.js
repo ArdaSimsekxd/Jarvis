@@ -31,6 +31,7 @@ import { checkNotifications, cmdDurum, lastRun } from "./durum.js";
 import { checkWeather, cmdHava } from "./hava.js";
 import { cmdKestirme, cmdSiri, handleAsk, handleKestirme } from "./kestirme.js";
 import { cleanTranscript, cloudSpeech, goodbyeReply, isGoodbye, sayText, speechHint } from "./ses.js";
+import { muteRequest, muteToday } from "./rehber.js";
 import { cmdInisiyatif, think } from "./inisiyatif.js";
 import { cmdTakip, sendFollowups } from "./takip.js";
 import { cmdTanima, learnUser, profileRequest } from "./tanima.js";
@@ -656,6 +657,7 @@ async function processMessage(message, ctx) {
     await ctx.send(`🎙 <i>${esc(text.slice(0, 500))}</i>`);   // ne duyduğunu göster: yanlış anlaşıldıysa hemen görülür
   }
   const cmd = parseCommand(text);
+  if (!cmd && muteRequest(text)) return void await deliver(ctx, [await muteToday(ctx)]);
   const decision = decisionRequest(text, cmd);
   if (decision) {
     const replies = await advise(ctx, decision);

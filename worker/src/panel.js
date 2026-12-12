@@ -1,5 +1,6 @@
 // Jarvis paneli: Jarvis'in bildiği her şeyi tek ekranda gösteren, Iron Man tarzı sayfa.
 // Sayfanın kendisi veri içermez; veriler yalnızca gizli anahtarla (/panel komutunun verdiği bağlantı) okunur.
+import { muted } from "./rehber.js";
 import { addItem, doneById, loadItems } from "./aklimda.js";
 import { MAX_ANI_BYTES, aniImage, aniList, aniSummary, dropAni, isJpeg, loadAni, saveAni, setCaption, validDay } from "./ani.js";
 import { lessonsFor, MAIL_KEY, WEEKDAYS, dateKey, esc, isMissing, isSubmitted, oneLine, plain, trParts, trToMs } from "./logic.js";
@@ -719,7 +720,7 @@ export async function handlePanel(request, ctx, src) {
   }
   if (path === "/panel/welcome" && request.method === "POST") {
     if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
-    if (!ctx.pc) return json({ show: false });
+    if (!ctx.pc || await muted(ctx).catch(() => true)) return json({ show: false });
     const result = await ctx.pc.call("welcome").catch(() => null);
     return json({ show: result?.show === true });
   }

@@ -5,6 +5,16 @@ from datetime import timedelta
 from jarvis.agents.canvas_notifier import LOCAL_TZ, esc, is_submitted, parse_time
 
 
+def muted(store, day):
+    """Worker'daki günlük rehber tercihi. Okuma hatasında yalnız isteğe bağlı kısmı atla."""
+    if not store:
+        return False
+    try:
+        return store.get("guide:muted") == day.isoformat()
+    except Exception:
+        return True
+
+
 def task_id(cid, assignment):
     return f"{cid}:{assignment['id']}" if assignment.get("id") is not None else None
 
@@ -31,6 +41,8 @@ def feedback(store, day):
 
 def question(store, now, courses, assignments):
     today = now.astimezone(LOCAL_TZ).date()
+    if muted(store, today):
+        return "", []
     try:
         plan = json.loads(store.get(f"study:plan:{today}"))
         if not isinstance(plan, list) or not 1 <= len(plan) <= 3:

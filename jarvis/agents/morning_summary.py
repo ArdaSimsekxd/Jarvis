@@ -70,7 +70,7 @@ def build(courses, course_assignments, stream, now, menu=None, schedule=None, st
     if lessons:
         parts.append("📚 <b>Bugünün dersleri</b>\n" + "\n".join(lessons))
 
-    if due_today or due_week:
+    if (due_today or due_week) and not study_review.muted(store, today):
         done, left = study_review.feedback(store, today) if store else (set(), set())
         tasks = [(local, course, name, key) for _, local, course, name, _, key in due_today + due_week
                  if key not in done]

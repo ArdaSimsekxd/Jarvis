@@ -1227,3 +1227,12 @@ test("kaldığım yer: düzenleme sırasında gelen yeni adım taslağı ezmez, 
   assert.equal(data.resume, null);
   assert.ok(page.el("resumeDone").classList.contains("hidden"));
 });
+
+test("bugün önerme sırasında karşılama kartı istenmez", async () => {
+  const { ctx, sent } = panelCtx();
+  const { muteToday } = await import("../src/rehber.js");
+  await muteToday(ctx);
+  const response = await handlePanel(req("/panel/welcome", { method: "POST", key: "dogru-anahtar", body: {} }), ctx, SRC);
+  assert.deepEqual(await response.json(), { show: false });
+  assert.deepEqual(sent, []);
+});
