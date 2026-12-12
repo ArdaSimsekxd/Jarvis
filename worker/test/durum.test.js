@@ -127,3 +127,27 @@ test("durum: komut menüde, yardımda ve yapay zekâda", () => {
   assert.ok(JSON.parse(menu[1]).commands.some((c) => c.command === "durum"), "komut listesi bozulmadan okunur ve /durum içinde");
   assert.match(readFileSync(new URL("README.md", root), "utf8"), /\| `\/durum` \|/);
 });
+
+test("hızlı durum yalnızca kayıtları okur, eski fitness kaydını bildirir", async () => {
+  let calls = 0;
+  const live = async () => { calls++; throw Error("çağrılmamalı"); };
+  const state = { rules: [], site: { at: NOW - 3 * 3600000, list: [{ ref: "gizli" }] } };
+  const kv = { get: async key => key === "fit:state" ? JSON.stringify(state) : key === "saglik:canvas" ? "1" : null };
+  const { ctx } = healthy({ ctx: { kv, ai: { chat: live }, quota: live, pc: { call: live }, runs: live, booked: { fetch: live } } });
+  const out = await cmdDurum("hızlı", ctx);
+  assert.match(out, /bugün 11:46/);
+  assert.match(out, /kaydı eski/);
+  assert.match(out, /uyarı hâlâ açık/);
+  assert.doesNotMatch(out, /gizli/);
+  state.site.at = NOW;
+  assert.doesNotMatch(await cmdDurum("hizli", ctx), /kaydı eski/);
+  assert.equal(calls, 0);
+});
+
+test("hızlı durum okunamayan kayıtları sağlıklı saymaz", async () => {
+  const { ctx } = healthy({ ctx: { kv: { get: async () => { throw Error("gizli"); } } } });
+  const out = await cmdDurum("hızlı", ctx);
+  assert.match(out, /doğrulanabilir bir okuma yok/);
+  assert.match(out, /uyarı kaydı okunamadı/);
+  assert.doesNotMatch(out, /gizli|hepsi çalışıyor|açık uyarı yok/);
+});
