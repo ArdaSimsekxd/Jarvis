@@ -214,3 +214,26 @@ test("inisiyatif: /inisiyatif durum ve son düşünceler, kapat, aç, şimdi", a
   assert.deepEqual(toSteps([{ ad: "inisiyatif", metin: "simdi" }, { ad: "inisiyatif", metin: "açık mı" }, { ad: "inisiyatif", metin: "kapat" }], at(5, 10))
     .map((s) => [s.command, s.args]), [["inisiyatif", "simdi"], ["inisiyatif", ""], ["inisiyatif", "kapat"]]);
 });
+
+for (const failure of ["ret", "bağlantı"]) {
+  test("inisiyatif: gönderim doğrulanamadığında sonraki tur engellenmez — " + failure, async () => {
+    const c = thinkCtx(at(5, 14, 2), [SPEAK]);
+    c.send = async () => {
+      if (failure === "ret") return false;
+      throw new Error("özel ayrıntı");
+    };
+    const remembered = [];
+    const result = await think(c, async text => remembered.push(text));
+    assert.equal(result.delivered, false);
+    assert.deepEqual(remembered, []);
+    const state = await loadThinking(c.kv);
+    assert.equal(state.log.at(-1).said, false);
+    assert.doesNotMatch(JSON.stringify(state), /özel ayrıntı/);
+    assert.match(await cmdInisiyatif("", c), /gönderim doğrulanamadı/);
+    assert.equal(await think({ ...c, now: at(5, 14, 4) }), null);
+    const next = thinkCtx(at(5, 18, 2), [SPEAK], { kv: c.kv });
+    assert.equal((await think(next)).delivered, true);
+    assert.equal(next.sent.length, 1);
+    assert.doesNotMatch(next.asked[0].messages[1].content, /14:02 "Lab 3/);
+  });
+}
