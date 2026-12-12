@@ -41,6 +41,15 @@ function parseRange(text) {
   return { start: hm(start), end: hm(end) };
 }
 
+// Date.UTC geçersiz günü sonraki aya taşır. Özellikle iptalde başka bir güne dokunma.
+function fitnessDay(input, nowMs) {
+  const day = parseDay(input, nowMs);
+  const m = /^(\d{1,2})[./](\d{1,2})(?:[./](\d{4}))?$/.exec(input);
+  if (day === null || !m) return day;
+  const p = trParts(day);
+  return p.d === +m[1] && p.m === +m[2] && (!m[3] || p.y === +m[3]) ? day : null;
+}
+
 // "/fitness" komutunun devamını çözer.
 export function parseFitness(args, nowMs) {
   const s = String(args ?? "").trim();
@@ -55,7 +64,7 @@ export function parseFitness(args, nowMs) {
     return Number.isInteger(n) && n >= 1 ? { action: "remove", n } : { error: "format" };
   }
   if (word === "iptal") {
-    const day = rest ? parseDay(rest, nowMs) : null;
+    const day = rest ? fitnessDay(rest, nowMs) : null;
     return day === null ? { error: "format" } : { action: "cancel", date: dateKey(day) };
   }
 
@@ -72,7 +81,7 @@ export function parseFitness(args, nowMs) {
   const wd = WEEKDAY_KEYS.indexOf(dayWord);
   if (wd >= 0 && !once) return { action: "add", rule: { wd, ...range } };
 
-  let day = parseDay(dayWord, nowMs);
+  let day = fitnessDay(dayWord, nowMs);
   if (day === null) return { error: "format" };
   if (wd >= 0 && day + toMin(range.start) * MIN <= nowMs) day += 7 * DAY;   // "bu cuma" ama saat geçmiş: haftaya
   if (day + toMin(range.start) * MIN <= nowMs) return { error: "past" };
@@ -288,10 +297,6 @@ async function openSession(cfg) {
       }
       return out.sort((a, b) => a.startMs - b.startMs);
     },
-    // Bu aralıkta zaten bende olan randevular (elle alınmış olabilir): başlangıç anı -> kayıt numarası
-    async mine(fromMs, toMs) {
-      return new Map((await this.list(fromMs, toMs)).map((x) => [x.startMs, x.ref]));
-    },
     async create(slot, accessoryId) {
       // Bu adresin sonunda / olmalı.
       const res = await call(cfg, "POST", "Reservations/", {
@@ -374,23 +379,39 @@ export async function bookDue(ctx, state, { sync = false, rules = state.rules } 
     // Önce bende ne var ona bakılır; okunamazsa aynı saate ikinci randevu almamak için hiç alınmaz.
     let mine;
     try {
-      mine = await session.mine(due[0].startMs - MIN, due[due.length - 1].endMs);
+      // İlk seansın öncesinde başlayıp içine taşan randevular da sorguya girmeli.
+      const midnight = trToMs(...due[0].date.split("-").map(Number));
+      mine = await session.list(midnight, Math.max(...due.map(s => s.endMs)));
     } catch (err) {
       return failAll(err);
     }
-    if (state.accessoryId == null) state.accessoryId = await session.accessoryId().catch(() => null);
+    let accessoryChecked = false;
     for (const slot of due) {
-      if (mine.has(slot.startMs)) {
-        state.slots[slot.key] = { ref: mine.get(slot.startMs) };
-        siteAdd(state, mine.get(slot.startMs), slot);
+      const same = mine.find(x => x.startMs === slot.startMs && x.endMs === slot.endMs);
+      if (same) {
+        state.slots[slot.key] = { ref: same.ref };
+        siteAdd(state, same.ref, slot);
         results.push({ slot, ok: true, existing: true });
         continue;
+      }
+      const overlap = mine.find(x => x.startMs < slot.endMs && x.endMs > slot.startMs);
+      if (overlap) {
+        const other = slotAt(overlap.startMs, overlap.endMs);
+        state.slots[slot.key] = { skip: true, conflict: true };
+        results.push({ slot, ok: false, conflict: true, first: true,
+          text: `Mevcut seansla çakışıyor (${other.start}–${other.end}). Mevcut randevuyu korudum. Çakışmayı giderince /fitness dene yazabilirsin.` });
+        continue;
+      }
+      if (state.accessoryId == null && !accessoryChecked) {
+        accessoryChecked = true;
+        state.accessoryId = await session.accessoryId().catch(() => null);
       }
       try {
         // Kişi sayısı bildirilmeden randevu alınmaz: elle yapılanla aynı olsun.
         if (state.accessoryId == null) throw new BookedError("accessory");
         const made = await session.create(slot, state.accessoryId);
         state.slots[slot.key] = { ref: made.ref };
+        mine.push({ ref: made.ref, startMs: slot.startMs, endMs: slot.endMs });
         siteAdd(state, made.ref, slot);
         results.push({ slot, ok: true, pending: made.pending });
       } catch (err) {
@@ -452,7 +473,7 @@ export async function runFitness(ctx) {
   // Aynı randevu için başarısızlık yalnızca ilk seferde bildirilir; sonraki denemeler sessizdir.
   const news = results.filter((r) => (r.ok ? !r.existing : r.first));
   if (news.length) {
-    const failed = news.some((r) => !r.ok);
+    const failed = news.some((r) => !r.ok && !r.conflict);
     await ctx.send(`🏋️ <b>Fitness</b>\n${resultLines(news).join("\n")}${failed ? "\n\nAralıklarla yeniden deneyeceğim. Vazgeçmek için: <code>/fitness iptal gün</code>" : ""}`);
   }
   return results;
@@ -474,7 +495,7 @@ function listText(state, nowMs, warn = "") {
       continue;
     }
     const mark = s?.skip ? "🚫" : s?.fails ? "⚠️" : "⏳";
-    const note = s?.gone ? " (sitede iptal edilmiş, yeniden almıyorum)" : s?.skip ? " (atlanacak)" : s?.fails ? " (alınamadı, yeniden denenecek)" : " (alınıyor)";
+    const note = s?.conflict ? " (çakışma, beklemede)" : s?.gone ? " (sitede iptal edilmiş, yeniden almıyorum)" : s?.skip ? " (atlanacak)" : s?.fails ? " (alınamadı, yeniden denenecek)" : " (alınıyor)";
     rows.push({ at: slot.startMs, text: `${mark} ${esc(slotLabel(slot))}${note}` });
   }
   if (rows.length) lines.push("", "<b>Önümüzdeki 2 hafta</b>", ...rows.sort((a, b) => a.at - b.at).map((r) => r.text));
@@ -553,7 +574,10 @@ export async function cmdFitness(args, ctx) {
   const retry = cmd.action === "retry";
   const rules = retry ? state.rules : (batch ?? [cmd]).map(c => c.rule);
   if (retry) {
-    for (const s of Object.values(state.slots)) if (s.fails) s.next = 0;
+    for (const [key, s] of Object.entries(state.slots)) {
+      if (s.conflict) delete state.slots[key];
+      else if (s.fails) s.next = 0;
+    }
   } else {
     for (const rule of rules) {
       const same = r => r.start === rule.start && r.end === rule.end && r.date === rule.date && r.wd === rule.wd;
@@ -580,7 +604,7 @@ export async function cmdFitness(args, ctx) {
     return `${head}\n${retry ? "Şu an alınacak randevu yok." : "Randevular en fazla 2 hafta öncesinden açılıyor; açılınca alıp haber veririm."}`;
   }
   const tail = [];
-  if (results.some((r) => !r.ok)) tail.push("Alınamayanları aralıklarla yeniden deneyeceğim.");
+  if (results.some((r) => !r.ok && !r.conflict)) tail.push("Alınamayanları aralıklarla yeniden deneyeceğim.");
   if (!retry && rules.some(r => !r.date)) tail.push("Sonraki haftalar açıldıkça kendiliğinden alınır.");
   return [head, "", ...resultLines(results), ...(tail.length ? ["", ...tail] : [])].join("\n");
 }
