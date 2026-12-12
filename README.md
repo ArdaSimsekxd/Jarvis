@@ -38,6 +38,10 @@ Nasıl çalışır: yapay zekâ yalnızca ne istediğini anlar ve bunu aşağıd
 
 Yapay zekâ Cloudflare Workers AI üzerinde, botla aynı yerde çalışır ve günlük ücretsiz kotayı kullanır: günde 10.000 "neuron", gece 03:00'te yenilenir. Kabaca bir iş ya da bilgi isteyen mesaj (anlama ve sonucu anlatma) ~150, bir sohbet mesajı ~150 neuron harcar, yani günde 65–70 mesaj. Jarvis harcadığını kendisi sayar: `/kota` (ya da "kota ne durumda?") bugün ne kadar kullanıldığını ve kaç mesaj kaldığını gösterir, `/durum` da aynı satırı içerir; %80'e gelince Telegram'dan bir kez uyarır. Cloudflare anlık harcama bildirmediği için sayı modelin bildirdiği token sayısından hesaplanan bir tahmindir; Cloudflare "kota bitti" derse sayaç dolu görünür. Kota dolarsa komutlar çalışmaya devam eder. Yazdıkların ve cevap için gereken bilgiler (ör. ders programın) işlenmek üzere Cloudflare'in modeline gider; başka bir şirkete gitmez. Modeller `worker/wrangler.toml` içinden değiştirilir: ne istediğini anlayan model `AI_MODEL`, sohbet cevaplarını yazan model `CHAT_MODEL` satırında (sohbet modeli hata verirse `AI_MODEL` cevap yazar).
 
+Aynı mesajda hem ödevlerini hem notlarını sorarsan Jarvis aynı Canvas verilerini bir kez alır. Sonraki mesajda güncel verileri yeniden ister.
+
+Cloudflare günlük kotanın dolduğunu bildirirse Jarvis aynı işlem için yedek modeli veya farklı bir yanıt biçimini tekrar denemez. Fotoğrafı ve açıklamasını hafızaya kaydeder, görüntüyü inceleyemediğini bildirir. Geçici model hatalarında yedek model kullanılabilir.
+
 ## Hafıza (ikinci beyin)
 
 Aklında tutmak istediğin her şeyi Jarvis'e bırakabilirsin, sonra normal cümleyle sorarsın:
