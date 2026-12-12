@@ -117,6 +117,22 @@ async function dispatchWorkflow(env, job) {
   }
 }
 
+const ACTIVE_COURSES = "courses?enrollment_state=active&per_page=100&include[]=total_scores";
+
+// Yalnızca aynı istek içindeki Canvas okumalarını paylaş. Başarısız olan tekrar denenebilir.
+function canvasReader(env) {
+  const reads = new Map();
+  return (path) => {
+    if (!reads.has(path)) {
+      reads.set(path, canvasGet(env, path).catch(err => {
+        reads.delete(path);
+        throw err;
+      }));
+    }
+    return reads.get(path);
+  };
+}
+
 async function canvasGet(env, path) {
   const res = await fetch(`${env.CANVAS_BASE_URL.replace(/\/+$/, "")}/api/v1/${path}`, {
     headers: { Authorization: `Bearer ${env.CANVAS_TOKEN}` },
@@ -127,7 +143,7 @@ async function canvasGet(env, path) {
 
 // Aktif dersleri ve her dersin ödevlerini (teslim bilgisiyle) getirir.
 async function canvasData(ctx) {
-  const all = await ctx.canvas("courses?enrollment_state=active&per_page=100&include[]=total_scores");
+  const all = await ctx.canvas(ACTIVE_COURSES);
   const courses = (Array.isArray(all) ? all : []).filter((c) => c?.id && !c.access_restricted_by_date).slice(0, MAX_COURSES);
   const lists = await Promise.all(courses.map((c) =>
     ctx.canvas(`courses/${c.id}/assignments?per_page=100&include[]=submission&order_by=due_at`)
@@ -191,7 +207,7 @@ export async function aiTalk(env, messages, { maxTokens = 1500, timeoutMs = AI_T
     if (text || first === backup) return text;
     console.error("sohbet modeli boş cevap verdi");
   } catch (err) {
-    if (first === backup || err?.message === "zaman aşımı") throw err;
+    if (first === backup || isQuotaError(err) || err?.message === "zaman aşımı") throw err;
     console.error("sohbet modeli cevap vermedi", err?.message);
   }
   return until - Date.now() < 4000 ? "" : run(backup);
@@ -259,7 +275,7 @@ async function see(env, fileId) {
   try {
     return await ask(env.VISION_MODEL || VISION_MODEL);
   } catch (err) {
-    if (Date.now() - started > VISION_TIMEOUT_MS / 2) throw err;   // vakit kalmadı: 30 saniyelik sınırı aşmayalım
+    if (isQuotaError(err) || Date.now() - started > VISION_TIMEOUT_MS / 2) throw err;   // vakit kalmadı: 30 saniyelik sınırı aşmayalım
     console.error("fotoğraf asıl modelle okunamadı", err?.message);
     try {
       return await ask(VISION_FALLBACK);
@@ -315,15 +331,17 @@ async function saveReminder(kv, at, id, input, ev) {
   return text;
 }
 
-async function listReminders(kv) {
+async function listReminders(kv, until = Infinity) {
   const out = [];
   let cursor;
   do {
     const page = await kv.list({ prefix: REMINDER_PREFIX, cursor });
     for (const k of page.keys) {
+      const at = Number(k.name.split(":")[1]);
+      if (at > until) return out; // Zaman sıralı anahtarlar. İlerideki uzun metinleri okumaya gerek yok.
       const text = k.metadata?.inValue ? await kv.get(k.name) : k.metadata?.text;
       if (text == null) continue; // Silinmiş veya henüz okunamayan kaydı boş mesaj olarak gönderme.
-      out.push({ key: k.name, at: Number(k.name.split(":")[1]), text, ev: k.metadata?.ev ?? null });
+      out.push({ key: k.name, at, text, ev: k.metadata?.ev ?? null });
     }
     cursor = page.list_complete ? undefined : page.cursor;
   } while (cursor);
@@ -368,7 +386,7 @@ async function courseNames(ctx) {
   } catch { /* bozuk önbellek: yeniden oku */ }
   if (!ctx.canvas) return {};
   try {
-    const courses = await ctx.canvas("courses?enrollment_state=active&per_page=100");
+    const courses = await ctx.canvas(ACTIVE_COURSES);
     const names = {};
     for (const x of Object.values(ctx.schedule ?? {}).flat()) names[x.code] ??= firstWord(x.code, courses);
     await ctx.kv.put(NAMES_KEY, JSON.stringify(names), { expirationTtl: NAMES_TTL });
@@ -512,11 +530,12 @@ async function handlePhoto(message, ctx) {
   const ani = aniCaption(message.caption, ctx.now);
   if (ani && ctx.tgFile) return void await saveAniPhoto(message.photo, ani, ctx);
   await ctx.typing?.();
-  let seen = null;
+  let seen = null, quotaFull = false;
   if (ctx.ai) {
     try {
       seen = await ctx.ai.see(size.file_id);
     } catch (err) {
+      quotaFull = isQuotaError(err);
       console.error("fotoğraf okunamadı", err?.message);
     }
   }
@@ -528,9 +547,10 @@ async function handlePhoto(message, ctx) {
     return;
   }
   const lines = [`📸 Hafızaya kaydettim (<b>#${note.id}</b>)${note.desc ? `: ${esc(note.desc)}` : ""}`];
-  if (ctx.ai && !seen) lines.push("İçini okuyamadım; sonra kolay bulabilmem için fotoğrafın altına kısa bir açıklama yazman işe yarar.");
+  if (quotaFull) lines.push("Günlük yapay zekâ kotası dolduğu için fotoğrafı inceleyemedim.");
+  else if (ctx.ai && !seen) lines.push("İçini okuyamadım; sonra kolay bulabilmem için fotoğrafın altına kısa bir açıklama yazman işe yarar.");
   await ctx.send(lines.join("\n"));
-  if (caption && ctx.ai) {
+  if (caption && ctx.ai && !quotaFull) {
     const context = noteData(note).split("\n").slice(1).join("\n");
     await deliver(ctx, await converse(caption, { ...ctx, reminders: () => listReminders(ctx.kv) }, (c) => runCommand(c, ctx),
       { context, quiet: true }));
@@ -582,8 +602,7 @@ export async function handleMessage(message, ctx) {
 // Zamanı gelen hatırlatmaları gönderir. Gönderilemeyen silinmez, sonraki turda yeniden denenir.
 export async function sendDueReminders(ctx) {
   let sent = 0;
-  for (const r of await listReminders(ctx.kv)) {
-    if (r.at > ctx.now) break; // sıralı: gerisi daha ileride
+  for (const r of await listReminders(ctx.kv, ctx.now)) {
     const ok = await ctx.send(`⏰ <b>Hatırlatma</b>\n${esc(r.text)}`);
     if (ok === false) continue;
     await ctx.kv.delete(r.key);
@@ -734,7 +753,7 @@ function context(env, now = Date.now(), origin = null) {
     // /durum: GitHub'daki işlerin son çalışması ve çalışan sürümün kurulduğu an
     runs: env.GH_TOKEN && env.GITHUB_REPO ? (file) => lastRun((url, init) => fetch(url, init), env.GITHUB_REPO, env.GH_TOKEN, file) : null,
     version: Date.parse(env.CF_VERSION_METADATA?.timestamp ?? "") || null,
-    canvas: env.CANVAS_TOKEN && env.CANVAS_BASE_URL ? (path) => canvasGet(env, path) : null,
+    canvas: env.CANVAS_TOKEN && env.CANVAS_BASE_URL ? canvasReader(env) : null,
     schedule: parseSchedule(env.SCHEDULE),
     // Okulun rezervasyon sitesi (resmi API). Kullanıcı adı ve şifre yalnızca Cloudflare'deki gizli alanda durur.
     booked: env.BOOKED_URL && env.BOOKED_USERNAME && env.BOOKED_PASSWORD ? {
