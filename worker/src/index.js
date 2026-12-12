@@ -88,9 +88,29 @@ function sender(env) {
   });
 }
 
-async function fetchMenu(env) {
+// Bu okuyucu yalnızca menü ve Canvas GET isteklerine verilir.
+// Çok sayıda ders aynı anda hata verirse yalnız bir ek istek harca.
+function schoolReader() {
+  let available = true;
+  return async (url, options) => {
+    const get = () => fetch(url, { ...options, method: "GET" });
+    let response;
+    try {
+      response = await get();
+      if (!available || ![502, 503, 504].includes(response.status) || response.headers.has("Retry-After")) return response;
+    } catch (error) {
+      if (!available || error.name === "AbortError") throw error;
+    }
+    available = false;
+    await response?.body?.cancel().catch(() => {});
+    await new Promise(resolve => setTimeout(resolve, 200));
+    return get();
+  };
+}
+
+async function fetchMenu(env, read) {
   try {
-    const res = await fetch(env.MENU_URL, { cf: { cacheTtl: 300 } });
+    const res = await read(env.MENU_URL, { cf: { cacheTtl: 300 } });
     if (!res.ok) return null;
     return await res.json();
   } catch {
@@ -120,22 +140,17 @@ async function dispatchWorkflow(env, job) {
 
 const ACTIVE_COURSES = "courses?enrollment_state=active&per_page=100&include[]=total_scores";
 
-// Yalnızca aynı istek içindeki Canvas okumalarını paylaş. Başarısız olan tekrar denenebilir.
-function canvasReader(env) {
+// Aynı mesajdaki ödev ve not sorguları hem sonucu hem de deneme sınırını paylaşır.
+function canvasReader(env, read) {
   const reads = new Map();
   return (path) => {
-    if (!reads.has(path)) {
-      reads.set(path, canvasGet(env, path).catch(err => {
-        reads.delete(path);
-        throw err;
-      }));
-    }
+    if (!reads.has(path)) reads.set(path, canvasGet(env, path, read));
     return reads.get(path);
   };
 }
 
-async function canvasGet(env, path) {
-  const res = await fetch(`${env.CANVAS_BASE_URL.replace(/\/+$/, "")}/api/v1/${path}`, {
+async function canvasGet(env, path, read) {
+  const res = await read(`${env.CANVAS_BASE_URL.replace(/\/+$/, "")}/api/v1/${path}`, {
     headers: { Authorization: `Bearer ${env.CANVAS_TOKEN}` },
   });
   if (!res.ok) throw new Error(`canvas ${res.status}`);
@@ -145,12 +160,15 @@ async function canvasGet(env, path) {
 // Aktif dersleri ve her dersin ödevlerini (teslim bilgisiyle) getirir.
 async function canvasData(ctx) {
   const all = await ctx.canvas(ACTIVE_COURSES);
-  const courses = (Array.isArray(all) ? all : []).filter((c) => c?.id && !c.access_restricted_by_date).slice(0, MAX_COURSES);
+  if (!Array.isArray(all)) throw new Error("Canvas ders listesi okunamadı");
+  const active = all.filter(c => c?.id && !c.access_restricted_by_date);
+  const courses = active.slice(0, MAX_COURSES);
   const lists = await Promise.all(courses.map((c) =>
     ctx.canvas(`courses/${c.id}/assignments?per_page=100&include[]=submission&order_by=due_at`)
-      .then((list) => (Array.isArray(list) ? list : []))
-      .catch(() => [])));   // tek bir derse erişilemese de diğerleri gösterilsin
-  return { courses, assignments: new Map(courses.map((c, i) => [c.id, lists[i]])) };
+      .then(list => Array.isArray(list) ? list : null)
+      .catch(() => null)));
+  const missing = active.length - lists.filter(Array.isArray).length;
+  return { courses, missing, assignments: new Map(courses.map((c, i) => [c.id, lists[i] ?? []])) };
 }
 
 function withTimeout(promise, ms) {
@@ -362,8 +380,10 @@ async function cmdYemek(args, ctx) {
 async function cmdCanvas(ctx, format) {
   if (!ctx.canvas) return "Canvas bağlantısı henüz kurulmamış. <b>Botu kur</b> iş akışını bir kez çalıştırmak gerekiyor.";
   try {
-    const { courses, assignments } = await canvasData(ctx);
-    return format(courses, assignments, ctx.now);
+    const { courses, assignments, missing } = await canvasData(ctx);
+    const warning = missing ? `⚠️ ${missing} dersin ödev listesi okunamadı. Sonuçlar eksik olabilir.` : "";
+    const result = format(courses, assignments, ctx.now, missing);
+    return [warning, result].filter(Boolean).join("\n");
   } catch (err) {
     console.error("canvas okunamadı", err?.message);
     return "Canvas'a şu an ulaşamadım, birazdan tekrar dener misin?";
@@ -371,12 +391,16 @@ async function cmdCanvas(ctx, format) {
 }
 
 // Bekleyen ödevler: panelin önbelleği tazeyse oradan (Canvas'a gidilmez), değilse Canvas'tan okunur.
-async function pendingHomework(c) {
+async function homeworkSnapshot(c) {
   const hit = await c.cache?.get("canvas").catch(() => null);
-  if (hit?.ok && Array.isArray(hit.homework)) return hit.homework;
-  if (!c.canvas) return [];
-  const { courses, assignments } = await canvasData(c);
-  return homeworkItems(courses, assignments, c.now);
+  if (hit?.ok && Array.isArray(hit.homework)) return { items: hit.homework, missing: 0 };
+  if (!c.canvas) return { items: [], missing: 0 };
+  const { courses, assignments, missing } = await canvasData(c);
+  return { items: homeworkItems(courses, assignments, c.now), missing };
+}
+
+async function pendingHomework(c) {
+  return (await homeworkSnapshot(c)).items;
 }
 
 // Programdaki ders kodlarının Canvas'taki adlarını bulur. Canvas'a ulaşılamazsa boş döner (sadece kod gösterilir).
@@ -732,6 +756,7 @@ async function sendDocument(env, name, text, caption) {
 }
 
 function context(env, now = Date.now(), origin = null) {
+  const read = schoolReader();
   const ctx = {
     now,
     origin,
@@ -756,12 +781,12 @@ function context(env, now = Date.now(), origin = null) {
     } : null,
     quota: env.AI && env.PC ? async () => (await pcCall(env, "aiget")).state ?? null : null,
     tgFile: (fileId, maxBytes) => telegramFile(env, fileId, maxBytes),
-    fetchMenu: () => fetchMenu(env),
+    fetchMenu: () => fetchMenu(env, read),
     dispatch: env.GH_TOKEN && env.GITHUB_REPO ? (job) => dispatchWorkflow(env, job) : null,
     // /durum: GitHub'daki işlerin son çalışması ve çalışan sürümün kurulduğu an
     runs: env.GH_TOKEN && env.GITHUB_REPO ? (file) => lastRun((url, init) => fetch(url, init), env.GITHUB_REPO, env.GH_TOKEN, file) : null,
     version: Date.parse(env.CF_VERSION_METADATA?.timestamp ?? "") || null,
-    canvas: env.CANVAS_TOKEN && env.CANVAS_BASE_URL ? canvasReader(env) : null,
+    canvas: env.CANVAS_TOKEN && env.CANVAS_BASE_URL ? canvasReader(env, read) : null,
     schedule: parseSchedule(env.SCHEDULE),
     // Okulun rezervasyon sitesi (resmi API). Kullanıcı adı ve şifre yalnızca Cloudflare'deki gizli alanda durur.
     booked: env.BOOKED_URL && env.BOOKED_USERNAME && env.BOOKED_PASSWORD ? {
@@ -801,6 +826,7 @@ function context(env, now = Date.now(), origin = null) {
       put: (name, value, ttl) => pcCall(env, "cput", { name, value, ttl }),
     } : null,
   };
+  ctx.homeworkSnapshot = () => homeworkSnapshot(ctx);
   ctx.homework = () => pendingHomework(ctx);   // bekleyen ödevler (inisiyatif): panelin önbelleğinden ya da Canvas'tan
   return ctx;
 }

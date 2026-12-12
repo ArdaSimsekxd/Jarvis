@@ -933,3 +933,13 @@ test("gün akışı ders listesine geri döner ve görünüm değişimi istek ya
   assert.equal(el("lessons").hidden, false);
   assert.equal(calls, before);
 });
+
+test("eksik Canvas verisinde erişilen dersler gösterilir, sonuç önbelleğe girmez", async () => {
+  const { ctx, store } = panelCtx();
+  const part = await buildPanel(ctx, { ...SRC, canvas: async () => ({ ...await SRC.canvas(), missing: 1 }) });
+  assert.equal(part.canvas, false);
+  assert.equal(part.homework[0].name, "Ödev");
+  assert.equal(store.has("canvas"), false);
+  assert.equal((await buildPanel(ctx, SRC)).canvas, true);
+  assert.equal(store.has("canvas"), true);
+});

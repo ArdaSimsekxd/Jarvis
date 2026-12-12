@@ -204,7 +204,7 @@ async function cached(ctx, name, ttl, make) {
   const hit = await ctx.cache?.get(name).catch(() => null);
   if (hit) return hit;
   const value = await make();
-  if (value !== undefined) await ctx.cache?.put(name, value, ttl).catch(() => {});
+  if (value !== undefined && value?.ok !== false) await ctx.cache?.put(name, value, ttl).catch(() => {});
   return value;
 }
 
@@ -223,8 +223,8 @@ export async function buildPanel(ctx, src) {
     ? cached(ctx, "canvas", CANVAS_TTL, async () => {
       try {
         // Duyurular okunamasa da ödevler gösterilsin
-        const [{ courses, assignments }, stream] = await Promise.all([src.canvas(), src.stream ? src.stream().catch(() => []) : []]);
-        return { ok: true, homework: homeworkItems(courses, assignments, now), ann: announcementCards(stream, courses) };
+        const [{ courses, assignments, missing }, stream] = await Promise.all([src.canvas(), src.stream ? src.stream().catch(() => []) : []]);
+        return { ok: !missing, homework: homeworkItems(courses, assignments, now), ann: announcementCards(stream, courses) };
       } catch (err) {
         console.error("panel: canvas okunamadı", err?.message);
         return undefined;   // saklama, bir dahakine yeniden dene

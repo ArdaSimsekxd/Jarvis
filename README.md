@@ -344,6 +344,12 @@ Canvas ve okul maili ajanları hangi olayları bildirdiklerini GitHub Actions ö
 - İki kayıt da yoksa ajan ilk kurulum gibi davranır ve eski olayları sessizce kaydeder. Bu yüzden ilk yedek oluşmadan önce önbelleği silme. KV yazma hataları Actions kaydında uyarı olarak görünür.
 - Birleştirmeden sonra ilk gündüz kontrolünde **Actions → Canvas bildirimleri** kaydına bak. KV'de iki ajan da çalıştıysa her iki anahtarın oluştuğunu doğrula. İçeriklerini paylaşma.
 
+### Geçici okuma hataları
+
+Canvas ve yemek menüsünde bağlantı koptuğunda veya sunucu 502, 503 ya da 504 döndürdüğünde Jarvis bir kez daha okumayı dener. Bir Worker isteğindeki tüm dersler ve menü toplam bir ek denemeyi paylaşır. Erişim reddi, istek sınırı veya `Retry-After` yanıtında tekrar yapılmaz. Bu mekanizma kayıt, silme, rezervasyon ve mesaj gönderme işlemlerini tekrarlamaz.
+
+Bazı derslerin ödevlerine ulaşılamazsa erişilen kayıtlar görünür kalır. `/odevler` ve `/notlar` eksik ders sayısını bildirir. Panel bu sonucu tam bir liste olarak saklamaz. `/gunum` eksik Canvas verisiyle çalışma saati önermez.
+
 ### Hızlı durum
 
 `/durum hızlı` fitness listesinin son okunma zamanını, Canvas ve mail uyarısını ve kayıtlı site kontrollerini gösterir. Model çağırmaz, GitHub sorgusu yapmaz ve fitness sitesine giriş yapmaz. İki saatten eski bir fitness kaydı için uyarır. Güncel listeyi okumak için `/fitness`, kapsamlı kontrol için `/durum` kullan.

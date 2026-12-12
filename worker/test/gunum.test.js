@@ -53,3 +53,12 @@ test("günüm: iç içe aralıklar, tam 45 dakika, erken teslim ve uzun gün", a
   assert.ok(text.length < 4000);
   assert.match(text, /kayıt daha/);
 });
+
+test("eksik ders listesi bilinen teslimleri saklamaz ve boş zaman önermez", async () => {
+  const ctx = make();
+  ctx.homeworkSnapshot = async () => ({ items: await ctx.homework(), missing: 1 });
+  const text = await cmdGunum("", ctx);
+  assert.match(text, /Rapor/);
+  assert.match(text, /Eksik kaynaklar · Canvas/);
+  assert.doesNotMatch(text, /💡/);
+});
