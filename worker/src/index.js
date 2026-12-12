@@ -15,6 +15,7 @@ import { closedPanel, cmdBul, cmdPanel, handlePanel, homeworkItems, panelClosed,
 import { checkQuakes, cmdDeprem } from "./quake.js";
 import { cmdIslemler, historyQuestion, withJournal } from "./islemler.js";
 import { cmdGunum } from "./gunum.js";
+import { cmdCalisma } from "./study_review.js";
 import { checkCargo, cmdKargo } from "./cargo.js";
 import { cmdEczane } from "./pharmacy.js";
 import { busLocation, cmdOtobus, crawlBus } from "./bus.js";
@@ -535,6 +536,7 @@ async function executeCommand(cmd, ctx) {
   if (["hatalar", "yanlis"].includes(cmd.command)) return cmdHatalar(cmd.args, ctx);
   if (["durum", "sistem", "saglik"].includes(cmd.command)) return cmdDurum(cmd.args, ctx);
   if (cmd.command === "gunum") return cmdGunum(cmd.args, ctx);
+  if (cmd.command === "calisma") return cmdCalisma(cmd.args, ctx);
   if (["kota", "kotam"].includes(cmd.command)) return cmdKota(cmd.args, ctx);
   if (["hava", "havadurumu"].includes(cmd.command)) return cmdHava(cmd.args, ctx);
   if (["kestirme", "kestirmeler", "tetik", "iphone"].includes(cmd.command)) return cmdKestirme(cmd.args, ctx);
