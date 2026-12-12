@@ -629,3 +629,122 @@ test("rezervasyon yanıtı kaybolduğunda kayıt doğrulanamadı olarak gösteri
   assert.match(ctx.sent.pop(), /Salı 15\.12 13:00\)\n⚠️ Doğrulanamadı/);
   assert.equal(site.reservations.length, 1);
 });
+
+function moveSite(mode = "ok") {
+  const site = pairSite(), ctx = chatCtx(site);
+  const updates = [];
+  ctx.booked.fetch = async (url, init) => {
+    if (url.includes("/Resources/3/Availability?")) {
+      if (mode === "noAvailability") return new Response("", { status: 404 });
+      return Response.json({ resources: [[{ resource: { id: 3 }, available: true, availableUntil: "2026-12-15T14:30:00+0300" }]] });
+    }
+    if (!url.includes("/Reservations/day15")) return site.fetch(url, init);
+    const item = site.reservations.find(r => r.ref === "day15");
+    if (init.method === "GET") return Response.json({
+      referenceNumber: item.ref, startDate: item.startDate, endDate: item.endDate,
+      title: "başlık", description: "özel açıklama", owner: { userId: mode === "other" ? 8 : 7 },
+      resourceId: 3, accessories: [{ id: 9, quantityReserved: 1 }], isRecurring: mode === "recurring",
+    });
+    updates.push({ url, method: init.method, body: JSON.parse(init.body) });
+    if (mode === "reject") return new Response("", { status: 400 });
+    if (mode !== "unchanged") {
+      const body = updates.at(-1).body;
+      item.startDate = body.startDateTime;
+      item.endDate = body.endDateTime;
+    }
+    if (mode === "lost") throw Error("offline");
+    return Response.json({ referenceNumber: item.ref, isPendingApproval: mode === "approval" });
+  };
+  return { ctx, site, updates };
+}
+
+const moveText = "Salı günkü randevumu 11.30'a çek.";
+test("taşıma onaydan sonra tek kaydı günceller, silme veya yeni kayıt yok", async () => {
+  const { site, ctx, updates } = moveSite();
+  await handleMessage(msg(moveText), ctx);
+  assert.match(ctx.sent.pop(), /Salı 15\.12 13:00–14:30 → 11:30–13:00[\s\S]*açık görünüyor/);
+  assert.equal(updates.length, 0);
+  await handleMessage(msg("evet"), ctx);
+  assert.match(ctx.sent.pop(), /✅.*Salı 15\.12 11:30–13:00/);
+  assert.equal(updates.length, 1);
+  assert.equal(updates[0].method, "POST");
+  assert.match(updates[0].url, /Reservations\/day15\?updateScope=this$/);
+  assert.equal(updates[0].body.description, "özel açıklama");
+  assert.deepEqual(updates[0].body.accessories, [{ accessoryId: 9, quantityRequested: 1 }]);
+  assert.deepEqual(site.reservations.map(r => r.ref), ["day14", "day15", "day16"]);
+  assert.equal(site.calls.some(c => c.startsWith("DELETE") || c === "POST Reservations/"), false);
+  assert.equal(site.logins, site.signouts);
+  assert.equal(stateOf(ctx).site.list.find(x => x.ref === "day15").startMs, trToMs(2026, 12, 15, 11, 30));
+  await handleMessage(msg("/islemler son"), ctx);
+  assert.match(ctx.sent.pop(), /saat değişikliği .*11:30[\s\S]*Tamamlandı/);
+});
+
+test("taşıma sırasında eski tarih, belirsiz gün ve koşullu onay işlem başlatmaz", async () => {
+  for (const reply of ["hayır", "evet ama 12:00", "iptal", "süre", "değişti"]) {
+    const { ctx, site, updates } = moveSite();
+    await handleMessage(msg("/fitness taşı salı 11:30"), ctx);
+    if (reply === "süre") ctx.now += 11 * MIN;
+    if (reply === "değişti") site.reservations[1].startDate = "2026-12-15T10:30:00+0000";
+    await handleMessage(msg(["süre", "değişti"].includes(reply) ? "evet" : reply), ctx);
+    assert.equal(updates.length, 0);
+  }
+  for (const input of ["/fitness taşı 31.11 11:30", "/fitness taşı salı 25:00", "Pazartesi ve salı fitness randevumu 13.00'a çek"]) {
+    const { ctx, updates } = moveSite();
+    await handleMessage(msg(input), ctx);
+    assert.match(ctx.sent.pop(), /değiştirmedim/);
+    assert.equal(updates.length, 0);
+  }
+});
+
+test("taşıma reddi, sahte başarı, kayıp cevap ve bekleyen onay birbirinden ayrılır", async () => {
+  for (const [mode, expected] of [["reject", /Saat değişmedi/], ["unchanged", /Saat değişmedi/], ["lost", /doğrulayamadım/], ["approval", /onayı bekleniyor/]]) {
+    const { site, ctx, updates } = moveSite(mode);
+    await handleMessage(msg("Salı fitness randevumu 11:30'a taşı"), ctx);
+    await handleMessage(msg("evet"), ctx);
+    assert.match(ctx.sent.pop(), expected);
+    assert.equal(updates.length, 1);
+    assert.equal(site.calls.some(c => c.startsWith("DELETE") || c === "POST Reservations/"), false);
+  }
+});
+
+test("eski seansın süresi korunur, haftalık program yalnız bu hafta atlanır", async () => {
+  const { ctx, site, updates } = moveSite("noAvailability");
+  delete ctx.ai;
+  site.reservations[1].endDate = "2026-12-15T11:00:00+0000";
+  ctx.kv.values.set(STATE_KEY, JSON.stringify({ rules: [{ wd: 2, start: "13:00", end: "14:00" }], slots: { "2026-12-15 13:00-14:00": { ref: "day15" } } }));
+  await handleMessage(msg("/fitness taşı 15.12 11:30"), ctx);
+  assert.match(ctx.sent.pop(), /11:30–12:30[\s\S]*Kontenjanı önceden doğrulayamadım/);
+  await handleMessage(msg("evet"), ctx);
+  assert.equal(updates[0].body.endDateTime, "2026-12-15T12:30:00+0300");
+  assert.deepEqual(dueSlots(stateOf(ctx), ctx.now).map(s => s.date), ["2026-12-22"]);
+});
+
+test("başkasına ait, seri veya birden fazla kayıtta taşıma yapılmaz", async () => {
+  for (const mode of ["other", "recurring", "multiple"]) {
+    const { ctx, site, updates } = moveSite(mode);
+    if (mode === "multiple") site.reservations.push({ ...site.reservations[1], ref: "başka" });
+    await handleMessage(msg(moveText), ctx);
+    assert.doesNotMatch(ctx.sent.pop(), /Onaylıyorsan/);
+    assert.equal(updates.length, 0);
+  }
+});
+
+test("ayrı bitiş saati uygulanır, ikinci evet aynı isteği tekrarlamaz", async () => {
+  const { ctx, updates } = moveSite();
+  await handleMessage(msg("/fitness taşı 15.12 10:15-11:15"), ctx);
+  assert.match(ctx.sent.pop(), /10:15–11:15/);
+  await handleMessage(msg("evet"), ctx);
+  assert.equal(updates[0].body.endDateTime, "2026-12-15T11:15:00+0300");
+  await handleMessage(msg("evet"), ctx);
+  assert.equal(updates.length, 1);
+});
+
+test("yerel fitness durumu okunamazsa siteye yazılmaz", async () => {
+  const { ctx, updates } = moveSite();
+  await handleMessage(msg(moveText), ctx);
+  ctx.kv.values.set(STATE_KEY, "bozuk");
+  await handleMessage(msg("evet"), ctx);
+  assert.match(ctx.sent.pop(), /Güncelleme göndermedim/);
+  assert.equal(updates.length, 0);
+  assert.equal(ctx.kv.values.get(STATE_KEY), "bozuk");
+});

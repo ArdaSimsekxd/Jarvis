@@ -6,7 +6,7 @@ import { noteTurn } from "./tanima.js";
 import { ask, askJson, looseJson } from "./ai.js";
 import { mentionedLine, mentionedStop, splitLine, stopCode } from "./bus.js";
 import { WEEKDAYS, WEEKDAY_KEYS, dateKey, esc, fmtDateTime, listNumber, plain, stems, trParts, trToMs } from "./logic.js";
-import { cancelDays, fitnessRequest, loadState } from "./fitness.js";
+import { confirmMove, cancelDays, fitnessRequest, loadState } from "./fitness.js";
 import { loadMemory, matchNotes, noteCaption, noteData, noteLine, pickNotes } from "./memory.js";
 import { DISTRICTS } from "./pharmacy.js";
 import { CHAT_TURNS, NO_COMMANDS, chatAnswer, chatParts, speakResults } from "./sohbet.js";
@@ -619,11 +619,18 @@ async function completeTime(message, ctx, run, draft) {
 }
 
 // Onay bekleyen bir iş varsa ve mesaj "evet"/"hayır" ise sonucu döndürür; yoksa null (mesaj normal işlenir).
-export async function resolvePending(message, ctx, run) {
+export async function resolvePending(message, ctx, run, moveOnly = false) {
   const pending = await readJson(ctx.kv, PENDING_KEY);
+  if (moveOnly && !pending?.move) return null;
   if (!pending) return null;
   if (pending.timeDraft) return completeTime(message, ctx, run, pending.timeDraft);
   await ctx.kv.delete(PENDING_KEY);   // başka bir şey yazıldıysa da bekleyen iş düşer
+  if (pending.move) {
+    const s = plain(message).replace(/[.!?]+$/, "");
+    if (/^(?:evet|onayla|onayliyorum)(?: lutfen)?$/.test(s)) return confirmMove(pending.move, ctx);
+    if (/^(?:hayir|vazgec|vazgectim|iptal|evet|tamam|olur|onayla|onayliyorum)\b/.test(s)) return "Randevunu değiştirmedim.";
+    return null;
+  }
   if (pending.command === "fitness" && /^iptal /.test(pending.args)) {
     const s = plain(message).replace(/[.!?]+$/, "");
     if (cancelQuestion.test(s)) return "Henüz iptal etmedim. Onay bekliyorum.\n" + await askConfirm(ctx, pending);
