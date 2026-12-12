@@ -344,3 +344,96 @@ test("fitness: site okunurken yanlış şifrede sık denemez", async () => {
   assert.equal(site.logins, 2);
   assert.deepEqual(ctx.sent, []);
 });
+
+const spoken = "Salı ve Pazartesi günü bir ile iki buçuk arasına fitness randevusu al.";
+const correction = "Salı günüde pazartesi ile aynı olacak şekilde. Şimdi al 2 randevuyuda";
+function chatCtx(site) {
+  const ctx = fakeCtx(site, trToMs(2026, 12, 12, 13, 36));
+  ctx.ai = {
+    chat: async () => ({ islemler: [], sohbet: "evet" }),
+    talk: async () => "Fitness randevularınızı haftalık ayarladım efendim.",
+  };
+  return ctx;
+}
+
+test("konuşma: iki gün, aynı saat, tek sefer, site yanıtı ve tek oturum", async () => {
+  const site = fakeSite(), ctx = chatCtx(site);
+  await handleMessage(msg(spoken), ctx);
+  assert.equal(site.logins, 0);
+  assert.match(ctx.sent.pop(), /Pazartesi 14\.12 13:00–14:30[\s\S]*Salı 15\.12 13:00–14:30/);
+  await handleMessage(msg(correction), ctx);
+  assert.equal(site.logins, 1);
+  assert.deepEqual(site.reservations.map(r => [r.startDateTime, r.endDateTime]), [
+    ["2026-12-14T13:00:00+0300", "2026-12-14T14:30:00+0300"],
+    ["2026-12-15T13:00:00+0300", "2026-12-15T14:30:00+0300"],
+  ]);
+  assert.equal(stateOf(ctx).rules.filter(r => r.date).length, 2);
+  assert.equal(ctx.sent.pop().match(/✅/g).length, 2);
+  await handleMessage(msg(spoken), ctx);
+  await handleMessage(msg("evet"), ctx);
+  assert.equal(site.reservations.length, 2);
+  assert.match(ctx.sent.pop(), /zaten sende/);
+});
+
+test("fitness: olumsuz veya değiştirilmiş yanıt iki randevuyu onaylamaz", async () => {
+  for (const answer of ["hayır", "evet ama sadece salı", "çarşamba olsun", "şimdi alma"]) {
+    const site = fakeSite(), ctx = chatCtx(site);
+    await handleMessage(msg(spoken), ctx);
+    await handleMessage(msg(answer), ctx);
+    assert.equal(site.logins, 0);
+    assert.equal(ctx.kv.values.has(STATE_KEY), false);
+  }
+});
+
+test("fitness: site reddini sohbet modeli başarıya çeviremez", async () => {
+  const site = fakeSite({ reject: "Kontenjan dolu" }), ctx = chatCtx(site);
+  await handleMessage(msg("Pazartesi ve salı 13:00-14:30 fitness randevusu al"), ctx);
+  const text = ctx.sent.pop();
+  assert.match(text, /alınamadı.*Kontenjan dolu/);
+  assert.doesNotMatch(text, /ayarladım|✅/);
+  assert.equal(site.reservations.length, 0);
+});
+
+test("fitness: yetenek sorusu işlem başlatmaz veya siteye erişimi uydurmaz", async () => {
+  const site = fakeSite(), ctx = chatCtx(site);
+  await handleMessage(msg("Direkt siteden fitness randevusu alamıyor musun?"), ctx);
+  assert.match(ctx.sent.pop(), /rezervasyon sitesinden/);
+  assert.equal(site.logins, 0);
+});
+
+test("fitness: iki günün sonucu ayrı bildirilir, haftalık tekrarı model ekleyemez", async () => {
+  const site = fakeSite(), ctx = chatCtx(site);
+  ctx.ai.chat = async () => ({ islemler: ["2026-12-14", "2026-12-15"].map(tarih =>
+    ({ ad: "fitness_ekle", tarih, saat: "13:00", bitis: "14:30", haftalik: "evet" })) });
+  ctx.booked.fetch = async (url, init) => {
+    if (init.method === "POST" && url.endsWith("/Reservations/")) {
+      site.reject = JSON.parse(init.body).startDateTime.startsWith("2026-12-15") ? "Dolu" : null;
+    }
+    return site.fetch(url, init);
+  };
+  await handleMessage(msg("Fitness için pazartesi ve salıya saat 13:00 randevu istiyorum."), ctx);
+  const reply = ctx.sent.pop();
+  assert.match(reply, /Pazartesi 14\.12.*alındı/);
+  assert.match(reply, /Salı 15\.12.*alınamadı.*Dolu/);
+  assert.doesNotMatch(reply, /ayarladım/);
+  assert.equal(site.logins, 1);
+  assert.equal(site.reservations.length, 1);
+  assert.deepEqual(stateOf(ctx).rules.map(r => r.date), ["2026-12-14", "2026-12-15"]);
+});
+
+test("fitness: haftalık istek açıkça belirtilirse iki haftanın iki günü alınır", async () => {
+  const site = fakeSite(), ctx = chatCtx(site);
+  await handleMessage(msg("Her pazartesi ve salı 13:00-14:30 fitness randevusu al"), ctx);
+  assert.equal(site.reservations.length, 4);
+  assert.deepEqual(stateOf(ctx).rules.map(r => r.wd), [1, 2]);
+});
+
+test("fitness: yanlış şifre başarısızlık olarak iletilir ve aynı istekte giriş tekrarlanmaz", async () => {
+  const site = fakeSite({ password: "değişti" }), ctx = chatCtx(site);
+  const request = msg("Pazartesi ve salı 13:00-14:30 fitness randevusu al");
+  await handleMessage(request, ctx);
+  assert.match(ctx.sent.pop(), /Siteye giriş yapamadım/);
+  await handleMessage(request, ctx);
+  assert.match(ctx.sent.pop(), /Önceki deneme başarısız/);
+  assert.equal(site.logins, 1);
+});

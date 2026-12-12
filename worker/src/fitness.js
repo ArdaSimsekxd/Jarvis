@@ -142,6 +142,37 @@ function ruleLabel(rule) {
   return rule.date ? slotLabel(slotFor(rule.date, rule)) : `${WEEKDAYS[rule.wd]} ${rule.start}–${rule.end}`;
 }
 
+// Aynı saat aralığını paylaşan günleri dil modelinin tarihlere bölmesine gerek yok.
+// "Bir ile iki buçuk" öğleden sonra olabilir. Tarih ve saatleri göstermeden işlem yapma.
+const HOURS = ["", "bir", "iki", "uc", "dort", "bes", "alti", "yedi", "sekiz", "dokuz", "on", "on bir", "on iki"];
+function spokenTime(value) {
+  const hour = HOURS.indexOf(value.replace(/ bucuk$/, ""));
+  if (hour < 1) return null;
+  return two(hour < 8 ? hour + 12 : hour) + (value.endsWith(" bucuk") ? ":30" : ":00");
+}
+
+export function fitnessRequest(message, now) {
+  const s = plain(message).replace(/[.!?]+$/, "").replace(/\s+/g, " ");
+  const match = /^(?:lutfen )?(her )?([a-z]+(?: gunu)?(?:(?: ve |, ?)[a-z]+(?: gunu)?)*) (?:saat )?(.+?) (?:arasina |arasi |arasinda |icin )?(?:fitness|spor salonu) (?:randevusu|randevularini|randevu|rezervasyonu) (?:al|ayarla|alir misin)$/.exec(s);
+  if (!match) return null;
+  const days = [...new Set(match[2].replace(/ gunu/g, "").split(/ ve |, ?/))];
+  if (!days.every(d => WEEKDAY_KEYS.includes(d))) return null;
+  const times = match[3].split(/ ile |\s*[-–]\s*/);
+  if (times.length !== 2) return null;
+  const numeric = times.every(t => /^\d{1,2}[:.]\d{2}$/.test(t));
+  const [start, end] = numeric ? times : times.map(spokenTime);
+  if (!start || !end) return null;
+  const rules = days.map(day => parseFitness((match[1] ? "her " : "tek ") + day + " " + start + "-" + end, now).rule);
+  if (rules.some(r => !r)) return { error: "Başlangıç ve bitiş saatlerini 13:00-14:30 gibi yazar mısın?" };
+  sortRules(rules);
+  const args = rules.map(r => {
+    const day = r.date ? "tek " + r.date.split("-").reverse().join(".") : "her " + WEEKDAY_KEYS[r.wd];
+    return day + " " + r.start + "-" + r.end;
+  });
+  const label = rules.map(r => (r.date ? "Tek sefer " : "Her ") + ruleLabel(r)).join("\n");
+  return { args, label, days, confirm: !numeric };
+}
+
 export async function loadState(kv) {
   try {
     const s = JSON.parse((await kv.get(STATE_KEY)) ?? "null");
@@ -324,8 +355,8 @@ function markFailed(state, slot, err, nowMs) {
 
 // Zamanı gelen randevuları alır, durumu günceller. Dönen liste: { slot, ok, pending?, text?, first? }
 // sync: true ise aynı oturumda sitedeki randevular da okunur (ikinci kez giriş yapılmasın).
-export async function bookDue(ctx, state, { sync = false } = {}) {
-  const due = dueSlots(state, ctx.now);
+export async function bookDue(ctx, state, { sync = false, rules = state.rules } = {}) {
+  const due = dueSlots({ ...state, rules }, ctx.now);
   if (!due.length) return [];
   const failAll = (err) => {
     // Siteye şu an girilemiyorsa bu turda okumak için yeniden denenmez (yanlış şifrede hesap kilitlenmesin)
@@ -400,6 +431,7 @@ export async function syncSite(ctx, state, open = null) {
 
 function resultLines(results) {
   return results.map((r) => {
+    if (r.cached) return `📋 <b>${esc(slotLabel(r.slot))}</b> kayıtlarımda zaten sende görünüyor. Güncel durum için /fitness yaz.`;
     if (r.ok && r.existing) return `✅ <b>${esc(slotLabel(r.slot))}</b> zaten sende`;
     if (r.ok) return `✅ <b>${esc(slotLabel(r.slot))}</b> alındı${r.pending ? " (onay bekliyor)" : ""}`;
     return `⚠️ <b>${esc(slotLabel(r.slot))}</b> alınamadı. ${r.text}`;
@@ -455,7 +487,10 @@ function listText(state, nowMs, warn = "") {
 // "/fitness" komutu
 export async function cmdFitness(args, ctx) {
   if (!ctx.booked) return "Fitness randevusu henüz kurulmamış. GitHub'da <code>BOOKED_USERNAME</code> ve <code>BOOKED_PASSWORD</code> kayıtlarını ekleyip <b>Botu kur</b> iş akışını bir kez çalıştırmak gerekiyor.";
-  const cmd = parseFitness(args, ctx.now);
+  // Çok günlük istek tek KV kaydı ve tek site oturumu kullanır.
+  const batch = Array.isArray(args) ? args.map(a => parseFitness(a, ctx.now)) : null;
+  if (batch && (!batch.length || batch.some(c => c.action !== "add"))) return "Gün ve saatleri tekrar belirtir misin? Randevu işlemi yapılmadı.";
+  const cmd = batch ? batch[0] : parseFitness(args, ctx.now);
   if (cmd.error === "past") return "Bu zaman geçmişte kalıyor. İleri bir gün ve saat yazar mısın?";
   if (cmd.error || cmd.action === "help") return USAGE;
 
@@ -515,28 +550,37 @@ export async function cmdFitness(args, ctx) {
     return lines.join("\n");
   }
 
-  if (cmd.action === "retry") {
+  const retry = cmd.action === "retry";
+  const rules = retry ? state.rules : (batch ?? [cmd]).map(c => c.rule);
+  if (retry) {
     for (const s of Object.values(state.slots)) if (s.fails) s.next = 0;
   } else {
-    const same = (r) => r.start === cmd.rule.start && r.end === cmd.rule.end && (cmd.rule.date ? r.date === cmd.rule.date : !r.date && r.wd === cmd.rule.wd);
-    if (!state.rules.some(same)) {
-      if (state.rules.length >= MAX_RULES) return `En fazla ${MAX_RULES} istek olabilir. Önce /fitness ile bakıp birkaçını kaldır.`;
-      state.rules.push(cmd.rule);
-      sortRules(state.rules);
+    for (const rule of rules) {
+      const same = r => r.start === rule.start && r.end === rule.end && r.date === rule.date && r.wd === rule.wd;
+      if (!state.rules.some(same)) state.rules.push(rule);
     }
-    // Daha önce atlanan bir gün yeniden istendiyse atlamayı kaldır.
-    for (const slot of wantedSlots([cmd.rule], ctx.now, 366)) if (state.slots[slot.key]?.skip) delete state.slots[slot.key];
+    if (state.rules.length > MAX_RULES) return `En fazla ${MAX_RULES} istek olabilir. Önce /fitness ile bakıp birkaçını kaldır.`;
+    sortRules(state.rules);
+    for (const slot of wantedSlots(rules, ctx.now, 366)) if (state.slots[slot.key]?.skip) delete state.slots[slot.key];
   }
 
-  const results = await bookDue(ctx, state);
+  const results = await bookDue(ctx, state, { rules });
   await saveState(ctx.kv, state);
-  const retry = cmd.action === "retry";
-  const head = retry ? "🏋️ <b>Fitness</b>" : `🏋️ ${cmd.rule.date ? "" : "Her "}<b>${esc(ruleLabel(cmd.rule))}</b> için randevu alacağım.`;
+  const head = retry || batch ? "🏋️ <b>Fitness</b>" : `🏋️ ${cmd.rule.date ? "" : "Her "}<b>${esc(ruleLabel(cmd.rule))}</b> için randevu alacağım.`;
+  if (!retry) {
+    const handled = new Set(results.map(r => r.slot.key));
+    for (const slot of wantedSlots(rules, ctx.now)) {
+      if (handled.has(slot.key)) continue;
+      const saved = state.slots[slot.key];
+      if (saved?.ref) results.push({ slot, ok: true, cached: true });
+      else if (saved?.fails) results.push({ slot, ok: false, text: "Önceki deneme başarısız. Şimdi tekrar denemek için /fitness dene yaz." });
+    }
+  }
   if (!results.length) {
     return `${head}\n${retry ? "Şu an alınacak randevu yok." : "Randevular en fazla 2 hafta öncesinden açılıyor; açılınca alıp haber veririm."}`;
   }
   const tail = [];
   if (results.some((r) => !r.ok)) tail.push("Alınamayanları aralıklarla yeniden deneyeceğim.");
-  if (!retry && !cmd.rule.date) tail.push("Sonraki haftalar açıldıkça kendiliğinden alınır.");
+  if (!retry && rules.some(r => !r.date)) tail.push("Sonraki haftalar açıldıkça kendiliğinden alınır.");
   return [head, "", ...resultLines(results), ...(tail.length ? ["", ...tail] : [])].join("\n");
 }

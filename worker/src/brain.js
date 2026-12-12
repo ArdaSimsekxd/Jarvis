@@ -6,7 +6,7 @@ import { noteTurn } from "./tanima.js";
 import { ask, askJson, looseJson } from "./ai.js";
 import { mentionedLine, mentionedStop, splitLine, stopCode } from "./bus.js";
 import { WEEKDAYS, WEEKDAY_KEYS, dateKey, esc, fmtDateTime, listNumber, plain, stems, trParts, trToMs } from "./logic.js";
-import { loadState } from "./fitness.js";
+import { fitnessRequest, loadState } from "./fitness.js";
 import { loadMemory, matchNotes, noteCaption, noteData, noteLine, pickNotes } from "./memory.js";
 import { DISTRICTS } from "./pharmacy.js";
 import { CHAT_TURNS, NO_COMMANDS, chatAnswer, chatParts, speakResults } from "./sohbet.js";
@@ -285,7 +285,7 @@ Yapabildiğin işlemler:
 - {"ad":"hatirlatma_ekle","tarih":"YYYY-AA-GG","saat":"SS:DD","metin":"neyi hatırlatacağı"} hatırlatma kurar. "yarım saat sonra" gibi isteklerde tarih ve saat yerine "dakika":"30" yaz.
 - {"ad":"hatirlatmalar"} bekleyen hatırlatmalar
 - {"ad":"hatirlatma_sil","metin":"hatırlatmada geçen kelime"} bir hatırlatmayı siler
-- {"ad":"fitness_ekle","tarih":"YYYY-AA-GG","saat":"13:00","bitis":"14:30","haftalik":"evet"} spor salonu randevusu alır. Her hafta tekrarlanacaksa haftalik "evet" (tarih o günün ilk tarihi), tek sefer ise "hayir". bitis söylenmediyse boş bırak.
+- {"ad":"fitness_ekle","tarih":"YYYY-AA-GG","saat":"13:00","bitis":"14:30","haftalik":"evet"} spor salonu randevusu alır. Her hafta tekrarlanacaksa haftalik "evet" (tarih o günün ilk tarihi), tek sefer ise "hayir". bitis söylenmediyse boş bırak. Her gün için ayrı işlem yaz. Açıkça tekrar istenmediyse haftalik "hayir".
 - {"ad":"fitness_liste"} fitness istekleri ve alınan randevular, kullanıcının siteden kendi aldıkları dahil ("fitness listemi göster", "spor randevularım ne?", "bu hafta fitness'a ne zaman gidiyorum?")
 - {"ad":"fitness_iptal","tarih":"YYYY-AA-GG"} o günün fitness randevusunu iptal eder (siteden alınmış olsa da)
 - {"ad":"fitness_istek_sil","tarih":"YYYY-AA-GG","haftalik":"evet"} bir fitness isteğini tamamen kaldırır (ör. "artık salıları gitmeyeceğim")
@@ -580,6 +580,18 @@ export async function resolvePending(message, ctx, run) {
   const pending = await readJson(ctx.kv, PENDING_KEY);
   if (!pending) return null;
   await ctx.kv.delete(PENDING_KEY);   // başka bir şey yazıldıysa da bekleyen iş düşer
+  if (pending.fitnessDays) {
+    const s = plain(message).replace(/[.,!?]/g, "").replace(/\s+/g, " ");
+    const same = /^(\w+) gunu ?de (\w+) ile ayni (?:olacak sekilde |olsun )?simdi al (?:2|iki) randevuyu ?da$/.exec(s);
+    const both = same && pending.fitnessDays.length === 2 && same[1] !== same[2]
+      && pending.fitnessDays.every(d => d === same[1] || d === same[2]);
+    if (both || /^(?:evet|olur|onayla|onayliyorum|tamam|simdi al)(?: lutfen)?$/.test(s)) {
+      return run({ command: "fitness", args: pending.args });
+    }
+    if (/^(hayir|iptal|vazgec|vazgectim|simdi alma)$/.test(s)) return "Tamam, randevu almadım.";
+    if (/^(evet|olur|onayla|tamam|simdi al)\b/.test(s)) return "Önceki randevu isteğini uygulamadım. Yeni gün ve saatleri belirtir misin?";
+    return null;
+  }
   const word = message.length <= 30 ? plain(message).split(/[\s,.!?]+/)[0] : "";   // "evet lütfen" de olur
   if (["evet", "onay", "onayla", "onayliyorum", "tamam", "olur", "yap", "aynen"].includes(word)) {
     if (pending.reminder) {
@@ -714,6 +726,22 @@ export async function converse(input, ctx, run, { context = "", quiet = false, s
 
   const confirmed = await resolvePending(message, ctx, run);
   if (confirmed !== null) return [confirmed];
+  const text = plain(message);
+  const fitness = !context && !skip.includes("fitness_ekle") && fitnessRequest(message, ctx.now);
+  if (fitness) {
+    if (fitness.error) return [fitness.error];
+    if (fitness.confirm && ctx.booked) {
+      return [await askConfirm(ctx, { fitnessDays: fitness.days, args: fitness.args, label: fitness.label })];
+    }
+    return [await run({ command: "fitness", args: fitness.args })];
+  }
+  const aboutFitness = /\b(fitness|spor salonu)\b/.test(text);
+  if (aboutFitness && /\b(?:alabiliyor musun|alamiyor musun|alabilir misin|alamaz misin)\b/.test(text) && !/\d|pazartesi|sali|carsamba|persembe|cuma|pazar|yarin|bugun/.test(text)) {
+    return [ctx.booked
+      ? "Okulun rezervasyon sitesinden doğrudan fitness randevusu alabiliyorum. Henüz bu mesajla işlem yapmadım. Gün ve saati belirtir misin?"
+      : "Fitness bağlantısı kurulmamış. GitHub'daki BOOKED_USERNAME ve BOOKED_PASSWORD ayarlarını kontrol et."];
+  }
+
 
   const [stored, persona] = await Promise.all([readJson(ctx.kv, HISTORY_KEY), personaOn(ctx.kv)]);
   const history = Array.isArray(stored) ? stored : [];
@@ -762,10 +790,24 @@ export async function converse(input, ctx, run, { context = "", quiet = false, s
     if (!plan.actions.length && !plan.chat && stalls(plan.reply) && !plan.reply.trim().endsWith("?")) plan.reply = "";
   }
   const dropped = new Set([...(context ? ["hafiza_kaydet", "bilgisayar"] : []), ...skip]);   // fotoğraf zaten kaydedildi
-  const actions = plan.actions.filter((a) => !dropped.has(a.ad));
+  const recurring = /\b(her (?:hafta|pazartesi|sali|carsamba|persembe|cuma|cumartesi|pazar)|haftalik|haftada|duzenli|(?:pazartesi|sali|carsamba|persembe|cuma|cumartesi|pazar)(?:lari?|leri?))\b/.test(text)
+    && !/\b(tek sefer|sadece bu hafta|tekrarlama|haftalik degil)\b/.test(text);
+  const actions = plan.actions.filter((a) => !dropped.has(a.ad)).map(a =>
+    a.ad === "fitness_ekle" && !recurring ? { ...a, haftalik: "hayir" } : a);
+  if (aboutFitness && /randevu|rezervasyon/.test(text) && !actions.some(a => a.ad.startsWith("fitness_"))
+      && /\b(al|ayarla|alir misin|rezerve et)\b/.test(text)) {
+    return ["Randevu işlemi başlatmadım. Günleri ve saatleri örneğin “Pazartesi ve salı 13:00-14:30 fitness randevusu al” şeklinde yazar mısın?"];
+  }
   const note = await followupNote(ctx, plan, actions, context);
   const withNote = (list) => (note ? [...list, note] : list);
   const steps = toSteps(actions, ctx.now, message);
+  // Birden çok günü tek oturumda işle. Site sonucunu sohbet modeline yeniden yazdırma.
+  if (actions.length && actions.every(a => a.ad === "fitness_ekle")) {
+    if (steps.length !== actions.length || steps.some(s => s.type !== "run")) return ["Fitness için her günün başlangıç ve bitiş saatini belirtir misin?"];
+    const answer = await run({ command: "fitness", args: steps.map(s => s.args) });
+    await remember(ctx, history, message, answer);
+    return [answer];
+  }
   if (!steps.length) {
     if (quiet && !plan.reply && !plan.chat) return [];
     // İş yoksa cevabı her zaman sohbet modeli, Jarvis'in ağzından yazar; planlayıcının kısa cevabı (sohbet değilse,
@@ -814,7 +856,7 @@ export async function converse(input, ctx, run, { context = "", quiet = false, s
     }
   }
 
-  const spoken = ran ? await speakResults(ctx, {
+  const spoken = ran && !steps.some(s => s.command === "fitness") ? await speakResults(ctx, {
     message, done: done.map(stripTags), data: reads.map(stripTags), elsewhere,
     history, persona: persona ? PERSONA : "", started,
   }) : "";
