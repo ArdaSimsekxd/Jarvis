@@ -211,10 +211,13 @@ Telegram'da Jarvis botuna yazılır:
 | `/kisilik` | Jarvis'in Iron Man'deki gibi kuru esprili ama kendi fikirleri olan karakteri (varsayılan açık): sorunca taraf tutar, katılmadığında söyler, ertelemeyi hafifçe iğneler, uykuna ve sağlığına dikkat eder; "Başka bir arzunuz var mı?" gibi hizmet kalıpları kurmaz. `/kisilik kapat` ile düz cevaplar |
 | `/yeni` | Yeni sohbet: Jarvis önceki konuşmayı unutur. Hafıza notları, hatırlatmalar, listeler ve tanıma notu durur |
 | `/tanima` | “Beni nasıl tanıyorsun?” da olur. Kendi eklediklerini ve Jarvis’in konuşmalardan çıkardıklarını ayrı listeler. |
+| `/tanima tercih Kahve = sade` | “Kahve tercihimi sade olarak kaydet” de olur. “Kahve tercihimi sütlü olarak güncelle” aynı kaydı değiştirir. |
+| `/tanima alışkanlık Okuma = günde 50 sayfa` | Aynı tür ve başlıkla yeniden yazınca eski değer değişir. Başlıkta büyük/küçük harf ve Türkçe karakter farkı gözetilmez. |
+| `/tanima proje Jarvis = test aşamasında` | Proje durumunu kaydeder. `/tanima proje` tüm projeleri, `/tanima proje Jarvis` tek projeyi gösterir. Tercih ve alışkanlık için de aynı biçim geçerlidir. |
 | `/tanima ekle Kısa yanıtları seviyorum.` | Sohbette kullanılmak üzere sabit bir bilgi ekler. En fazla 8 bilgi, her biri en fazla 140 karakter. |
-| `/tanima düzelt 2 Kahveyi sade içiyorum.` | Listedeki ikinci maddeyi değiştirir. Düzeltilen çıkarım sabit bilgiler arasına taşınır. |
-| `/tanima sil 2` | Güncel listedeki ikinci maddeyi siler. Sıralama değişebileceği için önce `/tanima` ile numaraya bak. |
-| `/tanima sil` | Bütün sabit bilgileri, tanıma notunu ve tanıma günlüğünü siler. Otomatik öğrenme sonraki konuşmalarda devam eder. |
+| `/tanima düzelt 2 Kahveyi sade içiyorum.` | Listedeki ikinci maddeyi değiştirir. Düzeltilen çıkarım sabit bilgiler arasına taşınır. Başlıklı kayıtlarda yalnızca değeri yazman yeterli. |
+| `/tanima sil 2` | Güncel listedeki ikinci maddeyi siler. Sıralama değişebileceği için önce `/tanima` ile numaraya bak. Tek madde silmek konuşma günlüğünü silmez. Gece özetinde aynı satırın geri gelmesi engellenir. Farklı ifadelerle yazılan benzer bilgiler tekrar çıkabilir. |
+| `/tanima sil` | Bütün sabit bilgileri, tanıma notunu ve tanıma günlüğünü siler. Son 24 düzeltme ve silme için saklanan eski satırların özet değerleri de temizlenir. Otomatik öğrenme sonraki konuşmalarda devam eder. |
 | `/hatalar` | “Yanlış anladın” dediğinde önceki soru ve yanıt kaydedilir. En yeni kayıt 1 numaradır. |
 | `/hatalar öğret 1 /dersler yarın` | Aynı soruyu tekrar sorduğunda yarının derslerini doğrudan getirir. |
 | `/hatalar unut 1` | Eşleşmeyi kaldırır. `/hatalar sil` tüm hata kayıtlarını ve eşleşmeleri siler. |

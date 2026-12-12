@@ -2,7 +2,7 @@ import { handleMessage } from "../src/index.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { trToMs } from "../src/logic.js";
-import { TANIMA_KEY, cmdTanima, learnUser, loadTanima, noteTurn } from "../src/tanima.js";
+import { TANIMA_KEY, cmdTanima, learnUser, loadTanima, noteTurn, profileRequest } from "../src/tanima.js";
 import { aboutUser } from "../src/sohbet.js";
 
 function fakeKv(init = {}) {
@@ -171,4 +171,84 @@ test("önceki sürümün kimliksiz günlüğü işlenirken yeni sabit bilgi ve m
   const profile = await loadTanima(kv);
   assert.deepEqual(profile.fixed, ["Düzenli yürürüm."]);
   assert.deepEqual(profile.log.map(t => t.u), ["son"]);
+});
+
+test("açık tercih, alışkanlık ve proje komutları model çağırmadan konuya göre güncellenir", async () => {
+  const kv = fakeKv(), sent = [];
+  const ctx = { kv, chatId: "1", send: async t => sent.push(t), ai: { chat: assert.fail } };
+  const ask = text => handleMessage({ chat: { id: "1" }, text }, ctx);
+  await ask("Kahve tercihimi sade olarak kaydet.");
+  await ask("Kahve tercihimi sütlü olarak güncelle.");
+  assert.match(sent.at(-1), /Güncelledim/);
+  await ask("Kahve alışkanlığımı sabah bir fincan olarak kaydet");
+  await ask("Jarvis projemi test aşamasında olarak kaydet");
+  await ask("/tanima proje JARVIS = <yayında>");
+  await ask("/tanima proje Jarvis");
+  assert.equal(sent.at(-1), "Proje · JARVIS = &lt;yayında&gt;");
+  await ask("/tanima tercih");
+  assert.equal(sent.at(-1), "Tercih · Kahve = sütlü");
+  await ask("/tanima aliskanlik kahve");
+  assert.match(sent.at(-1), /sabah bir fincan/);
+  const s = await loadTanima(kv);
+  assert.equal(s.fixed.length, 3);
+  assert.deepEqual(s.log, []);
+  const context = await aboutUser({ kv, now: at(12, 0) }, "kahve");
+  assert.match(context, /sütlü/);
+  assert.doesNotMatch(context, /sade|test aşamasında/);
+});
+
+test("sabit bilgi sınırında da konu ve numarayla güncellenir, başka tür aynı konuyu ezmez", async () => {
+  const kv = fakeKv();
+  await cmdTanima("alışkanlık Okuma süresi = 15 dakika", { kv });
+  for (let i = 1; i < 8; i++) await cmdTanima("ekle Bilgi " + i, { kv });
+  await cmdTanima("aliskanlik OKUMA SURESI = 30 dakika", { kv });
+  assert.match(await cmdTanima("alışkanlık okuma süresi", { kv }), /30 dakika/);
+  await cmdTanima("düzelt 1 45 dakika", { kv });
+  assert.match(await cmdTanima("alışkanlık okuma süresi", { kv }), /45 dakika/);
+  assert.match(await cmdTanima("proje Okuma süresi = aktif", { kv }), /En fazla/);
+  const before = kv.values.get(TANIMA_KEY);
+  for (const arg of ["proje = yanlış", "proje Jarvis =", "tercih x = " + "x".repeat(141), "proje Jarvis"]) {
+    await cmdTanima(arg, { kv });
+  }
+  assert.equal(kv.values.get(TANIMA_KEY), before);
+});
+
+test("gece özeti düzeltilen, silinen ve sabit başlıkla çelişen bilgileri geri getirmez", async () => {
+  const kv = fakeKv({ [TANIMA_KEY]: JSON.stringify({ text: "- Eski şehir\n- Eski bölüm" }) });
+  await cmdTanima("düzelt 1 Yeni şehir", { kv });
+  await cmdTanima("sil 2", { kv });
+  await cmdTanima("proje Jarvis = aktif", { kv });
+  assert.doesNotMatch(kv.values.get(TANIMA_KEY), /Eski şehir|Eski bölüm/);
+  await noteTurn(kv, "selam", "merhaba");
+  let prompt;
+  const result = await learnUser({ kv, now: at(4, 2), ai: { talk: async messages => {
+    prompt = messages[1].content;
+    return "• eski şehir.\n- Eski bölüm!\n- Proje · Jarvis = durdu\n- Yeni şehir\n- Okumayı sever";
+  } } });
+  assert.equal(result, true);
+  assert.match(prompt, /Yeni şehir[^]*Proje · Jarvis = aktif/);
+  assert.equal((await loadTanima(kv)).text, "- Okumayı sever");
+  await cmdTanima("sil", { kv });
+  assert.equal(kv.values.has(TANIMA_KEY), false);
+});
+
+test("model beklerken değişen sabit bilgi eski özetle tekrar yazılmaz", async () => {
+  const kv = fakeKv();
+  await cmdTanima("proje Jarvis = taslak", { kv });
+  await noteTurn(kv, "bir mesaj", "ok");
+  const saved = await learnUser({ kv, now: at(4, 2), ai: { talk: async () => {
+    await cmdTanima("proje Jarvis = yayında", { kv });
+    return "Jarvis taslak aşamasında";
+  } } });
+  assert.equal(saved, false);
+  assert.equal((await loadTanima(kv)).log.length, 1);
+  assert.doesNotMatch(await cmdTanima("", { kv }), /taslak/);
+});
+
+test("profil isteği yalnızca açık kayıt kalıplarını kabul eder", () => {
+  assert.equal(profileRequest("Sabah okuma alışkanlığımı Günde 50 sayfa olarak güncelle."), "aliskanlik Sabah okuma = Günde 50 sayfa");
+  assert.equal(profileRequest("KAHVE TERCİHİMİ Sade olarak KAYDET"), "tercih KAHVE = Sade");
+  for (const text of ["Kahve tercihimi sade olarak kaydet?", "Kahve tercihimi sade olarak kaydetme", "Kitap okuyorum", "Jarvis projemi anlat"]) {
+    assert.equal(profileRequest(text), null);
+  }
 });

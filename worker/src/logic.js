@@ -525,7 +525,7 @@ export const HELP = [
   "/kisilik — Jarvis'in \"efendim\" diyen, esprili konuşma tarzı (<code>/kisilik kapat</code> ile düz cevaplar)",
   "/yeni — yeni sohbet: Jarvis önceki konuşmayı unutur (notların ve listelerin durur)",
   "/hatalar — \"yanlış anladın\" dediğin mesajların listesi (<code>/hatalar sil</code> ile temizlenir)",
-  "/tanima — profilini gör, <code>/tanima ekle</code> ile bilgi ekle, <code>/tanima düzelt 2</code> ile değiştir, <code>/tanima sil 2</code> ile tek maddeyi sil",
+  "/tanima — profilini gör, <code>/tanima proje Jarvis = aktif</code> ile ekle veya güncelle, <code>/tanima düzelt 2</code> ile değiştir, <code>/tanima sil 2</code> ile tek maddeyi sil",
   "",
   "/mailler — okul mailine gelen son mailler (ya da: <code>/mailler 1</code>, <code>/mailler burs</code>; bir mailin tamamı: <code>/mailler oku 3</code>)",
   "",

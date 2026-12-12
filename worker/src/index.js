@@ -30,7 +30,7 @@ import { cmdKestirme, cmdSiri, handleAsk, handleKestirme } from "./kestirme.js";
 import { cleanTranscript, cloudSpeech, goodbyeReply, isGoodbye, sayText, speechHint } from "./ses.js";
 import { cmdInisiyatif, think } from "./inisiyatif.js";
 import { cmdTakip, sendFollowups } from "./takip.js";
-import { cmdTanima, learnUser } from "./tanima.js";
+import { cmdTanima, learnUser, profileRequest } from "./tanima.js";
 
 export { PcHub } from "./pc.js";   // Durable Object: bilgisayar bağlantısı
 
@@ -666,6 +666,8 @@ async function processMessage(message, ctx) {
   }
   const agenda = /^(bugun|yarin) (?:programim nasil|planim ne|beni ne bekliyor)[?.!]*$/.exec(plain(text));
   if (agenda) return void await deliver(ctx, [await cmdGunum(agenda[1], ctx)]);
+  const profile = profileRequest(text);
+  if (profile) return void await deliver(ctx, [await cmdTanima(profile, ctx)]);
   // Profil sorusunda model tahmin yürütmesin. Gösterim tanıma günlüğüne tekrar girmez.
   if (typeof text === "string" && /^(?:beni nasil taniyorsun|benim hakkimda ne(?:ler)? biliyorsun)[?.!]*$/.test(plain(text))) {
     return void await deliver(ctx, [await cmdTanima("", ctx)]);
