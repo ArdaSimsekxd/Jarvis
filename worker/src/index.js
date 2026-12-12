@@ -14,7 +14,7 @@ import { PC_FILE, WHERE_HEADER, cmdPc, placeOf } from "./pc.js";
 import { closedPanel, cmdBul, cmdPanel, handlePanel, homeworkItems, panelClosed, plainText } from "./panel.js";
 import { checkQuakes, cmdDeprem } from "./quake.js";
 import { cmdIslemler, historyQuestion, withJournal } from "./islemler.js";
-import { cmdGunum } from "./gunum.js";
+import { cmdGunum, cmdSimdi, nowQuestion } from "./gunum.js";
 import { cmdCalisma } from "./study_review.js";
 import { checkCargo, cmdKargo } from "./cargo.js";
 import { cmdEczane } from "./pharmacy.js";
@@ -534,6 +534,7 @@ async function executeCommand(cmd, ctx) {
   if (["tanima", "tanıma", "tanimak"].includes(cmd.command)) return cmdTanima(cmd.args, ctx);
   if (["hatalar", "yanlis"].includes(cmd.command)) return cmdHatalar(cmd.args, ctx);
   if (["durum", "sistem", "saglik"].includes(cmd.command)) return cmdDurum(cmd.args, ctx);
+  if (cmd.command === "simdi") return cmdSimdi(cmd.args, ctx);
   if (cmd.command === "gunum") return cmdGunum(cmd.args, ctx);
   if (cmd.command === "calisma") return cmdCalisma(cmd.args, ctx);
   if (["kota", "kotam"].includes(cmd.command)) return cmdKota(cmd.args, ctx);
@@ -664,6 +665,8 @@ async function processMessage(message, ctx) {
   if (/^(?:fitness (?:randevum|randevularim) (?:dersimle|derslerimle) cakisiyor mu|fitness icin alternatif saat oner|fitness cakismalarini goster)[.!?]*$/.test(plain(text))) {
     return void await deliver(ctx, [await cmdFitness("öneri", ctx)]);
   }
+  const minutes = nowQuestion(text);
+  if (minutes !== null) return void await deliver(ctx, [await cmdSimdi(minutes, ctx)]);
   const agenda = /^(bugun|yarin) (?:programim nasil|planim ne|beni ne bekliyor)[?.!]*$/.exec(plain(text));
   if (agenda) return void await deliver(ctx, [await cmdGunum(agenda[1], ctx)]);
   const profile = profileRequest(text);

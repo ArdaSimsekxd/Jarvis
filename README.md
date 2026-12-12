@@ -1,5 +1,7 @@
 # Jarvis
 
+[Jarvis yol haritası ve ilerleme listesi](ROADMAP.md)
+
 Küçük ajanlardan oluşan kişisel asistan. Bütün ajanlar Telegram'dan telefonuna ve bilgisayarına yazar.
 
 | Ajan | Ne zaman | Ne yapar |
@@ -281,6 +283,10 @@ Site tek kaydı güncellemeyi desteklemiyorsa, kayıt ayrıntıları doğrulanam
 Giriş için rezervasyon sitesindeki kullanıcı adın ve şifren `BOOKED_USERNAME` ve `BOOKED_PASSWORD` secret'larına girilir, ardından **Botu kur** iş akışı bir kez çalıştırılır. Bu ikisi girilmeden `/fitness` çalışmaz. Şifreyi değiştirirsen secret'ı güncelleyip **Botu kur**'u yeniden çalıştır.
 
 ## Günlük plan
+
+Panelde saatin altındaki **Şimdi ne yapayım?** düğmesine dokun, `/simdi` yaz veya “30 dakikam var, ne önerirsin?” diye sor. `/simdi 30` da aynı işi yapar. 1–180 dakika belirtebilirsin. Jarvis bir seferde en fazla 45 dakika önerir. Ders ve fitness öncesinde 10 dakika, hatırlatma ve teslim öncesinde 5 dakika pay bırakır. Uygun süre 10 dakikanın altındaysa yeni iş önermez.
+
+Önce devam eden ders ve randevulara, sonra yedi gün içindeki en yakın teslime, ardından Aklımda listesinin ilk maddesine bakar. Eksik kaynak varsa boş zaman varsaymaz. Öneri kayıtlı programa dayanır. İş, yol ve diğer kişisel planların kayıtlı değilse onları hesaba katamaz. Takvimi değiştirmez ve otomatik bildirim başlatmaz.
 
 `/gunum` veya “Bugün beni ne bekliyor?” kalan dersleri, fitness randevularını, Canvas teslimlerini ve hatırlatmaları Türkiye saatine göre sıralar. `/gunum yarın` ertesi günü gösterir. Ders ve fitness saatleri çakışırsa uyarı verir.
 

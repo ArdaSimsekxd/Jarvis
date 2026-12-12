@@ -490,6 +490,7 @@ export const HELP = [
   "Fotoğraf ve bağlantı da gönderebilirsin; hafızana kaydederim.",
   "",
   "<b>Komutlar</b>",
+  "/simdi — sıradaki etkinliğe göre öneri al (30 dakikan varsa /simdi 30)",
   "/gunum — ders, fitness, teslim ve hatırlatmalar (yarın için /gunum yarın)",
   "/odevler — bekleyen ve geciken ödevler",
   "/notlar — son girilen notlar",

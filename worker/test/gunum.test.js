@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cmdGunum, studyWindow } from "../src/gunum.js";
+import { cmdGunum, cmdSimdi, nowQuestion, studyWindow } from "../src/gunum.js";
 import { handleMessage } from "../src/index.js";
 import { trToMs } from "../src/logic.js";
 
@@ -61,4 +61,56 @@ test("eksik ders listesi bilinen teslimleri saklamaz ve boş zaman önermez", as
   assert.match(text, /Rapor/);
   assert.match(text, /Eksik kaynaklar · Canvas/);
   assert.doesNotMatch(text, /💡/);
+});
+
+test("şimdi: çakışmada yeni iş vermez, devam eden dersi ve sporu gösterir", async () => {
+  const text = await cmdSimdi("", { ...make(), now: at(14, 5) });
+  assert.match(text, /çakışma[^]*Fitness[^]*EE&lt;1&gt;[^]*15:20/);
+  assert.doesNotMatch(text, /💡/);
+});
+
+test("şimdi: kullanıcı süresi ve hazırlık paylarından en kısa olanını uygular", async () => {
+  const ctx = { ...make(), now: at(12), kv: { get: async () => JSON.stringify({ site: { at: at(12), list: [] } }) } };
+  ctx.reminders.pending = async () => [{ at: at(13, 58), text: "Ara" }];
+  assert.match(await cmdSimdi("30", ctx), /12:00–12:30/);
+  ctx.now = at(13, 25);
+  assert.match(await cmdSimdi("", ctx), /13:58.*Ara[^]*13:25–13:50/);
+  ctx.now = at(13, 45);
+  assert.doesNotMatch(await cmdSimdi("30", ctx), /💡/);
+  assert.match(await cmdSimdi("181", ctx), /1–180/);
+});
+
+test("şimdi: kısa zaman, yakın teslim, yıl geçişi ve Aklımda", async () => {
+  const ctx = { ...make(), now: at(17), booked: null, kv: { get: async k => k === "aklimda" ? JSON.stringify({ items: [{ text: "Kitap <al>" }] }) : null } };
+  ctx.homework = async () => [{ due: at(28), course: "Sonra", name: "Lab" }, { due: at(17, 20), course: "EE", name: "Rapor" }];
+  const text = await cmdSimdi("", ctx);
+  assert.match(text, /17:20.*EE Rapor[^]*17:00–17:15.*ilk adım/);
+  assert.equal(text.match(/Rapor/g).length, 1);
+  ctx.homework = async () => [];
+  assert.match(await cmdSimdi("", ctx), /17:00–17:45.*Kitap &lt;al&gt;/);
+  ctx.now = at(23, 54);
+  assert.doesNotMatch(await cmdSimdi("30", ctx), /💡/);
+});
+
+test("şimdi: kaynağı eksik veya eski veriler boş zaman sayılmaz", async () => {
+  const ctx = { ...make(), now: at(16) };
+  assert.match(await cmdSimdi("", ctx), /Eksik kaynaklar · güncel fitness/);
+  ctx.kv.get = async () => JSON.stringify({ site: { at: ctx.now, list: [{}] } });
+  ctx.homeworkSnapshot = async () => ({ missing: 1, items: await ctx.homework() });
+  const text = await cmdSimdi("", ctx);
+  assert.match(text, /Rapor[^]*Canvas, güncel fitness/);
+  assert.doesNotMatch(text, /💡/);
+});
+
+test("şimdi: açık sorular ve komut aynı yanıtı verir, model veya kayıt işlemi gerekmez", async () => {
+  const sent = [], ctx = { ...make(), send: async t => sent.push(t), ai: { chat: assert.fail } };
+  for (const text of ["/şimdi 30", "30 dakikam var, ne önerirsin?", "30 dk var şimdi ne yapayım?"]) {
+    await handleMessage({ chat: { id: 4 }, text }, ctx);
+  }
+  assert.equal(sent.length, 3);
+  assert.equal(new Set(sent).size, 1);
+  assert.equal(nowQuestion("Şu an ne yapmalıyım?"), "");
+  assert.equal(nowQuestion("Şimdi ne yapayım?"), "");
+  assert.equal(nowQuestion("Ne önerirsin?"), null);
+  assert.equal(nowQuestion("Şimdi ne yapayım? Yarın fitness al"), null);
 });

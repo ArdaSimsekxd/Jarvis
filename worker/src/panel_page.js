@@ -189,6 +189,7 @@ body[data-mode=panel] .log { transform: translateX(24%); }
 /* Telefonda bölüm açılınca panel geride hafifçe küçülür ve kararır */
 body[data-mode=panel][data-view=sheet] .home { transform: scale(.95); opacity: .25; }
 .hero { flex: 0 0 auto; padding: 14px 16px 14px; text-align: center; }
+#guideNow { margin-top: 10px; color: var(--sig); border-color: var(--sig-line); }
 .greet { margin: 12px 0 2px; font: 300 21px/1.25 var(--sans); letter-spacing: -.005em; animation: rise .7s var(--out) both .15s; }
 .date { font: 600 12px var(--hud); letter-spacing: .18em; text-transform: uppercase; color: var(--text-3); animation: rise .7s var(--out) both .22s; }
 /* Izgara: hücreler arasındaki 1 piksellik boşluktan alttaki çizgi rengi görünür; boş kalan yüksekliği doldurur */
@@ -522,6 +523,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
   .halo { transition: filter .5s var(--ease); }
   .cstate { transition: color .3s var(--ease), filter .5s var(--ease); }
   body.jmove .halo, body.jmove .cstate { filter: opacity(0); transition: none; }
+  body[data-side] #guideNow { visibility: hidden; }
   body[data-side] .greet, body[data-side] .date { filter: opacity(0); transition: filter .2s var(--ease); }
   .sheet { left: 0; right: var(--sidew); background: var(--side); border-right: 1px solid var(--line-2); box-shadow: 24px 0 48px rgba(0, 0, 0, .3); }
   body[data-sheet=r] .sheet { left: var(--sidew); right: 0; border-right: 0; border-left: 1px solid var(--line-2); box-shadow: -24px 0 48px rgba(0, 0, 0, .3); }
@@ -612,6 +614,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
         </button>
         <p class="greet" id="greet">Sistemler hazırlanıyor</p>
         <div class="date" id="date"></div>
+        <button class="mini" id="guideNow" type="button">Şimdi ne yapayım?</button>
       </div>
       <div class="deck" id="deck">
         <button type="button" class="cell w4" data-go="s-bugun"><span class="lab" id="kDersLab">Sıradaki ders</span><span class="big dim" id="kDers">--:--</span><span class="csub" id="kDersSub"></span></button>
@@ -3095,6 +3098,13 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
       })
       .then(function () { pending--; });
   }
+  $("guideNow").addEventListener("click", function () {
+    var b = $("guideNow"), text = "Şimdi ne yapayım?";
+    if (b.disabled) return;
+    b.disabled = true;
+    bubble("me", text); remember("me", text);
+    ask({ text: text }, "Programına bakıyorum…").finally(function () { b.disabled = false; });
+  });
   // Mikrofonla yazılan mesaj gönderilince cevabı da sesli okunur ("Sesli cevap" açıksa)
   $("chatInput").addEventListener("input", function () { if (!String($("chatInput").value || "").trim()) dictated = false; });
   $("chatForm").addEventListener("submit", function (ev) {
