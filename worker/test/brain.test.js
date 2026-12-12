@@ -157,31 +157,29 @@ test("okunan bilgi sohbet diliyle anlatılır, komut önerilmez; olmazsa veri ol
   assert.match(two.talked[0].messages.at(-1).content, /EE452[\s\S]*Tavuk sote/, "iki veri tek anlatıma gider");
 });
 
-test("ayrı mesajda giden sonuç anlatıcıya bildirilir: görmediği bilgi için 'veri yok' demez", async () => {
+test("işlem ve özel sorgu birlikteyken sonuçlar yeniden yazılmaz", async () => {
   const ctx = fakeCtx([
     plan([{ ad: "hatirlatma_ekle", tarih: "2026-11-15", saat: "14:00", metin: "dişçi" }, { ad: "deprem" }]),
   ], NOW, ["Tamam, hatırlatacağım; depremler aşağıda."]);
   await handleMessage(msg("yarın 14'te dişçi, bir de son depremler?"), ctx);
-  const told = ctx.talked[0].messages.at(-1).content;
-  assert.match(told, /ayrı mesajda gösteriliyor, içeriğini sen görmüyorsun: deprem\./);
-  assert.match(ctx.talked[0].messages[0].content, /neden uydurma/);
+  assert.equal(ctx.talked.length, 0);
+  assert.match(ctx.sent[0], /14:00.*hatırlatacağım/);
+  assert.equal(ctx.sent.length, 2);
 });
 
-test("yapılan iş sohbet diliyle anlatılır ve geçmişe girer; yalnızca soru varsa model çağrılmaz", async () => {
+test("işlem sonucu ve geçmiş doğrudan komuttan gelir", async () => {
   const ctx = fakeCtx([
     plan([{ ad: "hatirlatma_ekle", tarih: "2026-11-15", saat: "14:00", metin: "dişçi" }]),
     plan([{ ad: "hatirlatma_ekle", tarih: "2026-11-15", metin: "dişçi" }]),
-  ], NOW, ["Tamamdır, yarın **14:00**te dişçiyi hatırlatacağım."]);
+  ], NOW, ["Tamamdır, yarın **15:00**te dişçiyi hatırlatacağım."]);
   await handleMessage(msg("yarın 14'te dişçim var, hatırlat"), ctx);
-  assert.deepEqual(ctx.sent, ["Tamamdır, yarın <b>14:00</b>te dişçiyi hatırlatacağım."]);
-  assert.match(ctx.talked[0].messages.at(-1).content, /Yaptığın işlerin sonucu:\n✅ Tamam[\s\S]*dişçi/);
-  assert.doesNotMatch(ctx.talked[0].messages.at(-1).content, /Baktığın bilgiler/);
+  assert.match(ctx.sent[0], /14:00.*hatırlatacağım/);
+  assert.equal(ctx.talked.length, 0);
   assert.equal([...ctx.kv.store.keys()].filter((k) => k.startsWith("rem:")).length, 1);
-  assert.deepEqual(JSON.parse(ctx.kv.values.get(HISTORY_KEY)).map((h) => h.a), ["Tamamdır, yarın **14:00**te dişçiyi hatırlatacağım."]);
-
-  await handleMessage(msg("yarın dişçiyi hatırlat"), ctx);   // saat yok: Jarvis'in kendi sorusu, model çağrılmaz
+  assert.match(JSON.parse(ctx.kv.values.get(HISTORY_KEY))[0].a, /14:00.*hatırlatacağım/);
+  await handleMessage(msg("yarın dişçiyi hatırlat"), ctx);
   assert.match(ctx.sent.pop(), /saat kaçta hatırlatayım\?/);
-  assert.equal(ctx.talked.length, 1);
+  assert.equal(ctx.talked.length, 0);
 });
 
 test("silme ve iptal önce onay ister", async () => {
@@ -588,4 +586,28 @@ test("durak numarası geçen otobüs sorusu tahmin edilir; başka cümleler ve d
   assert.match(plannerPrompt(NOW, []), /"9\. durak", "9 nolu durak", "durak 9" o numaradır ve metin yalnızca numaradır \("9"\)/);
   assert.deepEqual(toSteps([{ ad: "otobus", metin: "9. durak" }, { ad: "otobus", metin: "9 nolu" }, { ad: "otobus", metin: "" }], NOW, "9. duraktayım").map((s) => s.args),
     ["9", "9", "9"]);
+});
+
+test("işlem çalışmadığında iki modelin de başarı iddiası engellenir", async () => {
+  for (const talks of [null, ["Hatırlatmayı kurdum."]]) {
+    const ctx = fakeCtx([plan([], { cevap: "Kaydettim." })], NOW, talks);
+    await handleMessage(msg("Yarın 13:00 için hatırlatma kur"), ctx);
+    assert.match(ctx.sent.at(-1), /işlem yapmadım/);
+    assert.equal([...ctx.kv.store.keys()].some(k => k.startsWith("rem:")), false);
+  }
+});
+
+test("ikinci yazma belirsizse ilk sonuç korunur, üçüncü işlem durur", async () => {
+  const ctx = fakeCtx([plan(["ders", "market", "rapor"].map(metin => ({ ad: "hatirlatma_ekle", dakika: "30", metin })))], NOW, ["Hepsini kurdum."]);
+  let writes = 0;
+  const put = ctx.kv.put;
+  ctx.kv.put = async (key, ...args) => {
+    if (key.startsWith("rem:") && ++writes === 2) throw Error("özel hata");
+    await put(key, ...args);
+  };
+  await handleMessage(msg("üçünü de hatırlat"), ctx);
+  assert.equal(writes, 2);
+  assert.match(ctx.sent[0], /ders/);
+  assert.match(ctx.sent[1], /doğrulayamadım.*hatirlatmalar.*Kalan/);
+  assert.doesNotMatch(ctx.sent.join(" "), /özel hata|Hepsini/);
 });

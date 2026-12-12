@@ -749,6 +749,13 @@ async function followupNote(ctx, plan, actions, context) {
 // Normal cümleyle yazılmış bir mesajı işler; gönderilecek mesajların listesini döndürür.
 // run({command, args}) botun komut çalıştırıcısıdır.
 // context: mesajla birlikte gelen fotoğrafın içeriği (yalnızca veri). quiet: yapılacak bir şey yoksa sessiz kal.
+// İşlem çalışmadığında iki modelden gelen başarı iddialarını da engelle.
+function unsupportedClaim(message, answer) {
+  const topic = /\b(?:hatirlat\w*|not\w*|hafiza\w*|randevu\w*|fitness|rezervasyon\w*|aklimda\w*|kaydet\w*|takvim\w*|iptal|sil)\b/;
+  const claim = /\b(?:kurdum|kuruldu|kaydettim|kaydedildi|hatirlatacagim|hatirlatici ayarladim|sildim|silindi|ekledim|eklendi|ayarladim|ayarlandi|iptal ettim|iptal edildi|not aldim|randevu\w* aldim|rezervasyon\w* yaptim)\b/;
+  return topic.test(plain(message)) && claim.test(plain(answer).replace(/[*_]/g, ""));
+}
+
 export async function converse(input, ctx, run, { context = "", quiet = false, skip = [] } = {}) {
   const started = Date.now();   // sohbet modeli Telegram'ın süresine sığsın diye
   const message = String(input ?? "").trim().slice(0, MAX_INPUT);
@@ -865,6 +872,9 @@ export async function converse(input, ctx, run, { context = "", quiet = false, s
     const answer = await chatAnswer(ctx, {
       message, content, history, persona: persona ? PERSONA : "", started, draft: plan.chat ? "" : plan.reply,
     });
+    if (unsupportedClaim(message, answer || plan.reply)) {
+      return ["Bu mesajla işlem yapmadım. İstediğin işlemi ve ayrıntılarını tekrar yazar mısın?"];
+    }
     if (answer) {
       // Fotoğraftaki yazıya dayanan cevap geçmişe girmez (aşağıdaki kuralla aynı nedenle)
       await remember(ctx, history, message, context ? "(fotoğraf hakkında cevap verildi)" : answer);
@@ -876,7 +886,7 @@ export async function converse(input, ctx, run, { context = "", quiet = false, s
     return withNote([plan.reply ? esc(reply) : reply]);
   }
 
-  // Yapılan işlerin sonuçları (done) ve okunan bilgiler (reads) tek bir cevapta, sohbet modelinin ağzından anlatılır.
+  // İşlem çıktıları değişmeden gösterilir. Yalnızca bilgi sorguları özetlenebilir.
   // Onay soruları, fotoğraflar, bir mailin tam metni ve internet/bilgisayar cevapları (later) olduğu gibi arkasından gider.
   const out = [], done = [], reads = [], later = [], shown = new Set(), hidden = new Set(), queries = [], elsewhere = [];
   let ran = false, asked = false;
@@ -885,7 +895,16 @@ export async function converse(input, ctx, run, { context = "", quiet = false, s
     else if (step.type === "memory") queries.push(step.query);
     else if (step.type === "private") { const r = await run(step); hidden.add(r); later.push(r); shown.add(step.label); elsewhere.push(step.label); }
     else if (step.type === "run") {
-      const r = await run(step);
+      let r;
+      try {
+        r = await run(step);
+      } catch {
+        const check = { hatirlat: "/hatirlatmalar", fitness: "/fitness", not: "/hafiza", aklimda: "/aklimda" }[step.command];
+        done.push("⚠️ " + esc(step.command) + " işleminin sonucunu doğrulayamadım."
+          + (check ? " Tekrar denemeden önce " + check + " ile kontrol et." : "")
+          + (step !== steps.at(-1) ? " Kalan adımları çalıştırmadım." : ""));
+        break;
+      }
       if (step.read) shown.add(step.command);
       if (r && typeof r === "object") { later.push(r); shown.add(step.command); elsewhere.push(step.command); }   // fotoğraf (anı defteri gibi)
       else if (step.verbatim) { later.push(r); hidden.add(r); elsewhere.push(step.command); }
@@ -906,7 +925,8 @@ export async function converse(input, ctx, run, { context = "", quiet = false, s
     }
   }
 
-  const spoken = ran && !steps.some(s => s.command === "fitness") ? await speakResults(ctx, {
+  const onlyReads = steps.every(s => s.type === "run" && s.read && s.command !== "fitness");
+  const spoken = ran && onlyReads && !done.length ? await speakResults(ctx, {
     message, done: done.map(stripTags), data: reads.map(stripTags), elsewhere,
     history, persona: persona ? PERSONA : "", started,
   }) : "";
