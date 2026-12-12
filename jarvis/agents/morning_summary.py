@@ -12,6 +12,8 @@ from jarvis.agents.canvas_notifier import parse_time as parse
 from jarvis import menu as menu_mod
 from jarvis import schedule as schedule_mod
 from jarvis.channels import telegram
+from jarvis.recent_mail import BotStore
+from jarvis.study_plan import daily_plan
 
 DAYS = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"]
 WEEK_DAYS = 7
@@ -27,7 +29,7 @@ def is_missing(assignment):
     return bool(missing)
 
 
-def build(courses, course_assignments, stream, now, menu=None, schedule=None):
+def build(courses, course_assignments, stream, now, menu=None, schedule=None, store=None):
     """Özet mesajını üretir. now: saat dilimi bilgili datetime."""
     today = now.astimezone(LOCAL_TZ).date()
     due_today, due_week, overdue = [], [], []
@@ -67,6 +69,10 @@ def build(courses, course_assignments, stream, now, menu=None, schedule=None):
     if lessons:
         parts.append("📚 <b>Bugünün dersleri</b>\n" + "\n".join(lessons))
 
+    if due_today or due_week:
+        tasks = [(local, course, name) for _, local, course, name, _ in due_today + due_week]
+        parts.append(daily_plan(local_now, tasks, schedule, store))
+
     if overdue:
         parts.append("⚠️ <b>Gecikenler</b> (teslim edilmemiş)\n"
                      + "\n".join(line(i, True) for i in sorted(overdue, key=lambda i: i[0])))
@@ -93,7 +99,7 @@ def build(courses, course_assignments, stream, now, menu=None, schedule=None):
     return "\n\n".join(parts)
 
 
-def run(canvas, send, now=None):
+def run(canvas, send, now=None, store=None):
     now = now or datetime.now(timezone.utc)
     raw_courses = canvas.get("courses", {"enrollment_state": "active", "per_page": 100})
     courses = {
@@ -107,12 +113,13 @@ def run(canvas, send, now=None):
         for cid in courses
     }
     stream = canvas.get("users/self/activity_stream", {"per_page": 50})
-    send(build(courses, course_assignments, stream, now, menu_mod.load(), schedule))
+    send(build(courses, course_assignments, stream, now, menu_mod.load(), schedule, store))
 
 
 def main():
     canvas = Canvas(os.environ["CANVAS_BASE_URL"], os.environ["CANVAS_TOKEN"])
-    run(canvas, telegram.send)
+    token = os.environ.get("CLOUDFLARE_API_TOKEN")
+    run(canvas, telegram.send, store=BotStore(token, timeout=5) if token else None)
     print("Sabah özeti gönderildi")
 
 

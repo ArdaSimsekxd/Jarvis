@@ -16,6 +16,8 @@ Küçük ajanlardan oluşan kişisel asistan. Bütün ajanlar Telegram'dan telef
 
 Özeti beklemeden görmek için: **Actions** sekmesi > **Sabah özeti** > **Run workflow**.
 
+**Sabah çalışma planı** bugünden başlayarak önümüzdeki 7 güne kadar teslimi olan ödevleri en yakın tarihten başlayarak sıralar. Türkiye saatiyle 08.00–22.00 arasında en fazla üç farklı ödev için 45’er dakika önerir. Oturumlar arasında en az 10 dakika bırakır. Dersler, fitness randevuları, hatırlatma anları ve teslim saatleriyle çakışan aralıkları atlar. Takvime kayıt eklemez. `DERS_PROGRAMI`, `CLOUDFLARE_API_TOKEN` veya hatırlatma listesi eksikse ya da fitness listesi iki saatten eskiyse saat vermeden ilk önceliği gösterir.
+
 ## Konuşarak kullanmak
 
 **Tek mesajda birkaç görev** verebilirsin. Örneğin “Yarınki menüyü göster, 30 dakika sonra raporu hatırlat ve kitap almayı Aklımda listeme ekle” dediğinde Jarvis bu üç adımı seçerse sonuçları 1/3, 2/3 ve 3/3 olarak sıralar. Sadece bilgi isteyen sorular tek yanıtta özetlenebilir. Planlayıcı altıdan fazla işlem seçerse istek bölünene kadar hiçbirini başlatmaz.
