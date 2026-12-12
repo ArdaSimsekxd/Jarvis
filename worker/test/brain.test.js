@@ -214,7 +214,7 @@ test("silme ve iptal önce onay ister", async () => {
 });
 
 test("onay beklerken başka bir şey yazılırsa bekleyen iş düşer", async () => {
-  const ctx = fakeCtx([plan([{ ad: "fitness_iptal", tarih: "2026-11-17" }]), plan([], { cevap: "İyiyim" }), plan([], { cevap: "Neye evet?" })]);
+  const ctx = fakeCtx([plan([], { cevap: "İyiyim" }), plan([], { cevap: "Neye evet?" })]);
   await handleMessage(msg("salı fitness'ı iptal et"), ctx);
   assert.match(ctx.sent.pop(), /Salı 17\.11\.2026 fitness randevusunu iptal et/);
   await handleMessage(msg("nasılsın"), ctx);

@@ -27,6 +27,7 @@ export const USAGE = [
   "<code>/fitness 27.11 13:00-14:30</code> — sadece o gün (ya da: <code>yarın</code>, <code>bu cuma</code>)",
   "<code>/fitness</code> — isteklerim ve alınan randevular",
   "<code>/fitness sil 1</code> — listedeki 1 numaralı isteği kaldır",
+  "<code>/fitness iptal pazartesi salı</code> — iki günü birlikte iptal et",
   "<code>/fitness iptal 17.11</code> — o günün randevusunu iptal et, o günü atla",
   "<code>/fitness dene</code> — alınamayanları şimdi yeniden dene",
 ].join("\n");
@@ -50,6 +51,14 @@ function fitnessDay(input, nowMs) {
   return p.d === +m[1] && p.m === +m[2] && (!m[3] || p.y === +m[3]) ? day : null;
 }
 
+// Tarihlerin tamamını işlemden önce doğrula. Bir oturumda en fazla bir haftalık gün seçilebilir.
+export function cancelDays(input, nowMs) {
+  const tokens = plain(input).split(/\s*,\s*|\s+(?:ve|ile)\s+|\s+/);
+  if (tokens.some(x => !x)) return null;
+  const days = [...new Set(tokens.map(x => fitnessDay(x, nowMs)))];
+  return days.includes(null) || days.length > 7 ? null : days;
+}
+
 // "/fitness" komutunun devamını çözer.
 export function parseFitness(args, nowMs) {
   const s = String(args ?? "").trim();
@@ -64,8 +73,10 @@ export function parseFitness(args, nowMs) {
     return Number.isInteger(n) && n >= 1 ? { action: "remove", n } : { error: "format" };
   }
   if (word === "iptal") {
-    const day = rest ? fitnessDay(rest, nowMs) : null;
-    return day === null ? { error: "format" } : { action: "cancel", date: dateKey(day) };
+    const days = cancelDays(rest, nowMs);
+    if (!days) return { error: "format" };
+    const dates = days.map(dateKey);
+    return dates.length === 1 ? { action: "cancel", date: dates[0] } : { action: "cancel", dates };
   }
 
   // "her salı 13:00", "bu salı 13:00", "salı 13:00", "27.11 13:00", "yarın 13:00"
@@ -187,7 +198,7 @@ export async function loadState(kv) {
     const s = JSON.parse((await kv.get(STATE_KEY)) ?? "null");
     if (s && Array.isArray(s.rules)) {
       const site = s.site && Array.isArray(s.site.list) ? s.site : null;
-      return { rules: s.rules, slots: s.slots ?? {}, accessoryId: s.accessoryId ?? null, site, syncNext: s.syncNext ?? 0 };
+      return { rules: s.rules, slots: s.slots ?? {}, accessoryId: s.accessoryId ?? null, site, syncNext: s.syncNext ?? 0, lastCancel: s.lastCancel };
     }
   } catch { /* bozuk kayıt: boş başla */ }
   // site: sitede en son okunan randevular { at, list: [{ ref, startMs, endMs }] }; syncNext: sonraki okuma
@@ -216,8 +227,49 @@ function siteAdd(state, ref, slot) {
   state.site.list.push({ ref, startMs: slot.startMs, endMs: slot.endMs });
   state.site.list.sort((a, b) => a.startMs - b.startMs);
 }
-function siteDrop(state, ref) {
-  if (state.site) state.site.list = state.site.list.filter((x) => String(x.ref) !== String(ref));
+// Yalnızca seçilen günün canlı listesinde gördüğümüz kayıtları sil.
+// Diğer güne geçmeden önce aynı listeyi tekrar okuyup sonucu doğrula.
+async function cancelDay(state, date, now, session) {
+  const start = trToMs(...date.split("-").map(Number));
+  const wd = trParts(start).wd;
+  const label = WEEKDAYS[wd] + " " + date.slice(5).split("-").reverse().join(".");
+  const slots = state.rules.filter(r => r.date ? r.date === date : r.wd === wd)
+    .map(r => slotFor(date, r)).filter(s => s.startMs > now);
+  const own = new Set(slots.map(s => state.slots[s.key]?.ref).filter(Boolean).map(String));
+  const inDay = x => x.startMs > now && x.startMs >= start && x.startMs < start + DAY;
+  const read = async () => {
+    if (!session) return null;
+    const rows = await session.list(Math.max(start, now), start + DAY).catch(() => null);
+    return rows?.filter(inDay) ?? null;
+  };
+  const before = await read();
+  const lines = [];
+  for (const slot of slots) {
+    state.slots[slot.key] = { skip: true };
+    if (!before?.some(x => x.startMs === slot.startMs)) lines.push(`🚫 <b>${esc(slotLabel(slot))}</b> atlanacak`);
+  }
+  state.rules = state.rules.filter(r => r.date !== date);
+  if (!before) return [...lines, `⚠️ ${label} için site listesine ulaşamadım. İptal doğrulanamadı. /fitness ile kontrol et.`];
+  if (!before.length && !slots.length) lines.push(`${label} — O gün için bir fitness randevun ya da isteğin yok. Liste için: /fitness`);
+  const removed = new Set();
+  for (const x of before) {
+    if (await session.remove(x.ref).catch(() => false)) removed.add(String(x.ref));
+  }
+  const after = before.length ? await read() : before;
+  if (state.site && after) {
+    state.site.list = [...state.site.list.filter(x => !inDay(x)), ...after].sort((a, b) => a.startMs - b.startMs);
+  }
+  for (const x of before) {
+    const name = "<b>" + esc(slotLabel(slotAt(x.startMs, x.endMs))) + "</b>";
+    if (after?.some(y => String(y.ref) === String(x.ref) || y.startMs === x.startMs)) {
+      lines.push(`⚠️ ${name} hâlâ sitede görünüyor. İptal edilemedi.`);
+    } else if (!after || !removed.has(String(x.ref))) {
+      lines.push(`⚠️ ${name} için iptal doğrulanamadı. /fitness ile kontrol et.`);
+    } else {
+      lines.push(`🚫 ${name} iptal edildi` + (own.has(String(x.ref)) ? "" : " (siteden almıştın)"));
+    }
+  }
+  return lines;
 }
 
 const saveState = (kv, state) => kv.put(STATE_KEY, JSON.stringify(state));
@@ -226,6 +278,7 @@ const saveState = (kv, state) => kv.put(STATE_KEY, JSON.stringify(state));
 function prune(state, nowMs) {
   const today = dateKey(nowMs);
   let changed = false;
+  if (state.lastCancel && nowMs - state.lastCancel.at > 10 * MIN) { delete state.lastCancel; changed = true; }
   for (const key of Object.keys(state.slots)) {
     if (key.slice(0, 10) < today) { delete state.slots[key]; changed = true; }
   }
@@ -533,44 +586,21 @@ export async function cmdFitness(args, ctx) {
   }
 
   if (cmd.action === "cancel") {
-    const slots = state.rules
-      .filter((r) => (r.date ? r.date === cmd.date : r.wd === trParts(slotFor(cmd.date, r).startMs).wd))
-      .map((r) => slotFor(cmd.date, r));
-    if (cmd.date < dateKey(ctx.now)) return "Bu gün geçmişte kalıyor.";
-    // O gün sitede olan randevular da (siteden elle alınanlar) iptal edilir; bunun için site her seferinde okunur.
-    const dayStart = trToMs(...cmd.date.split("-").map(Number));
-    let session = null, onSite = null;
-    try {
-      session = await openSession(ctx.booked);
-      onSite = await session.list(Math.max(dayStart, ctx.now), dayStart + DAY).catch(() => null);
-    } catch { /* aşağıda bildirilir */ }
-    const ruleRefs = new Set(slots.map((s) => state.slots[s.key]?.ref).filter(Boolean).map(String));
-    const manual = (onSite ?? []).filter((x) => x.startMs > ctx.now && x.startMs >= dayStart && x.startMs < dayStart + DAY && !ruleRefs.has(String(x.ref)));
-    if (!slots.length && !manual.length) {
-      if (session) await session.close();
-      return onSite
-        ? "O gün için bir fitness randevun ya da isteğin yok. Liste için: /fitness"
-        : "O gün için bir isteğin yok. Sitedeki randevularına şu an ulaşamadım; siteden aldığın bir randevu varsa biraz sonra yeniden dener misin?";
-    }
+    const dates = cmd.dates ?? [cmd.date];
+    if (dates.some(d => d < dateKey(ctx.now))) return "Geçmiş tarih var. İptal işlemi yapılmadı.";
+    const session = await openSession(ctx.booked).catch(() => null);
     const lines = [];
-    for (const slot of slots) {
-      const ref = state.slots[slot.key]?.ref;
-      if (!ref) lines.push(`🚫 <b>${esc(slotLabel(slot))}</b> atlanacak`);
-      else if (session && await session.remove(ref).catch(() => false)) { lines.push(`🚫 <b>${esc(slotLabel(slot))}</b> iptal edildi`); siteDrop(state, ref); }
-      else lines.push(`⚠️ <b>${esc(slotLabel(slot))}</b> sitede iptal edilemedi, siteden kendin iptal etmen gerekiyor. Ben o günü yeniden almayacağım.`);
-      state.slots[slot.key] = { skip: true };
+    try {
+      for (const date of dates) lines.push(...await cancelDay(state, date, ctx.now, session));
+      state.lastCancel = { at: ctx.now, result: lines.join("\n") };
+      await saveState(ctx.kv, state);
+    } finally {
+      await session?.close();
     }
-    for (const x of manual) {
-      const label = esc(slotLabel(slotAt(x.startMs, x.endMs)));
-      if (await session.remove(x.ref).catch(() => false)) { lines.push(`🚫 <b>${label}</b> iptal edildi (siteden almıştın)`); siteDrop(state, x.ref); }
-      else lines.push(`⚠️ <b>${label}</b> sitede iptal edilemedi, siteden kendin iptal etmen gerekiyor.`);
-    }
-    if (session) await session.close();
-    state.rules = state.rules.filter((r) => r.date !== cmd.date);   // tek seferlik istek tamamen kalkar
-    await saveState(ctx.kv, state);
     return lines.join("\n");
   }
 
+  delete state.lastCancel;
   const retry = cmd.action === "retry";
   const rules = retry ? state.rules : (batch ?? [cmd]).map(c => c.rule);
   if (retry) {

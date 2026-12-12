@@ -483,3 +483,94 @@ test("fitness: geçersiz takvim günü başka güne taşınmaz", () => {
   assert.deepEqual(parseFitness("31.02.2027 13:00", NOW), { error: "format" });
   assert.deepEqual(parseFitness("iptal 31.11", NOW), { error: "format" });
 });
+
+function pairSite() {
+  return fakeSite({ existing: [14, 15, 16].map(d => ({
+    ref: "day" + d, startDate: "2026-12-" + d + "T10:00:00+0000", endDate: "2026-12-" + d + "T11:30:00+0000",
+  })) });
+}
+
+test("fitness: iki gün tek onayla iptal edilir, üçüncü güne dokunulmaz", async () => {
+  const site = pairSite(), ctx = chatCtx(site);
+  await handleMessage(msg("Pazartesi ve salı günkü fitness randevularımı iptal et."), ctx);
+  assert.match(ctx.sent.pop(), /Pazartesi 14\.12\.2026[\s\S]*Salı 15\.12\.2026/);
+  assert.equal(site.logins, 0);
+  await handleMessage(msg("evet"), ctx);
+  assert.match(ctx.sent.pop(), /Pazartesi .*iptal edildi[\s\S]*Salı .*iptal edildi/);
+  assert.deepEqual(site.reservations.map(r => r.ref), ["day16"]);
+  assert.equal(site.logins, 1);
+  assert.equal(site.signouts, 1);
+});
+
+test("fitness: salı olan randevu için sohbet modeli başarı uyduramaz", async () => {
+  const site = pairSite(), ctx = chatCtx(site);
+  ctx.ai.talk = async () => "Evet, iptal ettim.";
+  await handleMessage(msg("salı olan fitness randevumu iptal et"), ctx);
+  assert.match(ctx.sent.pop(), /Salı 15\.12\.2026.*iptal et/);
+  await handleMessage(msg("İptal ettin mi?"), ctx);
+  assert.match(ctx.sent.pop(), /onay|Onay/);
+  assert.equal(site.logins, 0);
+  await handleMessage(msg("evet"), ctx);
+  assert.match(ctx.sent.pop(), /Salı .*iptal edildi/);
+  await handleMessage(msg("iptal ettin mi?"), ctx);
+  assert.match(ctx.sent.pop(), /Son fitness iptal işleminin sonucu[\s\S]*Salı .*iptal edildi/);
+  ctx.now += 11 * MIN;
+  await handleMessage(msg("iptal ettin mi?"), ctx);
+  assert.doesNotMatch(ctx.sent.pop(), /iptal ettim|iptal edildi/);
+  assert.deepEqual(site.reservations.map(r => r.ref), ["day14", "day16"]);
+});
+
+test("fitness: DELETE başarılı görünse bile kalan randevuya başarı denmez", async () => {
+  const site = pairSite(), ctx = chatCtx(site);
+  ctx.booked.fetch = (url, init) => init.method === "DELETE" && url.endsWith("day15")
+    ? new Response("{}") : site.fetch(url, init);
+  await handleMessage(msg("/fitness iptal 14.12 ve 15.12"), ctx);
+  const out = ctx.sent.pop();
+  assert.match(out, /Pazartesi .*iptal edildi/);
+  assert.match(out, /Salı .*hâlâ/);
+  assert.deepEqual(site.reservations.map(r => r.ref), ["day15", "day16"]);
+});
+
+test("fitness: geçersiz ikinci tarih veya sınırlı onay toplu iptal başlatmaz", async () => {
+  const site = pairSite(), ctx = chatCtx(site);
+  await handleMessage(msg("/fitness iptal 14.12 31.11"), ctx);
+  await handleMessage(msg("Pazartesi ve salı fitness randevularımı iptal et"), ctx);
+  await handleMessage(msg("evet ama sadece salı"), ctx);
+  assert.equal(site.logins, 0);
+});
+
+test("fitness: ilk gün doğrulanamazsa ikinci gün yine işlenir, yinelenen gün bir kez silinir", async () => {
+  const site = pairSite(), ctx = chatCtx(site);
+  let lists = 0;
+  ctx.booked.fetch = (url, init) => {
+    if (init.method === "GET" && url.includes("Reservations/?") && ++lists === 2) throw Error("offline");
+    return site.fetch(url, init);
+  };
+  await handleMessage(msg("/fitness iptal pazartesi salı salı"), ctx);
+  const out = ctx.sent.pop();
+  assert.match(out, /Pazartesi .*doğrulanamadı/);
+  assert.match(out, /Salı .*iptal edildi/);
+  assert.equal(lists, 4);
+  assert.equal(site.signouts, 1);
+});
+
+test("fitness: ilk gün boş olsa da salı silinir, sonraki yeni saate randevu alınabilir", async () => {
+  const site = pairSite(), ctx = chatCtx(site);
+  site.reservations.shift();
+  await handleMessage(msg("/fitness iptal 14.12, 15.12"), ctx);
+  assert.match(ctx.sent.pop(), /Pazartesi .*yok[\s\S]*Salı .*iptal edildi/);
+  await handleMessage(msg("/fitness 15.12 11:30-13:00"), ctx);
+  assert.match(ctx.sent.pop(), /✅.*Salı 15.12 11:30–13:00/);
+  assert.equal(site.reservations.some(r => r.ref === "day15"), false);
+});
+
+test("fitness: iki haftalık kuralın yalnız seçilen günleri iptal olur", async () => {
+  const site = fakeSite(), ctx = chatCtx(site);
+  await handleMessage(msg("Her pazartesi ve salı 13:00-14:30 fitness randevusu al"), ctx);
+  await handleMessage(msg("/fitness iptal 14.12 15.12"), ctx);
+  assert.equal(ctx.sent.pop().match(/iptal edildi/g).length, 2);
+  ctx.now += 10 * MIN;
+  await runFitness(ctx);
+  assert.deepEqual(site.reservations.map(r => r.startDateTime.slice(0, 10)), ["2026-12-21", "2026-12-22"]);
+  assert.equal(stateOf(ctx).rules.length, 2);
+});

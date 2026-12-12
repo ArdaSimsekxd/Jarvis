@@ -6,7 +6,7 @@ import { noteTurn } from "./tanima.js";
 import { ask, askJson, looseJson } from "./ai.js";
 import { mentionedLine, mentionedStop, splitLine, stopCode } from "./bus.js";
 import { WEEKDAYS, WEEKDAY_KEYS, dateKey, esc, fmtDateTime, listNumber, plain, stems, trParts, trToMs } from "./logic.js";
-import { fitnessRequest, loadState } from "./fitness.js";
+import { cancelDays, fitnessRequest, loadState } from "./fitness.js";
 import { loadMemory, matchNotes, noteCaption, noteData, noteLine, pickNotes } from "./memory.js";
 import { DISTRICTS } from "./pharmacy.js";
 import { CHAT_TURNS, NO_COMMANDS, chatAnswer, chatParts, speakResults } from "./sohbet.js";
@@ -575,11 +575,41 @@ async function readJson(kv, key) {
   }
 }
 
+const cancelQuestion = /^(?:iptal ettin mi|iptal edildi mi|iptal oldu mu|iptal ettin mi acaba)[.!?]*$/;
+const cancelHelp = "İptal işlemi başlatmadım. Günleri açıkça yazar mısın? Örneğin “Pazartesi ve salı fitness randevularımı iptal et”.";
+
+// Günleri modelin tek bir tarihe indirmesine izin verme. Onayda tarihleri sabitle.
+function fitnessCancellation(text, now) {
+  const s = text.replace(/[.!?]+$/, "").replace(/\s+/g, " ").replace(/^lutfen /, "");
+  if (!/\b(?:fitness|spor salonu)\b/.test(s) || !/\biptal\b/.test(s)) return null;
+  const match = /^(.+?) (?:fitness(?:['’]i)?|spor salonu)(?: (?:randevu|rezervasyon)\w*)? iptal (?:et|eder misin|edebilir misin)(?: lutfen)?$/.exec(s);
+  if (!match) return { error: cancelHelp };
+  const input = match[1].replace(/\bgun(?:u|ku|undeki|lerini|unu)\b|\bolan\b/g, " ")
+    .replace(/\s+/g, " ").trim();
+  const days = cancelDays(input, now);
+  if (!days || days.some(day => dateKey(day) < dateKey(now))) return { error: cancelHelp };
+  return {
+    command: "fitness", args: "iptal " + days.map(dayArg).join(" "),
+    label: days.map(day => WEEKDAYS[trParts(day).wd] + " " + dayArg(day) + " fitness randevusunu iptal et").join("\n")
+      + "\nSeçilen günlerdeki tüm fitness randevuları ve bekleyen istekler kapsamda.",
+  };
+}
+
 // Onay bekleyen bir iş varsa ve mesaj "evet"/"hayır" ise sonucu döndürür; yoksa null (mesaj normal işlenir).
 export async function resolvePending(message, ctx, run) {
   const pending = await readJson(ctx.kv, PENDING_KEY);
   if (!pending) return null;
   await ctx.kv.delete(PENDING_KEY);   // başka bir şey yazıldıysa da bekleyen iş düşer
+  if (pending.command === "fitness" && /^iptal /.test(pending.args)) {
+    const s = plain(message).replace(/[.!?]+$/, "");
+    if (cancelQuestion.test(s)) return "Henüz iptal etmedim. Onay bekliyorum.\n" + await askConfirm(ctx, pending);
+    if (/^(?:evet|onay|onayla|onayliyorum|tamam|olur|yap|aynen)(?: lutfen)?$/.test(s)) {
+      return run({ command: "fitness", args: pending.args });
+    }
+    if (/^(?:hayir|iptal|vazgec|vazgectim|bosver|yok)$/.test(s)) return "Tamam, iptal işlemi yapmadım.";
+    if (/^(?:evet|onay|onayla|onayliyorum|tamam|olur|yap|aynen)\b/.test(s)) return cancelHelp;
+    return null;
+  }
   if (pending.fitnessDays) {
     const s = plain(message).replace(/[.,!?]/g, "").replace(/\s+/g, " ");
     const same = /^(\w+) gunu ?de (\w+) ile ayni (?:olacak sekilde |olsun )?simdi al (?:2|iki) randevuyu ?da$/.exec(s);
@@ -727,6 +757,18 @@ export async function converse(input, ctx, run, { context = "", quiet = false, s
   const confirmed = await resolvePending(message, ctx, run);
   if (confirmed !== null) return [confirmed];
   const text = plain(message);
+  if (!context && cancelQuestion.test(text)) {
+    const { lastCancel } = await loadState(ctx.kv);
+    if (lastCancel?.result && ctx.now >= lastCancel.at && ctx.now - lastCancel.at < 10 * 60000) {
+      return ["Son fitness iptal işleminin sonucu\n" + lastCancel.result + "\nGüncel liste için /fitness yaz."];
+    }
+    return ["Hangi işlemi kastettiğini doğrulayamıyorum. Fitness randevularının güncel listesi için /fitness yaz."];
+  }
+  const cancellation = !context && fitnessCancellation(text, ctx.now);
+  if (cancellation) {
+    if (cancellation.error) return [cancellation.error];
+    return [await askConfirm(ctx, cancellation)];
+  }
   const fitness = !context && !skip.includes("fitness_ekle") && fitnessRequest(message, ctx.now);
   if (fitness) {
     if (fitness.error) return [fitness.error];
@@ -805,6 +847,7 @@ export async function converse(input, ctx, run, { context = "", quiet = false, s
       && /\b(al|ayarla|alir misin|rezerve et)\b/.test(text)) {
     return ["Randevu işlemi başlatmadım. Günleri ve saatleri örneğin “Pazartesi ve salı 13:00-14:30 fitness randevusu al” şeklinde yazar mısın?"];
   }
+  if (actions.some(a => a.ad === "fitness_iptal") && (context || actions.length !== 1)) return [cancelHelp];
   const note = await followupNote(ctx, plan, actions, context);
   const withNote = (list) => (note ? [...list, note] : list);
   const steps = toSteps(actions, ctx.now, message);
