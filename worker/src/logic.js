@@ -475,6 +475,7 @@ export const HELP = [
   "Fotoğraf ve bağlantı da gönderebilirsin; hafızana kaydederim.",
   "",
   "<b>Komutlar</b>",
+  "/gunum — ders, fitness, teslim ve hatırlatmalar (yarın için /gunum yarın)",
   "/odevler — bekleyen ve geciken ödevler",
   "/notlar — son girilen notlar",
   "/dersler — bugünün dersleri (ya da: <code>/dersler yarın</code>, <code>/dersler salı</code>)",
