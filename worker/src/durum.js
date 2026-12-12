@@ -59,6 +59,33 @@ function ago(ms, now) {
 // Sessiz saatlerde (00:00–07:00) Canvas kontrolü başlatılmaz; bu yüzden o aralıkta ve hemen sonrasında gecikme sayılmaz.
 const late = (at, now) => now - at > LATE_MS && !isQuiet(now) && !isQuiet(now - LATE_MS);
 
+const ALERT_KEY = "saglik:canvas";
+
+// Son tamamlanan işin durumunu /durum ile aynı eşikten değerlendir.
+// Zamanlayıcı çalışır durumda olsa bile GitHub tarafındaki iş gecikebilir.
+export async function checkNotifications(ctx) {
+  if (!ctx.runs || trParts(ctx.now).mm % 10 !== 8 || isQuiet(ctx.now) || isQuiet(ctx.now - LATE_MS)) return;
+  const { run } = await ctx.runs("canvas.yml");
+  if (!Number.isFinite(run?.at) || run.at > ctx.now) return;
+
+  const delayed = late(run.at, ctx.now);
+  const failed = RESULT[run.conclusion] === "❌";
+  if (!delayed && !failed && run.conclusion !== "success") return;
+
+  const active = await ctx.kv.get(ALERT_KEY) === "1";
+  if (active === (failed || delayed)) return;
+  if (active) {
+    if (await ctx.send("✅ Canvas ve mail iş akışı yeniden başarıyla tamamlandı.") !== false) {
+      await ctx.kv.delete(ALERT_KEY);
+    }
+    return;
+  }
+
+  const issue = failed ? "hata verdi" : "gecikti";
+  const text = `⚠️ Canvas ve mail iş akışı ${issue}. Son tamamlanan çalışma ${ago(run.at, ctx.now)} başladı. Bildirimler gecikebilir. Ayrıntılar için /durum yaz.`;
+  if (await ctx.send(text) !== false) await ctx.kv.put(ALERT_KEY, "1");
+}
+
 function jobLine(job, run, now) {
   if (!run) return `▫️ ${job.name}: henüz hiç çalışmamış`;
   let line = `${RESULT[run.conclusion] ?? "▫️"} ${job.name}: ${when(run.at, now)}`;

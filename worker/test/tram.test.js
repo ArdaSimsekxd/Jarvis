@@ -104,13 +104,13 @@ test("tramvay: konumla en yakın durak, otobüsten önce", async () => {
   assert.deepEqual(nearestTram(await loadTramIndex(ctx.kv), { lat: 38.7, lon: 35.2 }), []);
 });
 
-test("tramvay: arka plan yenilemesi yalnızca dakika 5'te ve eskiyince", async () => {
+test("tramvay: arka plan yenilemesi yalnızca dakika 6'da ve eskiyince", async () => {
   const ctx = fakeCtx();
   ctx.now = trToMs(2026, 11, 22, 21, 0);
   assert.deepEqual(await crawlTram(ctx), { skipped: true });
-  ctx.now = trToMs(2026, 11, 22, 21, 5);
+  ctx.now = trToMs(2026, 11, 22, 21, 6);
   assert.deepEqual(await crawlTram(ctx), { stops: 5 });
-  ctx.now = trToMs(2026, 11, 22, 21, 15);
+  ctx.now = trToMs(2026, 11, 22, 21, 16);
   assert.deepEqual(await crawlTram(ctx), { fresh: true });
   assert.equal(ctx.calls.length, 6);
 });
