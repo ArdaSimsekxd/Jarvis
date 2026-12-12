@@ -398,6 +398,12 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
 .mailtext { margin-top: 10px; padding: 4px 0 4px 14px; border-left: 2px solid var(--sig-line); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.6; max-height: 60vh; overflow-y: auto; animation: rise .4s var(--out); }
 
 /* bilgisayar: tuş takımı */
+#welcomeCard { max-width: 390px; margin: 10px auto 0; text-align: left; padding: 10px 12px; background: var(--cell); border-left: 2px solid var(--sig); font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+#welcomeCard strong { color: var(--sig); }
+#welcomeClose { float: right; margin-left: 8px; }
+#welcomeEvent { white-space: pre-line; color: var(--text-2); }
+#welcomeTask { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+#welcomeToggle[aria-pressed=true] { color: var(--sig); }
 .pcbox { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; padding: 13px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); font: 600 13px var(--hud); letter-spacing: .12em; text-transform: uppercase; }
 .actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); }
 .actions button { min-height: 62px; border: 0; border-radius: 0; background: var(--bg); font-size: 12.5px; letter-spacing: .16em; text-transform: uppercase; }
@@ -523,7 +529,8 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
   .halo { transition: filter .5s var(--ease); }
   .cstate { transition: color .3s var(--ease), filter .5s var(--ease); }
   body.jmove .halo, body.jmove .cstate { filter: opacity(0); transition: none; }
-  body[data-side] #guideNow { visibility: hidden; }
+  #welcomeCard { max-height: 22vh; overflow-y: auto; }
+  body[data-side] #welcomeCard, body[data-side] #guideNow { visibility: hidden; }
   body[data-side] .greet, body[data-side] .date { filter: opacity(0); transition: filter .2s var(--ease); }
   .sheet { left: 0; right: var(--sidew); background: var(--side); border-right: 1px solid var(--line-2); box-shadow: 24px 0 48px rgba(0, 0, 0, .3); }
   body[data-sheet=r] .sheet { left: var(--sidew); right: 0; border-right: 0; border-left: 1px solid var(--line-2); box-shadow: -24px 0 48px rgba(0, 0, 0, .3); }
@@ -614,6 +621,12 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
         </button>
         <p class="greet" id="greet">Sistemler hazırlanıyor</p>
         <div class="date" id="date"></div>
+        <aside id="welcomeCard" class="hidden" aria-live="polite">
+          <button type="button" id="welcomeClose" class="mini" aria-label="Karşılamayı kapat">Kapat</button>
+          <strong>Tekrar hoş geldin</strong>
+          <div id="welcomeTask"></div>
+          <div id="welcomeEvent"></div>
+        </aside>
         <button class="mini" id="guideNow" type="button">Şimdi ne yapayım?</button>
       </div>
       <div class="deck" id="deck">
@@ -655,6 +668,8 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
         </section>
         <section class="panel" id="s-yemek"><h2>Yemekhane</h2><div id="menu"></div></section>
         <section class="panel" id="s-pc"><h2>Bilgisayar</h2>
+          <button type="button" class="mini wide" id="welcomeToggle" aria-pressed="false">Bağlanınca karşıla · Kapalı</button>
+          <p class="toast">Bu tarayıcıda açıkken günde bir kez son işini ve sıradaki etkinliği gösterir.</p>
           <div class="pcbox"><span class="dot" id="pcDot"></span><span id="pcText">Bilinmiyor</span></div>
           <div class="actions">
             <button type="button" data-is="kilitle">Kilitle</button>
@@ -2041,11 +2056,62 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
     box.appendChild(ul);
   }
 
+  // Yalnızca bu tarayıcıda açılır. Günlük gösterim hakkı bütün panellerde ortaktır.
+  var welcomeKey = "jarvis-pc-welcome", welcomeOn = false, welcomeBusy = false, welcomeTimer;
+  try { welcomeOn = localStorage.getItem(welcomeKey) === "1"; } catch (e) {}
+  function welcomeLabel() {
+    $("welcomeToggle").textContent = "Bağlanınca karşıla · " + (welcomeOn ? "Açık" : "Kapalı");
+    $("welcomeToggle").setAttribute("aria-pressed", String(welcomeOn));
+  }
+  function hideWelcome() {
+    clearTimeout(welcomeTimer);
+    $("welcomeCard").classList.add("hidden");
+    $("welcomeTask").textContent = $("welcomeEvent").textContent = "";
+  }
+  function welcomeVisible() {
+    return welcomeOn && pcOnline && key && !document.hidden && !$("app").classList.contains("hidden") &&
+      view === "chat" && (wide() || mode === "panel");
+  }
+  function maybeWelcome() {
+    if (!welcomeVisible() || welcomeBusy || !lastData || !lastData.pc || !lastData.pc.welcome) return;
+    welcomeBusy = true;
+    fetch("/panel/welcome", { method: "POST", headers: { Authorization: "Bearer " + key }, cache: "no-store" })
+      .then(function (res) { return res.ok ? res.json() : null; })
+      .then(function (result) {
+        if (!result) return;
+        if (lastData.pc) lastData.pc.welcome = false;
+        if (!result.show || !welcomeVisible()) return;
+        var now = Date.now(), items = lastData.aklimda || [];
+        var task = items[items.length - 1];
+        var events = lastData.dayFlow || [];
+        var current = events.find(function (e) { return e.at <= now && now < e.end; });
+        var next = events.find(function (e) { return e.at > now; });
+        var lines = [];
+        if (current) lines.push("Şu an · " + current.title + " · " + fTime.format(current.end) + " bitiş");
+        if (next) lines.push("Sırada · " + fTime.format(next.at) + " " + next.title);
+        $("welcomeTask").textContent = task ? "Aklımda · " + task.text : "Aklımda listesinde açık iş görünmüyor.";
+        $("welcomeEvent").textContent = lines.join("\n") || "Bugün sırada başka kayıt görünmüyor.";
+        if (!lastData.canvas) $("welcomeEvent").textContent += "\nCanvas bilgileri eksik olabilir.";
+        $("welcomeCard").classList.remove("hidden");
+        welcomeTimer = setTimeout(hideWelcome, 120000);
+      })
+      .catch(function () {})
+      .finally(function () { welcomeBusy = false; });
+  }
+  $("welcomeClose").addEventListener("click", hideWelcome);
+  $("welcomeToggle").addEventListener("click", function () {
+    welcomeOn = !welcomeOn;
+    try { localStorage.setItem(welcomeKey, welcomeOn ? "1" : "0"); } catch (e) {}
+    welcomeLabel();
+    if (welcomeOn) { maybeWelcome(); load(); } else hideWelcome();
+  });
+  welcomeLabel();
   var pcOnline = false, pcState = null;
   function renderPc(data) {
     var pc = data.pc;
     pcState = pc;
     pcOnline = Boolean(pc && pc.online);
+    if (!pcOnline) hideWelcome();
     $("pcDot").className = "dot " + (pcOnline ? "on" : "off");
     $("dotPc").className = "dot " + (pcOnline ? "on" : "off");
     deckPc(pc);
@@ -2059,6 +2125,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
     renderLessons(data);
     renderHomework(data); renderUpcoming(data); renderReminders(data); renderAklimda(data); renderAni(data); renderMails(data); renderMenu(data); renderPc(data);
     renderDeck(data);
+    maybeWelcome();
     setCloud(data.voices);
     $("foot").textContent = "Son güncelleme " + fTime.format(new Date()) + " · 3 dakikada bir yenilenir";
   }
@@ -2425,7 +2492,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
     }
     Array.prototype.forEach.call(document.querySelectorAll(".cell[data-go]"), function (c) { c.classList.toggle("on", c.getAttribute("data-go") === v); });
     if ($("sys").open) $("sys").open = false;
-    if (v === "chat") { $("back").classList.remove("unread"); keepBottom(); core.wake(); }
+    if (v === "chat") { maybeWelcome(); $("back").classList.remove("unread"); keepBottom(); core.wake(); }
     else if (v === "log") { document.querySelector(".field").classList.remove("unread"); stick = true; keepBottom(); }
     else $("sheet").scrollTop = 0;
     if (push) {
@@ -2449,6 +2516,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
   function setMode(m) {
     if (m === mode) return;
     mode = m;
+    if (mode === "panel") maybeWelcome();
     document.body.setAttribute("data-mode", m);
     $("mPanel").classList.toggle("on", m === "panel");
     $("mTalk").classList.toggle("on", m === "konusma");
@@ -3161,7 +3229,12 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
       try { d = JSON.parse(ev.data); } catch (e) { return; }
       if (d.tip === "yenile") load();
       if (d.tip === "bulundu") note("Telefon bulundu, bildirimler durdu.");
-      if (d.tip === "pc") renderPc({ pc: { paired: true, online: d.online } });
+      if (d.tip === "pc") {
+        renderPc({ pc: { paired: true, online: d.online } });
+        if (d.online && welcomeOn && !document.hidden) {
+          if (loading) refreshAfterConnect = true; else load();
+        }
+      }
     };
     sock.onclose = function () {
       isLive = false;
@@ -3267,7 +3340,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
       .catch(function () { restoring = false; gate(text); });
   }
 
-  var loading = false;
+  var loading = false, refreshAfterConnect = false;
   function load() {
     if (!key) return restore();
     if (loading) return;
@@ -3295,7 +3368,10 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
         if ($("app").classList.contains("hidden")) waiting();
         if (!document.hidden) retryLater();   // gizliyken beklenir; sayfaya dönülünce visibilitychange yükler
       })
-      .then(function () { loading = false; });
+      .then(function () {
+        loading = false;
+        if (refreshAfterConnect) { refreshAfterConnect = false; if (!document.hidden) load(); }
+      });
   }
 
   Array.prototype.forEach.call(document.querySelectorAll(".actions button"), function (b) {

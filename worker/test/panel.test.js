@@ -1143,3 +1143,47 @@ test("Şimdi ne yapayım düğmesi taslağı değiştirmeden sohbete tek soru g�
   assert.equal(input.value, "Yarım kalan mesajım");
   assert.equal(v.page.el("guideNow").disabled, false);
 });
+
+test("karşılama için giriş gerekir, gövdeden PC komutu verilemez", async () => {
+  const { ctx, sent } = panelCtx();
+  const post = key => handlePanel(req("/panel/welcome", { method: "POST", key, body: { is: "uyku" } }), ctx, SRC);
+  assert.equal((await post()).status, 401);
+  assert.equal(sent.length, 0);
+  assert.deepEqual(await (await post("dogru-anahtar")).json(), { show: false });
+  assert.deepEqual(sent, [["welcome", undefined]]);
+});
+
+test("karşılama isteğe bağlıdır, açık işi ve programı gösterir, kapatılabilir", async () => {
+  const { ctx } = panelCtx();
+  const data = await buildPanel(ctx, SRC);
+  const now = Date.now();
+  data.pc.welcome = true;
+  data.aklimda = [{ text: "İlk" }, { text: "<Son iş>" }];
+  data.dayFlow = [{ at: now - H, title: "Geçti" }, { at: now - H, end: now + H, title: "Ders" },
+    { at: now + 2 * H, title: "Fitness" }];
+  let claims = 0;
+  const page = runPage({ stored: "dogru-anahtar", fetch: async url => {
+    if (url === "/panel/welcome") return Response.json({ show: ++claims === 1 });
+    return Response.json(url === "/panel/api" ? data : {});
+  } });
+  const tap = id => page.el(id).listeners.click[0]();
+  await settle();
+  assert.equal(claims, 0);
+  page.doc.hidden = true;
+  tap("welcomeToggle");
+  await settle();
+  assert.equal(claims, 0);
+  page.doc.hidden = false;
+  tap("refresh");
+  await settle();
+  assert.equal(claims, 1);
+  assert.equal(page.store.get("jarvis-pc-welcome"), "1");
+  assert.equal(page.el("welcomeTask").textContent, "Aklımda · <Son iş>");
+  assert.match(page.el("welcomeEvent").textContent, /Şu an.*Ders[^]*Sırada.*Fitness/);
+  assert.ok(!page.el("welcomeCard").classList.contains("hidden"));
+  tap("welcomeClose");
+  assert.ok(page.el("welcomeCard").classList.contains("hidden"));
+  assert.equal(page.el("welcomeTask").textContent, "");
+  tap("welcomeToggle");
+  assert.equal(page.store.get("jarvis-pc-welcome"), "0");
+});
