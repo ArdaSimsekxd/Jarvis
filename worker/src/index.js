@@ -18,6 +18,7 @@ import { cmdIslemler, historyQuestion, withJournal } from "./islemler.js";
 import { cmdGunum, cmdSimdi, nowQuestion } from "./gunum.js";
 import { cmdGoal, goalRequest } from "./hedef.js";
 import { cmdResume, resumeRequest } from "./resume.js";
+import { cmdDayEnd, dayEndRequest } from "./gunsonu.js";
 import { cmdCalisma } from "./study_review.js";
 import { checkCargo, cmdKargo } from "./cargo.js";
 import { cmdEczane } from "./pharmacy.js";
@@ -657,6 +658,10 @@ async function processMessage(message, ctx) {
     await ctx.send(`🎙 <i>${esc(text.slice(0, 500))}</i>`);   // ne duyduğunu göster: yanlış anlaşıldıysa hemen görülür
   }
   const cmd = parseCommand(text);
+  if (cmd ? cmd.command === "gunsonu" : dayEndRequest(text)) {
+    const canvas = ctx.canvas ? path => withTimeout(ctx.canvas(path), 4000) : null;
+    return void await deliver(ctx, [await cmdDayEnd({ ...ctx, canvas })]);
+  }
   if (!cmd && muteRequest(text)) return void await deliver(ctx, [await muteToday(ctx)]);
   const decision = decisionRequest(text, cmd);
   if (decision) {

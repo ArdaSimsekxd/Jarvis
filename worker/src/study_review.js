@@ -1,13 +1,17 @@
 import { dateKey, plain } from "./logic.js";
 
+export function validStudyIds(ids) {
+  return Array.isArray(ids) && ids.length > 0 && ids.length <= 3 && new Set(ids).size === ids.length &&
+    ids.every(id => typeof id === "string" && /^\d+:\d+$/.test(id));
+}
+
 // Numaralar akşam mesajındaki sırayı izler. Her cevap bir öncekinin yerini alır.
 export async function cmdCalisma(args, ctx) {
   const day = dateKey(ctx.now);
   const answer = plain(args);
   try {
     const ids = JSON.parse(await ctx.kv.get("study:review:" + day));
-    if (!Array.isArray(ids) || !ids.length || ids.length > 3 || new Set(ids).size !== ids.length ||
-        ids.some(id => typeof id !== "string" || !/^\d+:\d+$/.test(id))) {
+    if (!validStudyIds(ids)) {
       return "Bugüne ait akşam çalışma listesi yok. Liste geldikten sonra yanıtlayabilirsin.";
     }
     let selected = [];
