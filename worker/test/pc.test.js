@@ -384,3 +384,36 @@ test("panel sohbetinin ortak geçmişi saklanır, sınırlıdır ve silinir", as
   await internal(hub, "chatclear");
   assert.deepEqual(await internal(hub, "chatget"), { log: [] });
 });
+
+test("karşılama: eşzamanlı paneller, yeniden bağlanma ve Türkiye gece yarısı", async t => {
+  const { hub, state } = await pairedHub();
+  state.data.delete("announce");
+  state.sockets.push(fakeSocket(hub, () => null));
+  let queue = Promise.resolve();
+  state.storage.transaction = fn => queue = queue.then(() => fn(state.storage));
+  let now = trToMs(2026, 12, 31, 23, 59);
+  t.mock.method(Date, "now", () => now);
+  const connect = flag => hub.connected(new Request("https://pc/pc/connect", {
+    headers: flag == null ? {} : { "X-Jarvis-Start": flag },
+  }));
+  const claim = () => internal(hub, "welcome");
+  await connect("1");
+  assert.equal((await internal(hub, "status")).welcome, true);
+  assert.equal((await Promise.all([claim(), claim()])).filter(x => x.show).length, 1);
+  await connect("0");
+  await connect("1");
+  assert.equal((await claim()).show, false);
+  now += 60000;
+  await connect("0");
+  assert.equal((await claim()).show, false, "ağ kesintisi yeni gün başlatmaz");
+  await connect("1");
+  const ws = state.sockets.pop();
+  assert.equal((await claim()).show, false, "bilgisayar kapalıyken tüketilmez");
+  state.sockets.push(ws);
+  assert.equal((await claim()).show, true);
+  now += 86400000;
+  await connect(null);
+  assert.equal((await claim()).show, true, "eski ajan");
+  await connect(null);
+  assert.equal((await claim()).show, false);
+});

@@ -1,7 +1,7 @@
 // Bilgisayarı yöneten Jarvis. Windows'ta arka planda çalışan küçük program (pc/jarvis_pc.py), bu dosyadaki
 // Durable Object'e (PcHub) WebSocket ile bağlanır. Bot bir iş gönderir, program yapar ve sonucu yazar.
 // Program bağlantıyı kendisi açtığı için modemde ayar gerekmez. Yalnızca programın tanıdığı işler yapılır.
-import { esc, isQuiet, plain, trParts } from "./logic.js";
+import { dateKey, esc, isQuiet, plain, trParts } from "./logic.js";
 import { PANEL_KEY } from "./panel.js";
 import { addUse } from "./kota.js";
 import { makeVapidKeys, sendPush, trustedEndpoint } from "./webpush.js";
@@ -311,6 +311,7 @@ export class PcHub {
     if (op === "unpair") {
       const had = Boolean(await storage.get("token"));
       await storage.delete("token");
+      await storage.delete("pcStartDay");
       this.closeAll(4001, "bağlantı kaldırıldı");
       return { paired: had };
     }
@@ -443,9 +444,23 @@ export class PcHub {
       return { paired, online };
     }
     if (op === "where") return { where: (await storage.get("where")) ?? null, lost: Boolean((await storage.get("lost"))?.on) };
+    if (op === "welcome") {
+      // Aynı anda iki panel açılsa bile yalnız bir tanesi bugünün kartını alır.
+      if (!this.sockets().length) return { show: false };
+      const day = dateKey(Date.now());
+      return storage.transaction(async tx => {
+        if (!(await tx.get("token")) || await tx.get("pcStartDay") !== day ||
+            await tx.get("pcWelcomeDay") === day) return { show: false };
+        await tx.put("pcWelcomeDay", day);
+        return { show: true };
+      });
+    }
     if (op === "status") {
       await this.dropOldFiles();
-      return { paired: Boolean(await storage.get("token")), online: this.sockets().length > 0 };
+      const paired = Boolean(await storage.get("token")), online = this.sockets().length > 0;
+      const day = dateKey(Date.now());
+      const welcome = paired && online && await storage.get("pcStartDay") === day && await storage.get("pcWelcomeDay") !== day;
+      return { paired, online, ...(welcome ? { welcome: true } : {}) };
     }
     if (op === "send") {
       if (!(await storage.get("token"))) return { paired: false };
@@ -507,6 +522,11 @@ export class PcHub {
   // Bilgisayar bağlandı: yaklaşık yeri saklanır (kayıp modu için), kayıp modu açıksa rapor kurulur.
   async connected(request) {
     const storage = this.state.storage;
+    // Eski ajanlar başlangıç bilgisini göndermez. Onlarda günün ilk bağlantısı esas alınır.
+    if (request.headers.get("X-Jarvis-Start") !== "0") {
+      const day = dateKey(Date.now());
+      if (await storage.get("pcStartDay") !== day) await storage.put("pcStartDay", day);
+    }
     this.broadcast({ tip: "pc", online: true });
     const where = parseWhere(request.headers.get(WHERE_HEADER));
     if (where) await storage.put("where", { ...where, at: Date.now() });

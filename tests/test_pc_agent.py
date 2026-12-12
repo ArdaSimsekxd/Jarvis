@@ -3,6 +3,7 @@ import os
 import tempfile
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 SPEC = importlib.util.spec_from_file_location("jarvis_pc", Path(__file__).resolve().parent.parent / "pc" / "jarvis_pc.py")
@@ -30,6 +31,30 @@ class HelpersTest(unittest.TestCase):
         self.assertTrue(pc.USER_AGENT.startswith("JarvisPC/"))
         source = Path(pc.__file__).read_text(encoding="utf-8")
         self.assertEqual(source.count("urllib.request.Request("), source.count('"User-Agent": USER_AGENT'))
+
+    def test_only_first_successful_connection_marks_agent_start(self):
+        flags = []
+        socket = mock.MagicMock()
+        socket.__enter__.return_value.recv.side_effect = OSError("offline")
+
+        def connect(url, **opts):
+            flags.append(opts["additional_headers"]["X-Jarvis-Start"])
+            if len(flags) == 1:
+                raise OSError("offline")
+            return socket
+
+        kernel = mock.Mock()
+        kernel.GetLastError.return_value = 0
+        modules = {"websockets.sync.client": mock.Mock(connect=connect)}
+        with (mock.patch.dict("sys.modules", modules),
+              mock.patch("ctypes.windll", mock.Mock(kernel32=kernel), create=True),
+              mock.patch.object(pc, "load_config", side_effect=[
+                  {"server": "https://test", "token": token} for token in ["a", "a", "a", "b"]] + [None]),
+              mock.patch.object(pc.threading, "Thread"),
+              mock.patch.object(pc.time, "sleep"),
+              mock.patch.object(pc, "log")):
+            pc.run_agent()
+        self.assertEqual(flags, ["1", "1", "0", "1"])
 
     def test_volume(self):
         self.assertEqual(pc.volume_presses("40"), [("ses_kis", 50), ("ses_ac", 20)])

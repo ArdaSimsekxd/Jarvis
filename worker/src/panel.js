@@ -253,7 +253,7 @@ export async function buildPanel(ctx, src) {
     ...data,
     dayFlow: dayFlow(data.lessons.today, dayFitness, data.reminders, canvas.homework, now),
     mails: mergeMailCards(data.mails, canvas.ann),
-    pc: pc ? { paired: Boolean(pc.paired), online: Boolean(pc.online) } : null,
+    pc: pc ? { paired: Boolean(pc.paired), online: Boolean(pc.online), ...(pc.welcome ? { welcome: true } : {}) } : null,
     voices: ctx.tts ? CLOUD_VOICES : [],   // Google sesleri (anahtar varsa); yoksa panel telefonun sesini kullanır
   };
 }
@@ -707,6 +707,12 @@ export async function handlePanel(request, ctx, src) {
     if (!ctx.pc) return json({ text: "Bildirimler bu kurulumda yok." });
     if (path === "/panel/found") return json(await ctx.pc.call("findstop"));
     return json({ text: findText(await ctx.pc.call("find")) });
+  }
+  if (path === "/panel/welcome" && request.method === "POST") {
+    if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
+    if (!ctx.pc) return json({ show: false });
+    const result = await ctx.pc.call("welcome").catch(() => null);
+    return json({ show: result?.show === true });
   }
   if (path === "/panel/pc" && request.method === "POST") {
     if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);

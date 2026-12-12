@@ -76,6 +76,12 @@ Jarvis güncel bilgi için internette arar: "yarın Kayseri'den Ankara'ya otobü
 
 ## Bilgisayar (Windows)
 
+**Günlük karşılama** için panelde **Bilgisayar → Bağlanınca karşıla** seçeneğini aç. Varsayılan olarak kapalıdır. Tercih bu tarayıcıda saklanır. Windows ajanı bağlandığında, etkinleştirdiğin panellerden ana ekranı görünür olan ilkinde bir kart çıkar. Paneli sonradan açarsan bilgisayar hâlâ çevrimiçiyken aynı gün görebilirsin. Bu özellik tarayıcıyı açmaz, Telegram mesajı veya anlık bildirim göndermez.
+
+Kart, Aklımda listesine en son eklenmiş açık işi ve bugünün akışındaki mevcut ve sıradaki kaydı gösterir. Pencereleri ya da açık dosyaları taramaz. Panelin mevcut önbelleğini kullanır. Kapatabilir veya iki dakika sonra kendiliğinden gizlenmesini bekleyebilirsin. Türkiye saatiyle aynı gün içinde tek gösterim hakkı vardır.
+
+Windows ajanının 5. sürümü başlangıç ile ağ kesintisi sonrası yeniden bağlanmayı ayırır. Önceki sürümlerde günün ilk bağlantısı başlangıç sayılır. Güncellemek için değişiklik yayımlandıktan sonra `/pc bağla` ile yeni dosyayı kur. Eski ajan çalışıyorsa bir sonraki Windows oturumunda yeni sürüm devreye girer.
+
 Jarvis Windows bilgisayarını Telegram'dan yönetebilir: "bilgisayarı kilitle", "sesi 30 yap", "Spotify'ı aç", "ekranın fotoğrafını at", "indirilenlerdeki son dosyayı gönder" ya da `/pc kilitle`, `/pc ekran`, `/pc ses 30`, `/pc aç spotify`, `/pc dosyalar`. Bütün liste: `/pc yardım`.
 
 **Kurulum (bir kez):**
