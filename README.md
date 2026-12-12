@@ -22,6 +22,12 @@ Küçük ajanlardan oluşan kişisel asistan. Bütün ajanlar Telegram'dan telef
 
 ## Konuşarak kullanmak
 
+**Gün sonu** için “Jarvis, günü kapatalım” de veya `/gunsonu` yaz. Türkiye tarihine göre bugünkü çalışma planını, haftalık kişisel hedefini ve varsa `/devam` ile kaydettiğin açık adımı tek yanıtta görürsün. Özet bilgisayarını kapatmaz, takvimine iş eklemez.
+
+- Akşam listesindeki numaralar korunur. Bitirdiklerini `/calisma 1 3`, `/calisma hepsi` veya `/calisma hiçbiri` ile bildirip özeti yeniden açabilirsin. Yanıt vermediğin çalışmaların durumu bilinmiyor olarak gösterilir.
+- Jarvis, planındaki en fazla üç ödevin adını ve teslim bilgisini Canvas üzerinden kontrol eder. Çalışmayı bitirdiğini bildirmen teslim kaydını değiştirmez. Canvas'a ulaşılamazsa kayıtlı yanıtların yine gösterilir.
+- Kişisel adımı `/hedef bitti` ile işaretleyebilirsin. Önceki gün tamamlanan proje adımı bugünden ayrı gösterilir.
+
 **Haftalık kişisel hedef** seçmek için bir proje veya alışkanlık belirle. Her hafta tek bir hedef etkin olabilir. Jarvis eski hedefleri pazartesi Türkiye saatiyle 00.00'da önerilerden çıkarır.
 
 - Proje için “Haftalık hedefim cüzdan yapmak, ilk adımım kalıbı çizmek” de veya `/hedef kaydet Cüzdan yap | Kalıbı çiz` yaz.

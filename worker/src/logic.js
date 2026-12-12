@@ -490,6 +490,7 @@ export const HELP = [
   "Fotoğraf ve bağlantı da gönderebilirsin; hafızana kaydederim.",
   "",
   "<b>Komutlar</b>",
+  "/gunsonu — bugünkü çalışmalarını, kişisel hedefini ve kaldığın yeri gör",
   "/hedef — haftalık hedefini gör veya seç (ör. /hedef günlük Kitap oku | 10 sayfa oku)",
   "/karar — seçenekleri birlikte değerlendir (ör. /karar Staj mı, yaz okulu mu?)",
   "/devam — kaldığın yeri gör, /devam kaydet … ile ekle, /devam güncelle … ile değiştir, /devam bitti ile tamamla",
