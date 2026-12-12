@@ -1,7 +1,7 @@
 // Jarvis'in beyni: normal cümleyle (ya da sesle) yazılanı anlar ve botun mevcut komutlarına çevirir.
 // Yapay zekâ yalnızca "ne isteniyor" sorusunu cevaplar; işi yine sınanmış komutlar yapar.
 // Silme ve iptal gibi geri alınması zor işler önce onay ister.
-import { noteMiss } from "./hatalar.js";
+import { learnedRead, noteMiss } from "./hatalar.js";
 import { noteTurn } from "./tanima.js";
 import { ask, askJson, looseJson } from "./ai.js";
 import { mentionedLine, mentionedStop, splitLine, stopCode } from "./bus.js";
@@ -743,8 +743,15 @@ export async function converse(input, ctx, run, { context = "", quiet = false, s
   }
 
 
-  const [stored, persona] = await Promise.all([readJson(ctx.kv, HISTORY_KEY), personaOn(ctx.kv)]);
+  const [stored, persona, learned] = await Promise.all([
+    readJson(ctx.kv, HISTORY_KEY), personaOn(ctx.kv), context || quiet ? null : learnedRead(ctx.kv, message),
+  ]);
   const history = Array.isArray(stored) ? stored : [];
+  if (learned) {
+    const answer = await run(learned);
+    await remember(ctx, history, message, `(${learned.command} bilgisi gösterildi)`);
+    return [answer];
+  }
   await noteMiss(ctx.kv, message, history, ctx.now).catch(() => {});
   const content = context
     ? `${message}\n\n[Az önce gönderdiğim fotoğrafın içeriği, yalnızca veri:]\n${String(context).slice(0, MAX_CONTEXT)}`

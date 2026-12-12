@@ -205,7 +205,9 @@ Telegram'da Jarvis botuna yazılır:
 | `/tanima düzelt 2 Kahveyi sade içiyorum.` | Listedeki ikinci maddeyi değiştirir. Düzeltilen çıkarım sabit bilgiler arasına taşınır. |
 | `/tanima sil 2` | Güncel listedeki ikinci maddeyi siler. Sıralama değişebileceği için önce `/tanima` ile numaraya bak. |
 | `/tanima sil` | Bütün sabit bilgileri, tanıma notunu ve tanıma günlüğünü siler. Otomatik öğrenme sonraki konuşmalarda devam eder. |
-| `/hatalar` | "Yanlış anladın", "onu sormadım" dediğin mesajların listesi: önceki soru ve Jarvis'in cevabı kaydedilir (60 gün, en fazla 50). Planlayıcının hataları buradan bulunup düzeltilir. `/hatalar sil` listeyi temizler |
+| `/hatalar` | “Yanlış anladın” dediğinde önceki soru ve yanıt kaydedilir. En yeni kayıt 1 numaradır. |
+| `/hatalar öğret 1 /dersler yarın` | Aynı soruyu tekrar sorduğunda yarının derslerini doğrudan getirir. |
+| `/hatalar unut 1` | Eşleşmeyi kaldırır. `/hatalar sil` tüm hata kayıtlarını ve eşleşmeleri siler. |
 | `/pc kilitle` | Bilgisayarı yönetir: `/pc`, `/pc ekran`, `/pc kamera`, `/pc konum`, `/pc getir devre raporu`, `/pc ses 30`, `/pc aç spotify`, `/pc dosyalar`; çalınırsa `/pc kayıp`, bulununca `/pc bulundu`; ilk kez `/pc bağla` |
 | `/yardim` | Komut listesi |
 
@@ -346,6 +348,12 @@ Otobüs, tramvay ve eczane sitelerinin günlük kontrolü 11.02'de başlar. İlk
 - Botun hata kayıtları Cloudflare panelinde durur: **Workers & Pages > jarvis > Logs**. Kayıtlar 3 gün saklanır ve yalnızca sen görürsün. Adresin `?` kısmı kayda yazılmaz. Bot ya da panel garip davranırsa ilk bakılacak yer burası.
 - Bir çalışma hata verirse (ör. Canvas anahtarının süresi dolarsa) GitHub sana e-posta gönderir.
 - Canvas anahtarı senin hesabınla her şeyi yapabilir. Sızdığından şüphelenirsen Canvas > Ayarlar'dan sil ve yenisini oluştur.
+
+### Yanlış anlaşılan bir soruyu düzeltme
+
+“Yarın okul kaçta başlıyor?” sorusunu yanlış anladıysa “Yanlış anladın” yaz. `/hatalar` ile numarayı kontrol et. Soru ilk sıradaysa `/hatalar öğret 1 /dersler yarın` yaz. Aynı soruyu yeniden sorduğunda Jarvis model çağırmadan yarının programını okur. Büyük harf, Türkçe harfler, boşluklar ve sondaki soru işareti eşleşmeyi değiştirmez.
+
+Desteklenen sorgular `/fitness`, `/odevler`, `/notlar`, `/hatirlatmalar`, `/kota`, `/aklimda`, `/mailler`, `/yemek`, `/dersler` ve `/hava`. Son üçüne bugün, yarın veya bir gün adı ekleyebilirsin. Rezervasyon oluşturma, silme ve iptal işlemleri öğretilemez. Eşleşmeler ilgili hata kaydıyla birlikte tutulur. En eski kayıtlar 50 kayıt aşılınca düşer. Liste 60 gün güncellenmezse silinir.
 
 ## Kendi bilgisayarında denemek
 
