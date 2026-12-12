@@ -610,6 +610,25 @@ export async function resolvePending(message, ctx, run) {
     if (/^(?:evet|onay|onayla|onayliyorum|tamam|olur|yap|aynen)\b/.test(s)) return cancelHelp;
     return null;
   }
+  if (pending.reminders || pending.reminder) {
+    const items = pending.reminders ?? [{ reminder: pending.reminder, what: pending.what }];
+    const reply = plain(message).replace(/[.!?]+$/, "");
+    const choice = /^sadece (.+?)(?: sil)?$/.exec(reply);
+    if (choice && items.length > 1) {
+      const n = listNumber(choice[1]);
+      if (!n || !items[n - 1]) return "Bu sıra numarası yok. Hiçbir hatırlatmayı silmedim.";
+      const item = items[n - 1];
+      return askConfirm(ctx, { ...item, label: "Hatırlatmayı sil: " + item.what });
+    }
+    if (/^(?:evet|onay|onayla|onayliyorum|tamam|olur|yap|aynen)(?: lutfen)?$/.test(reply)) {
+      return deleteReminders(ctx, items);
+    }
+    if (/^(?:evet|onay|onayla|onayliyorum|tamam|olur|yap|aynen)\b/.test(reply)) {
+      return "Koşullu onay aldım. Hiçbir hatırlatmayı silmedim. Lütfen silinecekleri yeniden belirt.";
+    }
+    if (/^(hayir|vazgec|vazgectim|iptal|bosver|yok)$/.test(reply)) return "Tamam, vazgeçtim.";
+    return null;
+  }
   if (pending.fitnessDays) {
     const s = plain(message).replace(/[.,!?]/g, "").replace(/\s+/g, " ");
     const same = /^(\w+) gunu ?de (\w+) ile ayni (?:olacak sekilde |olsun )?simdi al (?:2|iki) randevuyu ?da$/.exec(s);
@@ -624,10 +643,6 @@ export async function resolvePending(message, ctx, run) {
   }
   const word = message.length <= 30 ? plain(message).split(/[\s,.!?]+/)[0] : "";   // "evet lütfen" de olur
   if (["evet", "onay", "onayla", "onayliyorum", "tamam", "olur", "yap", "aynen"].includes(word)) {
-    if (pending.reminder) {
-      await ctx.kv.delete(pending.reminder);
-      return `🗑 Silindi: ${esc(pending.what)}`;
-    }
     return run({ command: pending.command, args: pending.args });
   }
   if (["hayir", "vazgec", "vazgectim", "iptal", "bosver", "yok"].includes(word)) return "Tamam, vazgeçtim.";
@@ -639,11 +654,47 @@ async function askConfirm(ctx, pending) {
   return `Şunu yapayım mı?\n<b>${esc(pending.label)}</b>\n\nOnaylıyorsan <b>evet</b>, vazgeçtiysen <b>hayır</b> yaz.`;
 }
 
-async function findReminder(ctx, needle) {
-  const want = plain(needle);
+async function deleteReminders(ctx, items) {
+  const current = await ctx.reminders().catch(() => null);
+  if (!current) return "Hatırlatmaları kontrol edemedim. Hiçbirini silmedim.";
+  // Numaralar değişebilir. Onayda gösterilen kimliği ve içeriği birlikte kontrol et.
+  if (!items.every(item => current.some(r => r.key === item.reminder && r.at > ctx.now &&
+    `${fmtDateTime(r.at)} ${r.text}` === item.what))) {
+    return "Seçilen hatırlatmalardan biri değişti veya süresi doldu. Hiçbirini silmedim. /hatirlatmalar ile kontrol et.";
+  }
+  const results = [];
+  for (const item of items) {
+    try {
+      await ctx.kv.delete(item.reminder);
+      results.push("🗑 Silindi: " + esc(item.what));
+    } catch {
+      results.push("⚠️ Silme doğrulanamadı: " + esc(item.what) + ". /hatirlatmalar ile kontrol et.");
+    }
+  }
+  return results.join("\n");
+}
+
+async function confirmReminders(ctx, names) {
+  if (names.length > MAX_ACTIONS) return "Tek seferde en fazla altı hatırlatma seç. Hiçbirini silmedim.";
   const all = await ctx.reminders();
+  const unique = new Map();
+  for (const name of names) {
+    const found = await findReminder(ctx, name, all);
+    if (found.say) return "Hiçbirini silmedim. " + found.say;
+    const { reminder, what } = found.pending;
+    unique.set(reminder, { reminder, what });
+  }
+  const reminders = [...unique.values()];
+  const label = "Silinecek hatırlatmalar\n" + reminders.map((x, i) => (i + 1) + ". " + x.what).join("\n");
+  if (esc(label).length > 3400) return "Liste çok uzun. Daha az hatırlatma seç. Hiçbirini silmedim.";
+  return askConfirm(ctx, { reminders, label });
+}
+
+async function findReminder(ctx, needle, snapshot) {
+  const want = plain(needle);
+  const all = snapshot ?? await ctx.reminders();
   const n = listNumber(want);   // "2. hatırlatmayı sil": listedeki sıra
-  const hits = n && all[n - 1] ? [all[n - 1]] : want ? all.filter((r) => plain(r.text).includes(want)) : [];
+  const hits = n ? all.slice(n - 1, n) : want ? all.filter((r) => plain(r.text).includes(want)) : [];
   if (hits.length !== 1) {
     if (!all.length) return { say: "Silinecek hatırlatma yok." };
     const list = (hits.length ? hits : all).slice(0, 5).map((r) => `• ${esc(fmtDateTime(r.at))} ${esc(r.text)}`).join("\n");
@@ -777,6 +828,8 @@ export async function converse(input, ctx, run, { context = "", quiet = false, s
     }
     return [await run({ command: "fitness", args: fitness.args })];
   }
+  const numbered = !context && /^(\d{1,2}\.?(?:(?: ve |, ?)\d{1,2}\.?)+) (?:numarali )?hatirlatma(?:lari|larimi|yi) sil[.!?]*$/.exec(text);
+  if (numbered) return [await confirmReminders(ctx, numbered[1].match(/\d+/g))];
   const aboutFitness = /\b(fitness|spor salonu)\b/.test(text);
   if (aboutFitness && /\b(?:alabiliyor musun|alamiyor musun|alabilir misin|alamaz misin)\b/.test(text) && !/\d|pazartesi|sali|carsamba|persembe|cuma|pazar|yarin|bugun/.test(text)) {
     return [ctx.booked
@@ -851,6 +904,9 @@ export async function converse(input, ctx, run, { context = "", quiet = false, s
   const note = await followupNote(ctx, plan, actions, context);
   const withNote = (list) => (note ? [...list, note] : list);
   const steps = toSteps(actions, ctx.now, message);
+  if (steps.length > 1 && steps.every(s => s.type === "reminder")) {
+    return [await confirmReminders(ctx, steps.map(s => s.text))];
+  }
   // Birden çok günü tek oturumda işle. Site sonucunu sohbet modeline yeniden yazdırma.
   if (actions.length && actions.every(a => a.ad === "fitness_ekle")) {
     if (steps.length !== actions.length || steps.some(s => s.type !== "run")) return ["Fitness için her günün başlangıç ve bitiş saatini belirtir misin?"];

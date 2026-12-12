@@ -589,3 +589,63 @@ test("durak numarası geçen otobüs sorusu tahmin edilir; başka cümleler ve d
   assert.deepEqual(toSteps([{ ad: "otobus", metin: "9. durak" }, { ad: "otobus", metin: "9 nolu" }, { ad: "otobus", metin: "" }], NOW, "9. duraktayım").map((s) => s.args),
     ["9", "9", "9"]);
 });
+
+async function reminderSet() {
+  const ctx = fakeCtx();
+  for (const item of ["09:00 ders", "10:00 market", "11:00 rapor"]) await handleMessage(msg("/hatirlat yarın " + item), ctx);
+  ctx.sent.length = 0;
+  return ctx;
+}
+const remaining = ctx => [...ctx.kv.store].filter(([k]) => k.startsWith("rem:")).map(([, v]) => v.text);
+
+test("iki hatırlatmayı tek onayda gösterir, sadece ikincisini seçmek yeni onay ister", async () => {
+  const ctx = await reminderSet();
+  await handleMessage(msg("1 ve 3 numaralı hatırlatmaları sil"), ctx);
+  assert.match(ctx.sent.pop(), /1\. .*ders\n2\. .*rapor/);
+  await handleMessage(msg("sadece ikincisini"), ctx);
+  assert.match(ctx.sent.pop(), /Hatırlatmayı sil: .*rapor/);
+  assert.equal(remaining(ctx).length, 3);
+  await handleMessage(msg("evet"), ctx);
+  assert.deepEqual(remaining(ctx), ["ders", "market"]);
+  assert.equal(ctx.asked.length, 0);
+});
+
+test("silme onayından önce liste değişirse başka kaydı silmez", async () => {
+  const ctx = await reminderSet();
+  await handleMessage(msg("1 ve 3 numaralı hatırlatmaları sil"), ctx);
+  await handleMessage(msg("/sil 1"), ctx);
+  await handleMessage(msg("evet"), ctx);
+  assert.match(ctx.sent.pop(), /Hiçbirini silmedim/);
+  assert.deepEqual(remaining(ctx), ["market", "rapor"]);
+});
+
+test("aynı hatırlatma iki defa silinmez, başarısız silme ayrıca bildirilir", async () => {
+  const ctx = await reminderSet();
+  ctx.ai.chat = async () => plan(["ders", "market", "ders"].map(metin => ({ ad: "hatirlatma_sil", metin })));
+  await handleMessage(msg("ders ve market hatırlatmalarını sil"), ctx);
+  const remove = ctx.kv.delete;
+  ctx.kv.delete = async k => { if (k.endsWith(":id1")) throw Error("offline"); await remove(k); };
+  await handleMessage(msg("evet"), ctx);
+  const reply = ctx.sent.pop();
+  assert.match(reply, /Silindi: .*ders\n.*doğrulanamadı: .*market/);
+  assert.equal(reply.match(/Silindi/g).length, 1);
+  assert.deepEqual(remaining(ctx), ["market", "rapor"]);
+});
+
+test("koşullu evet, geçersiz sıra veya vazgeçme silme yapmaz", async () => {
+  const ctx = await reminderSet();
+  for (const answer of ["evet ama sadece ders", "hayır", "sadece 9"]) {
+    await handleMessage(msg("1 ve 3 numaralı hatırlatmaları sil"), ctx);
+    await handleMessage(msg(answer), ctx);
+    assert.equal(remaining(ctx).length, 3);
+    assert.equal(ctx.kv.values.has(PENDING_KEY), false);
+  }
+});
+
+test("hatırlatma grubunda listeye yeni kayıt girmesi seçimi kaydırmaz", async () => {
+  const ctx = await reminderSet();
+  await handleMessage(msg("1 ve 3 numaralı hatırlatmaları sil"), ctx);
+  await handleMessage(msg("/hatirlat yarın 08:00 yeni"), ctx);
+  await handleMessage(msg("evet"), ctx);
+  assert.deepEqual(remaining(ctx), ["market", "yeni"]);
+});

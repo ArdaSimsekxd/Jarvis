@@ -177,6 +177,7 @@ Telegram'da Jarvis botuna yazılır:
 | `/hatirlat yarın 09:30 hocaya mail` | Gün adıyla: `yarın`, `cuma`, `20.11` |
 | `/hatirlat 30 dk çay` | Şu andan itibaren: `dk`, `saat`, `gün` |
 | `/hatirlatmalar` | Bekleyen hatırlatmalar |
+| “1 ve 3 numaralı hatırlatmaları sil” | Seçilenleri yeniden numaralandırarak onaya sunar. “Evet” gösterilenleri siler. “Sadece ikincisini” yazarsan önizlemedeki ikinci kayıt için yeniden onay ister. |
 | `/sil 2` | Listedeki 2 numaralı hatırlatmayı siler |
 | `/not metin` | Metni hafızaya kaydeder |
 | `/hafiza` | Hafızaya son kaydedilenler; `/hafiza staj` içinde "staj" geçenleri, `/hafiza 12` 12 numaralı notu (fotoğrafsa fotoğrafıyla) gösterir, `/hafiza sil 12` siler |
