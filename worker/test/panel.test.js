@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import vm from "node:vm";
 import {
-  MAX_PANEL_AUDIO, PANEL_KEY, announcementCards, buildPanel, cmdPanel, isWav, greeting, handlePanel, homeworkItems, lessonDays, mailList, menuItems, upcomingItems,
+  MAX_PANEL_AUDIO, PANEL_KEY, announcementCards, buildPanel, cmdPanel, dayFlow, isWav, greeting, handlePanel, homeworkItems, lessonDays, mailList, menuItems, upcomingItems,
 } from "../src/panel.js";
 import { PANEL_HTML, PANEL_VERSION } from "../src/panel_page.js";
 import { parseSchedule, trToMs } from "../src/logic.js";
@@ -899,4 +899,37 @@ test("panel: kaydırma çubuğu görünmez (Windows'un gri çubuğu siyah zemine
   const { PANEL_HTML } = await import("../src/panel_page.js");
   assert.match(PANEL_HTML, /\* \{ scrollbar-width: none; \}/);
   assert.match(PANEL_HTML, /\*::-webkit-scrollbar \{ display: none;/);
+});
+
+test("gün akışı Türkiye gününü, iç içe saatleri ve arka arkaya dersleri ayırır", () => {
+  const start = trToMs(2026, 11, 22);
+  const rows = dayFlow([
+    { startMs: start + 14*H, endMs: start + 15*H, code: "EE4005" },
+    { startMs: start + 15*H, endMs: start + 16*H, code: "EE4006" },
+  ], [{ startMs: start + 13*H, endMs: start + 14.5*H, ref: "private" }],
+  [{ at: start, text: "Bugün" }, { at: start - 1, text: "Dün" }],
+  [{ due: start + 24*H, name: "Yarın" }, { due: start + 15.5*H, name: "Rapor" }], NOW);
+  assert.deepEqual(rows.map(x => x.title), ["Bugün", "Fitness", "EE4005", "EE4006", "Rapor"]);
+  assert.deepEqual(rows.filter(x => x.conflict).map(x => x.title), ["Fitness", "EE4005"]);
+  assert.ok(!JSON.stringify(rows).includes("private"));
+  assert.deepEqual(dayFlow([], [], [], [], NOW), []);
+});
+
+test("gün akışı ders listesine geri döner ve görünüm değişimi istek yapmaz", async () => {
+  const { ctx } = panelCtx();
+  const data = await buildPanel(ctx, SRC);
+  assert.ok(data.dayFlow.some(x => x.title === "Not"));
+  assert.ok(data.dayFlow.some(x => x.title === "Ödev"));
+  let calls = 0;
+  const { el } = runPage({ stored: "test", fetch: async () => { calls++; return Response.json(data); } });
+  await settle();
+  const before = calls;
+  el("dayFlow").hidden = true;
+  el("flowToggle").onclick();
+  assert.equal(el("dayFlow").hidden, false);
+  assert.equal(el("lessons").hidden, true);
+  el("flowToggle").onclick();
+  assert.equal(el("dayFlow").hidden, true);
+  assert.equal(el("lessons").hidden, false);
+  assert.equal(calls, before);
 });
