@@ -1442,7 +1442,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
     });
     if (ul.childElementCount) box.appendChild(ul);
     else empty(box, "Bugün için gösterilecek kayıt yok.");
-    if (!data.canvas) box.appendChild(el("div", "empty", "Canvas teslimleri şu an gösterilemiyor."));
+    if (!data.canvas) box.appendChild(el("div", "empty", "Bazı Canvas teslimleri eksik olabilir."));
   }
 
   function renderLessons(data) {
@@ -1484,6 +1484,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
       ul.appendChild(row(dayLabel(h.due), wrap, h.course + " · " + fTime.format(new Date(h.due)) + " · " + left(h.due), h.overdue ? "late" : ""));
     });
     box.appendChild(ul);
+    if (!data.canvas) box.appendChild(el("div", "empty", "Bazı Canvas teslimleri eksik olabilir."));
     $("cHomework").textContent = data.homework.length + " ödev";
   }
 

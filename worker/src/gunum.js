@@ -72,18 +72,18 @@ export async function cmdGunum(args, ctx) {
   const { y, m, d } = trParts(ctx.now);
   const day = trToMs(y, m, d + (arg === "yarin" ? 1 : 0));
   const [hw, reminders, fit] = await Promise.allSettled([
-    Promise.resolve().then(() => ctx.homework()),
+    Promise.resolve().then(async () => ctx.homeworkSnapshot ? ctx.homeworkSnapshot() : { items: await ctx.homework() }),
     Promise.resolve().then(() => ctx.reminders.pending()),
     Promise.resolve().then(async () => JSON.parse(await ctx.kv.get(STATE_KEY))),
   ]);
   const missing = [];
   if (!Object.keys(ctx.schedule ?? {}).length) missing.push("ders programı");
-  if (!ctx.canvas || hw.status !== "fulfilled") missing.push("Canvas");
+  if (!ctx.canvas || hw.status !== "fulfilled" || hw.value?.missing) missing.push("Canvas");
   if (reminders.status !== "fulfilled") missing.push("hatırlatmalar");
   const state = fit.value;
   if (fit.status !== "fulfilled" || (ctx.booked && (!state?.site?.at || ctx.now - state.site.at > 2 * 3600000))) missing.push("güncel fitness listesi");
   // Devam eden randevular da görünmeli.
   const bookings = state?.site?.list || state?.rules ? fitnessBookings(state, day - 1, 2) : [];
   return formatAgenda({ day, now: ctx.now, lessons: lessonsFor(ctx.schedule, day), fitness: bookings,
-    reminders: reminders.value ?? [], homework: hw.value ?? [], missing });
+    reminders: reminders.value ?? [], homework: hw.value?.items ?? [], missing });
 }

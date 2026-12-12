@@ -294,7 +294,7 @@ const num = (n) => String(Number.isInteger(n) ? n : +Number(n).toFixed(2));
 const titled = (a) => (a.html_url ? `<a href="${esc(a.html_url)}">${esc(a.name)}</a>` : esc(a.name));
 
 // assignmentsByCourse: Map<ders id, ödev listesi>
-export function formatPending(courses, assignmentsByCourse, nowMs) {
+export function formatPending(courses, assignmentsByCourse, nowMs, missing = 0) {
   const overdue = [], upcoming = [];
   for (const c of courses) {
     for (const a of assignmentsByCourse.get(c.id) ?? []) {
@@ -308,6 +308,7 @@ export function formatPending(courses, assignmentsByCourse, nowMs) {
     }
   }
   if (!overdue.length && !upcoming.length) {
+    if (missing) return "Okunabilen kayıtlarda bekleyen ödev görünmüyor.";
     return `✅ Bekleyen ödev yok. Önümüzdeki ${UPCOMING_DAYS} günde teslim görünmüyor.`;
   }
   const today = dateKey(nowMs), tomorrow = dateKey(nowMs + DAY);

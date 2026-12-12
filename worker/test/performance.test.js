@@ -88,7 +88,7 @@ test("fotoğrafta günlük kota bittiğinde yedek model çağrılmaz", async t =
   assert.match(sent.join(" "), /Hafızaya kaydettim.*kotası dolduğu/s);
 });
 
-test("Canvas hatası aynı mesajdaki ikinci komutun yeniden denemesini engellemez", async t => {
+test("Canvas 503 sonrası ikinci denemenin sonucu aynı mesajdaki diğer komutla paylaşılır", async t => {
   let requests = 0;
   t.mock.method(globalThis, "fetch", async url => {
     if (!url.startsWith("https://canvas.example/")) return Response.json({ ok: true });
@@ -113,4 +113,54 @@ test("hatırlatma taraması zamanı gelmiş sonraki sayfayı da işler", async (
   };
   assert.equal(await sendDueReminders({ now, kv, send: async text => sent.push(text) }), 2);
   assert.deepEqual(sent.map(s => s.slice(-1)), ["A", "B"]);
+});
+
+const canvasEnv = { CANVAS_TOKEN: "test", CANVAS_BASE_URL: "https://canvas.example" };
+
+test("menüde geçici ağ hatası bir kez telafi edilir, Telegram gönderimi yinelenmez", async t => {
+  let gets = 0;
+  const messages = [];
+  t.mock.method(globalThis, "fetch", async (url, opts) => {
+    if (url.endsWith("/sendMessage")) {
+      messages.push(JSON.parse(opts.body).text);
+      return Response.json({ ok: true });
+    }
+    assert.equal(opts.method, "GET");
+    if (++gets === 1) throw new TypeError("network");
+    return Response.json({ days: { "2026-12-14": ["Çorba"] } });
+  });
+  await update({ MENU_URL: "https://menu.example/menu" }, { text: "/yemek 14.12.2026" });
+  assert.equal(gets, 2);
+  assert.equal(messages.length, 1);
+  assert.match(messages[0], /Çorba/);
+});
+
+test("Canvas erişim reddi, kota ve Retry-After için otomatik tekrar yapılmaz", async t => {
+  let calls = 0;
+  let status;
+  t.mock.method(globalThis, "fetch", async url => {
+    if (!url.startsWith("https://canvas.example/")) return Response.json({ ok: true });
+    calls++;
+    return new Response("", { status, headers: status === 503 ? { "Retry-After": "30" } : {} });
+  });
+  for (status of [401, 403, 404, 429, 503]) await update(canvasEnv, { text: "/odevler" });
+  assert.equal(calls, 5);
+});
+
+test("eş zamanlı Canvas hataları tek ek istek paylaşır, ödev listesi tam sayılmaz", async t => {
+  let calls = 0;
+  const messages = [];
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    if (url.endsWith("/sendMessage")) {
+      messages.push(JSON.parse(init.body).text);
+      return Response.json({ ok: true });
+    }
+    if (url.includes("courses?")) return Response.json([{ id: 1 }, { id: 2 }, { id: 3 }]);
+    calls++;
+    return new Response("", { status: 502 });
+  });
+  await update(canvasEnv, { text: "/odevler" });
+  assert.equal(calls, 4);
+  assert.match(messages[0], /3 dersin ödev listesi okunamadı/);
+  assert.doesNotMatch(messages[0], /✅ Bekleyen ödev yok/);
 });
