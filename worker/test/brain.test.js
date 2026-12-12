@@ -119,6 +119,40 @@ test("tek bilgi isteği: komutun cevabı olduğu gibi gelir, kalıp modele veril
   assert.deepEqual(JSON.parse(ctx.kv.values.get(HISTORY_KEY)), [{ u: "pazartesi yemekte ne var?", a: "(yemek bilgisi gösterildi)" }]);
 });
 
+test("saat cevabı ilk mesajdaki tarihi gece yarısından sonra da korur", async () => {
+  const ctx = fakeCtx([plan([{ ad: "hatirlatma_ekle", tarih: "2026-11-15", metin: "rapor <son>" }])], trToMs(2026, 11, 14, 23, 58));
+  await handleMessage(msg("yarın raporu hatırlat"), ctx);
+  assert.match(ctx.sent.pop(), /15\.11\.2026.*&lt;son&gt;.*saat kaçta/);
+  ctx.now += 4 * 60000;
+  await handleMessage(msg("25:60"), ctx);
+  assert.match(ctx.sent.pop(), /Geçerli bir saat/);
+  await handleMessage(msg("saat 18.30 olsun"), ctx);
+  assert.match(ctx.sent.pop(), /Pazar 15\.11 18:30.*\nrapor &lt;son&gt;/);
+  assert.equal(ctx.asked.length, 1);
+  assert.equal(ctx.kv.values.has(PENDING_KEY), false);
+  assert.match(JSON.parse(ctx.kv.values.get(HISTORY_KEY)).at(-1).a, /18:30/);
+});
+
+test("saat bekleyen istek iptal, zaman aşımı ve yeni sohbetten sonra çalışmaz", async () => {
+  for (const answer of ["vazgeçtim", "/yeni", "süre"]) {
+    const ctx = fakeCtx([plan([{ ad: "hatirlatma_ekle", metin: "rapor" }])]);
+    await handleMessage(msg("raporu hatırlat"), ctx);
+    assert.ok(ctx.kv.values.has(PENDING_KEY));
+    if (answer === "süre") ctx.now += 11 * 60000;
+    await handleMessage(msg(answer === "süre" ? "18:30" : answer), ctx);
+    assert.equal(ctx.kv.values.has(PENDING_KEY), false);
+    assert.equal([...ctx.kv.store.keys()].some(k => k.startsWith("rem:")), false);
+  }
+});
+
+test("başka bir konu saat bekleyen hatırlatmayı düşürür", async () => {
+  const ctx = fakeCtx([plan([{ ad: "hatirlatma_ekle", metin: "ders" }]), plan([], { cevap: "Merhaba" })]);
+  await handleMessage(msg("dersi hatırlat"), ctx);
+  await handleMessage(msg("selam"), ctx);
+  assert.equal(ctx.sent.pop(), "Merhaba");
+  assert.equal(ctx.kv.values.has(PENDING_KEY), false);
+});
+
 test("hatırlatma normal cümleyle kurulur; ikinci mesajda önceki konuşma modele gider", async () => {
   const ctx = fakeCtx([
     plan([{ ad: "hatirlatma_ekle", tarih: "2026-11-15", saat: "14:00", metin: "dişçi" }]),
