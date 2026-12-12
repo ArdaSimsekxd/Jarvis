@@ -269,17 +269,16 @@ export async function transcribeAudio(env, bytes, hint = "") {
 // Paneldeki sesli komut: yazıya çevrilir, sohbet gibi cevaplanır. say: cevabın sesli okunacak hâli.
 // "Teşekkürler", "iyi geceler" gibi bitiş sözleri yapay zekâya gitmez; end: true konuşma modunu kapatır.
 // ms: yazıya çevirme ve düşünme süreleri (panel seslendirme süresini ekleyip kayda yazar; konuşma modunu hızlandırmak için)
-async function appVoice(env, c, bytes, ctx) {
+async function appVoice(env, c, bytes) {
   const started = Date.now();
   const text = await transcribeAudio(env, bytes, speechHint(c.schedule));
   const heard = Date.now();
   if (!text) return { text: "", replies: [] };
   if (isGoodbye(text)) {
     const bye = goodbyeReply(text, await personaOn(c.kv).catch(() => true));
-    await appLog(env, [{ w: "me", t: `🎙 ${text}` }, { w: "bot", t: esc(bye) }]);
     return { text, replies: [esc(bye)], say: bye, end: true };
   }
-  const replies = await appChat(env, { ...c, voice: true }, text, ctx, null, `🎙 ${text}`);
+  const replies = await collectReplies({ ...c, voice: true }, text);
   return { text, replies, say: sayText(replies), ms: { yazi: heard - started, dusunme: Date.now() - heard } };
 }
 
@@ -757,7 +756,7 @@ export function appPusher(env, max = MAX_APP_PUSHES) {
 }
 
 // Uygulamanın içinden yazılan mesaj: Telegram'daki gibi işlenir, cevaplar uygulamaya döner.
-async function appChat(env, c, text, ctx, location = null, label = null, only = null) {
+async function collectReplies(c, text, location = null, only = null) {
   const out = [];
   const chatCtx = {
     ...c,
@@ -766,10 +765,19 @@ async function appChat(env, c, text, ctx, location = null, label = null, only = 
     typing: async () => {},
   };
   await handleMessage(location ? { chat: { id: c.chatId }, location, only } : { chat: { id: c.chatId }, text }, chatCtx);
-  // Ortak sohbet geçmişi: diğer cihazdaki panel de aynı konuşmayı görür (yenile haberinden önce yazılır)
-  const mine = label ?? (location ? (only === "tram" ? "🚋 Yakınımdaki tramvay" : "🚌 Yakınımdaki otobüsler") : text);
+  return out;
+}
+
+async function saveExchange(env, ctx, mine, out) {
+  // Diğer cihazlara yenile haberi geçmiş yazıldıktan sonra gider.
   await appLog(env, [{ w: "me", t: mine }, ...(out.length ? out : ["Tamam."]).map((t) => ({ w: "bot", t }))]);
   ctx?.waitUntil?.(notifyApp(env));
+}
+
+async function appChat(env, c, text, ctx, location = null, label = null, only = null) {
+  const out = await collectReplies(c, text, location, only);
+  const mine = label ?? (location ? (only === "tram" ? "🚋 Yakınımdaki tramvay" : "🚌 Yakınımdaki otobüsler") : text);
+  await saveExchange(env, ctx, mine, out);
   return out;
 }
 
@@ -904,7 +912,8 @@ export default {
         names: () => courseNames(c),
         menu: () => c.fetchMenu(),
         chat: (text, location, only) => appChat(env, c, text, ctx, location, null, only),
-        voice: env.AI ? (bytes) => appVoice(env, c, bytes, ctx) : null,
+        voice: env.AI ? (bytes) => appVoice(env, c, bytes) : null,
+        logVoice: ({ text, replies }) => saveExchange(env, ctx, `🎙 ${text}`, replies),
         // Mikrofon düğmesi: yalnızca yazıya çevirir; yazı gönderilmeden önce kullanıcı görür ve düzeltir
         transcribe: env.AI ? (bytes) => transcribeAudio(env, bytes, speechHint(c.schedule)) : null,
         chatLog: env.PC ? async () => (await pcCall(env, "chatget")).log ?? [] : null,
