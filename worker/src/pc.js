@@ -2,6 +2,7 @@
 // Durable Object'e (PcHub) WebSocket ile bağlanır. Bot bir iş gönderir, program yapar ve sonucu yazar.
 // Program bağlantıyı kendisi açtığı için modemde ayar gerekmez. Yalnızca programın tanıdığı işler yapılır.
 import { dateKey, esc, isQuiet, plain, trParts } from "./logic.js";
+import { changeGoal } from "./hedef.js";
 import { changeResume, RESUME_KEY } from "./resume.js";
 import { PANEL_KEY } from "./panel.js";
 import { addUse } from "./kota.js";
@@ -304,6 +305,7 @@ export class PcHub {
   // Botun kendi çağrıları (dışarıdan erişilemez: worker yalnızca /pc/pair, /pc/connect ve /pc/upload'ı buraya yönlendirir)
   async internal(op, body) {
     const storage = this.state.storage;
+    if (op === "goal") return changeGoal(storage, body);
     if (op === "resume") {
       const result = await changeResume(storage, body);
       if (!result.error && body.action !== "get") this.broadcast({ tip: "yenile" });

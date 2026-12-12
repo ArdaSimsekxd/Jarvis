@@ -16,6 +16,7 @@ import { closedPanel, cmdBul, cmdPanel, handlePanel, homeworkItems, panelClosed,
 import { checkQuakes, cmdDeprem } from "./quake.js";
 import { cmdIslemler, historyQuestion, withJournal } from "./islemler.js";
 import { cmdGunum, cmdSimdi, nowQuestion } from "./gunum.js";
+import { cmdGoal, goalRequest } from "./hedef.js";
 import { cmdResume, resumeRequest } from "./resume.js";
 import { cmdCalisma } from "./study_review.js";
 import { checkCargo, cmdKargo } from "./cargo.js";
@@ -660,6 +661,8 @@ async function processMessage(message, ctx) {
     const replies = await advise(ctx, decision);
     if (replies) return void await deliver(ctx, replies);
   }
+  const goal = cmd ? (cmd.command === "hedef" ? cmd.args : null) : goalRequest(text);
+  if (goal !== null) return void await deliver(ctx, [await cmdGoal(goal, ctx)]);
   const resume = cmd ? (cmd.command === "devam" ? cmd.args : null) : resumeRequest(text);
   if (resume !== null) return void await deliver(ctx, [await cmdResume(resume, ctx)]);
   const move = moveRequest(text, cmd);

@@ -2,6 +2,7 @@
 import { dateKey, esc, fmtDate, plain, trParts, trToMs } from "./logic.js";
 import { fitnessBookings, STATE_KEY } from "./fitness.js";
 import { lessonsFor } from "./panel.js";
+import { getGoal, goalDone } from "./hedef.js";
 import { loadItems } from "./aklimda.js";
 
 const MIN = 60000;
@@ -115,9 +116,10 @@ export async function cmdSimdi(args, ctx) {
   if (args && (!/^\d{1,3}$/.test(args) || Number(args) < 1 || Number(args) > 180)) {
     return "Kaç dakikan var? 1–180 arasında yazabilirsin. Örneğin /simdi 30";
   }
-  const [data, items, resume] = await Promise.all([
+  const [data, items, resume, goal] = await Promise.all([
     readAgenda(ctx), loadItems(ctx.kv),
     ctx.pc ? ctx.pc.call("resume", { action: "get" }).catch(() => null) : null,
+    ctx.pc ? getGoal(ctx).catch(() => null) : null,
   ]);
   const { now, day, missing, homework } = data;
   const events = agendaEvents(data);
@@ -146,14 +148,18 @@ export async function cmdSimdi(args, ctx) {
   }
   const due = homework.filter(h => h.due > now && h.due <= now + 7 * 24 * 60 * MIN).sort((a, b) => a.due - b.due)[0];
   const slot = `<b>${time(start)}–${time(start + minutes * MIN)}</b>`;
+  const done = goal && goalDone(goal, now);
+  const available = text => text && !(done && plain(text) === plain(goal.step));
   if (due) {
     const when = dateKey(due.due) === dateKey(now) ? "bugün" : fmtDate(due.due);
     if (next?.homework === due) info.pop();
     info.push(`En yakın teslim ${when} ${time(due.due)} · ${label(due.course + " " + due.name)}`,
       `💡 ${slot} arası ${minutes < 25 ? "ödevin ilk adımını belirleyip malzemelerini hazırla." : "bu ödevin bir bölümüne odaklanabilirsin."}`);
-  } else if (resume?.item?.text) {
+  } else if (goal && !done) {
+    info.push(`🎯 Bu hafta · ${esc(goal.title)}`, `💡 ${slot} arası bu adıma zaman ayırabilirsin · ${esc(goal.step)}`, "Tamamlayınca /hedef bitti yaz.");
+  } else if (available(resume?.item?.text)) {
     info.push(`💡 ${slot} arası kaldığın yerden devam edebilirsin · ${label(resume.item.text)}`);
-  } else if (items[0]?.text) {
+  } else if (available(items[0]?.text)) {
     info.push(`💡 ${slot} arası Aklımda listesinin ilk maddesine başlayabilirsin · ${label(items[0].text)}`);
   } else {
     info.push("Önümüzdeki 7 gün için yaklaşan bir teslim görünmüyor. Kısa bir mola verebilirsin.");
