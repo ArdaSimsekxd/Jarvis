@@ -108,6 +108,8 @@ Bir cihazın ön paneli gibi tasarlandı (Teenage Engineering ve Nothing'in aray
 - **Gün akışı** için Dersler bölümünde **Gün akışını göster** düğmesine bas. Bugünün derslerini, kayıtlı fitness seanslarını, paneldeki bekleyen hatırlatmaları ve Canvas teslimlerini saat sırasıyla görürsün. Çakışan dersler ve seanslar işaretlenir. Bu görünüm randevularını değiştirmez.
 - **Bölümler:** basılan göstergeden büyüyerek açılır; telefonda tam ekran olur, **‹ Geri** ya da telefonun geri hareketiyle kapanır; bir bölüm açıkken bir şey sorarsan cevabı görmen için Konuşma'ya geçilir. Bilgisayarda bölüm sağda bir yan panel olarak açılır (1300 pikselden dar ekranda konuşmanın üstüne gelir).
 
+Sağ üst menüden **Hafızayı yönet** bölümünü aç. Sabit bilgilerini ve Jarvis’in konuşmalardan çıkardığı bilgileri ayrı ayrı görebilirsin. **Bilgi ekle** ile yeni bir kayıt oluştur. **Düzenle** ile düzelttiğin çıkarımlar sabit bilgilerine taşınır. En fazla 8 sabit bilgi kaydedebilirsin. **Sil** ve ardından **Evet, sil** yalnızca seçilen profil maddesini kaldırır. Konuşma günlüğü ve ayrı hafıza notların korunur. Liste başka bir cihazda değiştiyse **Yenile** ile tekrar kontrol et.
+
 Bölümlerin içinde:
 - bugünün dersleri (bittiyse sıradaki gün)
 - bekleyen ve geciken ödevler (geri sayımla)

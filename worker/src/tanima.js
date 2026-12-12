@@ -125,7 +125,11 @@ function field(line) {
 
 // Eski satırın kendisini saklamadan, aynı çıkarımın gece geri gelmesini engelle.
 async function fingerprint(line) {
-  const bytes = new TextEncoder().encode(lineKey(line));
+  return digest(lineKey(line));
+}
+
+async function digest(text) {
+  const bytes = new TextEncoder().encode(text);
   const hash = await crypto.subtle.digest("SHA-256", bytes);
   return Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2, "0")).join("");
 }
@@ -199,38 +203,75 @@ export async function cmdTanima(args, ctx) {
     if (!kind && !add && !remove && !/^duzelt [1-9]\d* .+/.test(command)) return help;
     const index = kind ? match : Number(number) - 1;
     if (!add && index >= fixed.length + learned.length) return "Bu numarada bir bilgi yok. /tanima ile listeye bakabilirsin.";
-    const old = add ? null : (fixed[index] ?? learned[index - fixed.length]);
-    let value = named ?? input.split(" ").slice(add ? 1 : 2).join(" ");
-    if (!remove && !kind && old && field(old) && value && !field(value)) {
-      value = field(old).label + " = " + value;
-    }
-    if (!remove) {
-      if (!value || Array.from(value).length > MAX_LINE) return `1–${MAX_LINE} karakterlik bir bilgi yaz.\n${help}`;
-      if (fixed.some(t => t === value)) return "Bu bilgi zaten kayıtlı.";
-      const key = field(value)?.key;
-      if (key && fixed.some((t, i) => (add || i !== index) && field(t)?.key === key)) {
-        return "Bu başlık zaten var. /tanima ile numarasına bakıp düzelt.";
-      }
-      if ((add || index >= fixed.length) && fixed.length >= MAX_FIXED) return `En fazla ${MAX_FIXED} sabit bilgi olabilir. /tanima ile listeyi kontrol et.`;
-    }
-    if (add) fixed.push(value);
-    else if (index < fixed.length) {
-      if (remove) fixed.splice(index, 1);
-      else fixed[index] = value;
-    } else {
-      learned.splice(index - fixed.length, 1);
-      s.text = learned.map(t => "- " + t).join("\n");
-      if (!remove) fixed.push(value);
-    }
-    if (old && (remove || lineKey(old) !== lineKey(value))) {
-      const hash = await fingerprint(old);
-      s.retired = [...(s.retired ?? []).filter(h => h !== hash), hash].slice(-24);
-    }
-    s.text = await filterLearned(s.text, fixed, s.retired);
-    await save(ctx.kv, { ...s, fixed });
+    const value = named ?? input.split(" ").slice(add ? 1 : 2).join(" ");
+    const error = await editProfile(ctx.kv, s, { add, remove, index, value });
+    if (error) return error;
     if (kind && !add) return `Güncelledim. <b>${esc(value)}</b>`;
     return remove ? "Seçtiğin bilgiyi sildim. Güncel liste için /tanima yaz." : `Kaydettim. <b>${esc(value)}</b>`;
   } catch {
     return "Tanıma kaydını okuyamadım veya güncelleyemedim. Biraz sonra tekrar dene.";
   }
+}
+
+// Telegram ve panel için aynı doğrulama, düzeltme ve unutma kuralları.
+async function editProfile(kv, s, { add, remove, index, value }) {
+  const fixed = s.fixed ?? [];
+  const learned = learnedLines(s.text);
+  const old = add ? null : (fixed[index] ?? learned[index - fixed.length]);
+  if (!remove && /^(tercih|aliskanlik|proje) ·/.test(plain(value)) && !field(value)) {
+    return "Başlığı ve değeri doldur. Örneğin Proje · Jarvis = aktif";
+  }
+  if (!remove && old && field(old) && value && !field(value)) {
+    value = field(old).label + " = " + value;
+  }
+  if (!remove) {
+    if (!value || Array.from(value).length > MAX_LINE) return `1–${MAX_LINE} karakterlik bir bilgi yaz.`;
+    if (fixed.some(t => t === value)) return "Bu bilgi zaten kayıtlı.";
+    const key = field(value)?.key;
+    if (key && fixed.some((t, i) => (add || i !== index) && field(t)?.key === key)) {
+      return "Bu başlık zaten var. Mevcut bilgiyi düzenle.";
+    }
+    if ((add || index >= fixed.length) && fixed.length >= MAX_FIXED) return `En fazla ${MAX_FIXED} sabit bilgi olabilir.`;
+  }
+  if (add) fixed.push(value);
+  else if (index < fixed.length) {
+    if (remove) fixed.splice(index, 1);
+    else fixed[index] = value;
+  } else {
+    learned.splice(index - fixed.length, 1);
+    s.text = learned.map(t => "- " + t).join("\n");
+    if (!remove) fixed.push(value);
+  }
+  if (old && (remove || lineKey(old) !== lineKey(value))) {
+    const hash = await fingerprint(old);
+    s.retired = [...(s.retired ?? []).filter(h => h !== hash), hash].slice(-24);
+  }
+  s.text = await filterLearned(s.text, fixed, s.retired);
+  s.fixed = fixed;
+  await save(kv, s);
+  return null;
+}
+
+// Sürüm yalnızca ekrandaki satırları kapsar. Yeni sohbet turları düzenlemeyi bozmaz.
+async function visibleProfile(s) {
+  const fixed = s.fixed ?? [], learned = learnedLines(s.text);
+  const revision = await digest(JSON.stringify([fixed, learned]));
+  return { fixed, learned, revision, limit: MAX_FIXED, maxLine: MAX_LINE };
+}
+
+export async function panelProfile(kv, change) {
+  const s = await readProfile(kv);
+  const current = await visibleProfile(s);
+  if (change === undefined) return current;
+  const { action, index, revision, value } = change ?? {};
+  if (revision !== current.revision) return { conflict: true, error: "Liste değişti. Yenile ve kaydı tekrar seç." };
+  const add = action === "add", remove = action === "remove";
+  if ((!add && !remove && action !== "edit") ||
+      (!add && (!Number.isInteger(index) || index < 0 || index >= current.fixed.length + current.learned.length)) ||
+      (!remove && (typeof value !== "string" || !value.trim()))) {
+    return { error: "Geçerli bir bilgi ve işlem seç." };
+  }
+  const error = await editProfile(kv, s, { add, remove, index,
+    value: remove ? "" : value.trim().replace(/\s+/g, " ") });
+  return error ? { error } : visibleProfile(s);
 }
