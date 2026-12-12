@@ -2,6 +2,7 @@
 import { dateKey, esc, fmtDate, plain, trParts, trToMs } from "./logic.js";
 import { fitnessBookings, STATE_KEY } from "./fitness.js";
 import { lessonsFor } from "./panel.js";
+import { loadItems } from "./aklimda.js";
 
 const MIN = 60000;
 const two = n => String(n).padStart(2, "0");
@@ -23,8 +24,7 @@ export function studyWindow(events, start, end) {
   return from + block <= end ? from : null;
 }
 
-export function formatAgenda({ day, now, lessons, fitness, reminders, homework, missing = [] }) {
-  const today = dateKey(day) === dateKey(now);
+function agendaEvents({ day, now, lessons, fitness, reminders, homework }) {
   const same = at => dateKey(at) === dateKey(day);
   const events = [];
   for (const l of lessons) {
@@ -37,9 +37,15 @@ export function formatAgenda({ day, now, lessons, fitness, reminders, homework, 
     if (same(r.at) && r.at >= now) events.push({ at: r.at, text: "⏰ " + label(r.text) });
   }
   for (const h of homework) {
-    if (same(h.due) && h.due >= now) events.push({ at: h.due, text: "📝 Teslim · " + label(h.course + " " + h.name) });
+    if (same(h.due) && h.due >= now) events.push({ at: h.due, homework: h, text: "📝 Teslim · " + label(h.course + " " + h.name) });
   }
-  events.sort((a, b) => a.at - b.at);
+  return events.sort((a, b) => a.at - b.at);
+}
+
+export function formatAgenda(data) {
+  const { day, now, homework, missing = [] } = data;
+  const today = dateKey(day) === dateKey(now);
+  const events = agendaEvents(data);
   const lines = [`<b>${today ? "Günün kalanı" : "Yarın"} · ${esc(fmtDate(day))}</b>`];
   const overdue = homework.filter(h => h.due < now && h.overdue).length;
   if (overdue) lines.push(`⚠️ Geciken ödev sayısı ${overdue} · /odevler`);
@@ -69,8 +75,12 @@ export function formatAgenda({ day, now, lessons, fitness, reminders, homework, 
 export async function cmdGunum(args, ctx) {
   const arg = plain(args);
   if (!["", "bugun", "yarin"].includes(arg)) return "Bugün için /gunum, yarın için /gunum yarın yaz.";
+  return formatAgenda(await readAgenda(ctx, arg === "yarin"));
+}
+
+async function readAgenda(ctx, tomorrow = false) {
   const { y, m, d } = trParts(ctx.now);
-  const day = trToMs(y, m, d + (arg === "yarin" ? 1 : 0));
+  const day = trToMs(y, m, d + (tomorrow ? 1 : 0));
   const [hw, reminders, fit] = await Promise.allSettled([
     Promise.resolve().then(async () => ctx.homeworkSnapshot ? ctx.homeworkSnapshot() : { items: await ctx.homework() }),
     Promise.resolve().then(() => ctx.reminders.pending()),
@@ -78,12 +88,70 @@ export async function cmdGunum(args, ctx) {
   ]);
   const missing = [];
   if (!Object.keys(ctx.schedule ?? {}).length) missing.push("ders programı");
-  if (!ctx.canvas || hw.status !== "fulfilled" || hw.value?.missing) missing.push("Canvas");
-  if (reminders.status !== "fulfilled") missing.push("hatırlatmalar");
+  if (!ctx.canvas || !Array.isArray(hw.value?.items) || hw.value?.missing) missing.push("Canvas");
+  if (!Array.isArray(reminders.value)) missing.push("hatırlatmalar");
   const state = fit.value;
-  if (fit.status !== "fulfilled" || (ctx.booked && (!state?.site?.at || ctx.now - state.site.at > 2 * 3600000))) missing.push("güncel fitness listesi");
+  const site = state?.site;
+  const validList = Array.isArray(site?.list) && site.list.every(x =>
+    Number.isFinite(x?.startMs) && Number.isFinite(x.endMs) && x.endMs > x.startMs);
+  if (fit.status !== "fulfilled" || (ctx.booked && (!validList || !Number.isFinite(site.at) ||
+      site.at > ctx.now || ctx.now - site.at > 2 * 3600000))) missing.push("güncel fitness listesi");
   // Devam eden randevular da görünmeli.
-  const bookings = state?.site?.list || state?.rules ? fitnessBookings(state, day - 1, 2) : [];
-  return formatAgenda({ day, now: ctx.now, lessons: lessonsFor(ctx.schedule, day), fitness: bookings,
-    reminders: reminders.value ?? [], homework: hw.value?.items ?? [], missing });
+  const bookings = validList || (!site && Array.isArray(state?.rules) && state.slots)
+    ? fitnessBookings(state, day - 1, 2) : [];
+  return { day, now: ctx.now, lessons: lessonsFor(ctx.schedule, day), fitness: bookings,
+    reminders: Array.isArray(reminders.value) ? reminders.value : [],
+    homework: Array.isArray(hw.value?.items) ? hw.value.items : [], missing };
+}
+
+// Yalnızca açık, tek amaçlı sorular. İşlem isteklerini genel sohbetten devralma.
+export function nowQuestion(text) {
+  const m = /^(?:(\d{1,3}) (?:dakikam|dk) var[, ]+)?(?:(?:su an|simdi) )?ne (?:yapayim|onerirsin|yapmaliyim)[?.!]*$/.exec(plain(text));
+  if (!m || (!m[1] && !/^(su an|simdi) /.test(plain(text)))) return null;
+  return m[1] ?? "";
+}
+
+export async function cmdSimdi(args, ctx) {
+  if (args && (!/^\d{1,3}$/.test(args) || Number(args) < 1 || Number(args) > 180)) {
+    return "Kaç dakikan var? 1–180 arasında yazabilirsin. Örneğin /simdi 30";
+  }
+  const [data, items] = await Promise.all([readAgenda(ctx), loadItems(ctx.kv)]);
+  const { now, day, missing, homework } = data;
+  const events = agendaEvents(data);
+  const active = events.filter(e => e.at <= now && e.end > now);
+  const next = events.find(e => e.at >= now && !active.includes(e));
+  const info = [];
+  if (active.length) {
+    info.push(active.length > 1 ? "⚠️ Programında çakışma var." : "Programına göre şu an");
+    for (const e of active.slice(0, 3)) info.push(`${time(e.at)}–${time(e.end)} · ${e.text}`);
+  }
+  if (next) info.push(`Sırada ${time(next.at)} · ${next.text}`);
+  if (missing.length) {
+    info.push("Eksik kaynaklar · " + missing.join(", "), "Boş vaktini doğrulayamadım. /gunum ile görünen kayıtları inceleyebilirsin.");
+    return info.join("\n");
+  }
+  if (active.length) return info.join("\n");
+  // Başlamadan önce tam dakikaya yuvarla. Etkinlikten önce 10, teslim veya hatırlatmadan önce 5 dakika bırak.
+  const start = Math.ceil(now / MIN) * MIN;
+  // Yakın iki kayıt varsa daha sonraki dersin hazırlık payı önce başlayabilir.
+  const stop = events.reduce((until, e) => Math.min(until, e.at - (e.end ? 10 : 5) * MIN),
+    Math.min(day + 24 * 60 * MIN, now + Number(args || 45) * MIN));
+  const minutes = Math.min(45, Math.floor((stop - start) / MIN));
+  if (minutes < 10) {
+    info.push("Yeni bir işe başlamak için süre kısa. " + (next && next.at - now <= 20 * MIN ? "Sıradaki kayda hazırlanabilirsin." : "Kısa bir mola verebilirsin."));
+    return info.join("\n");
+  }
+  const due = homework.filter(h => h.due > now && h.due <= now + 7 * 24 * 60 * MIN).sort((a, b) => a.due - b.due)[0];
+  const slot = `<b>${time(start)}–${time(start + minutes * MIN)}</b>`;
+  if (due) {
+    const when = dateKey(due.due) === dateKey(now) ? "bugün" : fmtDate(due.due);
+    if (next?.homework === due) info.pop();
+    info.push(`En yakın teslim ${when} ${time(due.due)} · ${label(due.course + " " + due.name)}`,
+      `💡 ${slot} arası ${minutes < 25 ? "ödevin ilk adımını belirleyip malzemelerini hazırla." : "bu ödevin bir bölümüne odaklanabilirsin."}`);
+  } else if (items[0]?.text) {
+    info.push(`💡 ${slot} arası Aklımda listesinin ilk maddesine başlayabilirsin · ${label(items[0].text)}`);
+  } else {
+    info.push("Önümüzdeki 7 gün için yaklaşan bir teslim görünmüyor. Kısa bir mola verebilirsin.");
+  }
+  return info.join("\n");
 }

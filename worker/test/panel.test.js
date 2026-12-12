@@ -1129,3 +1129,17 @@ test("hafıza menüsü açılınca okur, silmeyi onaylatır, vazgeçince yazmaz"
   assert.equal(JSON.parse(await ctx.kv.get("ai:tanima")).text, "");
   assert.equal(page.el("profileStatus").textContent, "Bilgi silindi.");
 });
+
+test("Şimdi ne yapayım düğmesi taslağı değiştirmeden sohbete tek soru gönderir", async () => {
+  const v = voicePage([], { chatAnswers: [{ replies: ["Önce rapora bak."] }] });
+  await settle();
+  const input = v.page.el("chatInput");
+  input.value = "Yarım kalan mesajım";
+  v.page.el("guideNow").disabled = false;
+  v.fire("guideNow", "click");
+  v.fire("guideNow", "click");
+  await settle();
+  assert.deepEqual(v.chats, [{ text: "Şimdi ne yapayım?" }]);
+  assert.equal(input.value, "Yarım kalan mesajım");
+  assert.equal(v.page.el("guideNow").disabled, false);
+});
