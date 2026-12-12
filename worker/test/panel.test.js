@@ -943,3 +943,56 @@ test("eksik Canvas verisinde erişilen dersler gösterilir, sonuç önbelleğe g
   assert.equal((await buildPanel(ctx, SRC)).canvas, true);
   assert.equal(store.has("canvas"), true);
 });
+
+test("panel: mikrofon konuşurken kelime kelime önizler, geciken sonuç taslağı değiştirmez", async () => {
+  const node = { connect() {}, disconnect() {} };
+  const calls = [];
+  let late;
+  class AudioContext {
+    sampleRate = 16000;
+    createMediaStreamSource() { return node; }
+    createScriptProcessor() { return node; }
+    close() {}
+  }
+  let now = Date.now();
+  const page = runPage({
+    stored: "dogru-anahtar",
+    extra: { AbortController, Blob, AudioContext, Date: class extends Date { static now() { return now; } },
+      navigator: { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [] }) } } },
+    fetch: async (url, opts) => {
+      if (!url.startsWith("/panel/voice")) return Response.json({});
+      calls.push([url, opts]);
+      if (calls.length === 2) return new Promise(resolve => { late = resolve; });
+      return Response.json({ text: calls.length === 1 ? "bugün ders" : "Bugün ders var mı?" });
+    }
+  });
+  const tap = () => page.el("mic").listeners.pointerdown[0]({ preventDefault() {} });
+  const speak = (v) => node.onaudioprocess({ inputBuffer: { duration: 1.3, getChannelData: () => new Float32Array(20800).fill(v) } });
+  const preview = page.el("micPreview"), input = page.el("chatInput");
+  input.value = "Taslak";
+  tap();
+  await settle();
+  speak(0);
+  await settle();
+  assert.equal(calls.length, 0);
+  speak(0.1);
+  await settle();
+  assert.equal(preview.textContent, "bugün");
+  page.timers.find(t => t.ms === 95).fn();
+  assert.equal(preview.textContent, "bugün ders");
+  assert.equal(input.value, "Taslak");
+  speak(0.2);
+  await settle();
+  speak(0.3);
+  await settle();
+  assert.equal(calls.length, 2);
+  now += 5000;
+  tap();
+  await settle();
+  assert.equal(calls[1][1].signal.aborted, true);
+  late(Response.json({ text: "yanlış" }));
+  await settle();
+  assert.equal(preview.textContent, "");
+  assert.equal(input.value, "Taslak Bugün ders var mı?");
+  assert.deepEqual(calls.map(([url]) => url), Array(3).fill("/panel/voice?yazi=1"));
+});

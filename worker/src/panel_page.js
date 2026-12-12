@@ -265,7 +265,8 @@ body[data-mode=panel][data-view=sheet] .home { transform: scale(.95); opacity: .
 .dockin { max-width: var(--col); margin: 0 auto; display: grid; gap: 8px; }
 #micState { font: 600 13px/1.45 var(--hud); letter-spacing: .03em; color: var(--text-2); animation: rise .35s var(--out); }
 #micState::before { content: "› "; color: var(--sig); }
-#micState:empty { display: none; }
+#micPreview { max-height: 4.5em; overflow-y: auto; overflow-wrap: anywhere; line-height: 1.5; border-left: 2px solid var(--sig); padding-left: 10px; }
+#micPreview:empty, #micState:empty { display: none; }
 /* Otobüs ve Tramvay: sohbetin parçası, yazma çubuğunun hemen üstünde hep görünür (bölüm açıkken de) */
 .near { display: flex; gap: 6px; }
 .key { min-height: 36px; padding: 0 12px 0 10px; gap: 7px; font-size: 12px; letter-spacing: .16em; text-transform: uppercase; color: var(--text-2); background: transparent; }
@@ -672,6 +673,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
 
   <div class="dock">
     <div class="dockin">
+      <div id="micPreview" dir="auto"></div>
       <div id="micState" aria-live="polite"></div>
       <div class="near" aria-label="Yakınımdaki duraklar">
         <button type="button" class="key" id="bus" title="Yakınımdaki durağa gelen otobüsler (konumunu bir kez kullanır)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="15" rx="3"/><path d="M5 11h14"/><path d="M8 18v3"/><path d="M16 18v3"/></svg>Otobüs</button>
@@ -2560,6 +2562,49 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
   function closeAc(ac) { try { var p = ac.close(); if (p && p.catch) p.catch(function () {}); } catch (e) {} }
   // reuse: konuşma modunda bir önceki turun ses bağlamı (iPhone yeni bağlamı ancak bir dokunuşun içinde açar)
   // barge: Jarvis konuşurken açılan kayıt; yalnızca araya girilip girilmediğini dinler (listen ile asıl dinlemeye döner)
+  // Aynı Whisper yolundan yalnızca yazı iste. Ara sonuçlar komut veya sohbet kaydı olmaz.
+  function previewSpeech(r, volume, seconds) {
+    if (r.barge || r.noPreview || !key) return;
+    r.elapsed = (r.elapsed || 0) + seconds;
+    if (volume >= VAD_MIN) r.spoken = true;
+    if (!r.spoken || r.preview || r.elapsed < 1.2) return;
+    r.elapsed = 0;
+    r.spoken = false;
+    var end = r.chunks.length, start = r.anchor || 0;
+    var control = r.preview = new AbortController();
+    var timeout = setTimeout(function () { control.abort(); }, 4500);
+    // Kısa bölümü bağlamıyla tekrar tanı. Uzun kayıtta her defasında başa dönme.
+    var chunks = r.chunks.slice(start, end);
+    Promise.resolve().then(function () {
+      return encode(chunks, r.ac.sampleRate);
+    }).then(function (body) {
+      if (rec !== r || control.signal.aborted) return null;
+      return fetch("/panel/voice?yazi=1", { method: "POST", signal: control.signal,
+        headers: { Authorization: "Bearer " + key, "Content-Type": "audio/wav" }, body: body })
+        .then(function (res) {
+          if (!res.ok) throw new Error("preview");
+          return res.json();
+        });
+    }).then(function (res) {
+      if (rec !== r || control.signal.aborted || !res || !res.text) return;
+      var words = (r.prefix || []).concat(res.text.trim().split(/\s+/));
+      if (chunks.length * seconds >= 5) { r.anchor = end; r.prefix = words; }
+      var box = $("micPreview"), i = 0;
+      var previous = r.visible || [];
+      while (i < previous.length && previous[i] === words[i]) i++;
+      clearTimeout(r.wordTimer);
+      function reveal() {
+        if (rec !== r) return;
+        r.visible = words.slice(0, ++i);
+        box.textContent = r.visible.join(" ");
+        box.scrollTop = box.scrollHeight;
+        if (i < words.length) r.wordTimer = setTimeout(reveal, 95);
+      }
+      reveal();
+    }).catch(function () {
+      r.noPreview = true;   // Asıl kayıt ve son çözümleme devam eder.
+    }).finally(function () { clearTimeout(timeout); r.preview = null; });
+  }
   function startRec(reuse, barge) {
     if (rec) return;
     var AC = window.AudioContext || window.webkitAudioContext;
@@ -2582,7 +2627,9 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
         if (rec !== me) return;
         var data = e.inputBuffer.getChannelData(0);
         me.chunks.push(new Float32Array(data));
-        meter(level(data));
+        var volume = level(data);
+        meter(volume);
+        if (window.AbortController) previewSpeech(me, volume, e.inputBuffer.duration);
         if (!me.auto) return;
         if (me.barge) {
           // Kullanıcı konuşmaya başladı: sözünün başı (son ~0,4 sn) kalır, Jarvis susar, kayıt sürer
@@ -2619,6 +2666,9 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
     if (document.body.classList.contains("j-listen")) jarvis("idle");
     if (!r) return null;
     clearTimeout(r.timer); clearTimeout(r.watch);
+    clearTimeout(r.wordTimer);
+    if (r.preview) r.preview.abort();
+    $("micPreview").textContent = "";
     try { if (r.node) { r.node.disconnect(); r.node.onaudioprocess = null; } if (r.src) r.src.disconnect(); } catch (e) {}
     // Mikrofon kapanmadan iPhone sesi ahizeden kısık çalar: cevap okunmadan önce mutlaka kapatılır
     if (r.stream) r.stream.getTracks().forEach(function (t) { t.stop(); });
