@@ -757,3 +757,22 @@ test("karışık görevler bir yazmada toplanır, işlem geçmişi içerik ve ok
   assert.match(ctx.sent.pop(), /Aklımda[\s\S]*Hatırlatma kurma/);
   assert.equal(ctx.asked.length, 1);
 });
+
+test("geçmiş yazımı beklerken tanıma günlüğü ilerler, kayıt hatası yanıtı engellemez", async () => {
+  const ctx = fakeCtx([plan([{ ad: "yemek", tarih: "2026-11-16" }])]);
+  const put = ctx.kv.put;
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  ctx.kv.put = async (key, value, opts) => {
+    if (key === HISTORY_KEY) { await gate; throw new Error("KV"); }
+    await put(key, value, opts);
+  };
+  const reply = handleMessage(msg("pazartesi yemekte ne var?"), ctx);
+  await new Promise(resolve => setImmediate(resolve));
+  const logged = ctx.kv.values.has("ai:tanima");
+  release();
+  await reply;
+  assert.ok(logged);
+  assert.equal(ctx.sent.length, 1);
+  assert.match(ctx.sent[0], /Tavuk sote/);
+});
