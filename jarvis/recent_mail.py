@@ -42,8 +42,9 @@ class BotStore:
         return self.base
 
     def get(self, key):
+        url = self._locate() + quote(key, safe="")  # Depo arama hatası, eksik anahtar sayılmaz.
         try:
-            return self._call("GET", self._locate() + quote(key, safe="")).decode()
+            return self._call("GET", url).decode()
         except urllib.error.HTTPError as e:
             if e.code == 404:
                 return None

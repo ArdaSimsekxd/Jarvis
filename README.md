@@ -298,6 +298,15 @@ Workers AI'da Türkçe konuşan bir ses modeli yok; paneldeki doğal Türkçe se
 2. Bir dakika içinde Telegram'a "Jarvis Canvas ajanı çalışıyor" mesajı gelmeli.
 3. Bundan sonra kendiliğinden 10 dakikada bir çalışır. İlk çalışmada eski olaylar bildirilmez, sadece kaydedilir.
 
+### Bildirim geçmişi ve kurtarma
+
+Canvas ve okul maili ajanları hangi olayları bildirdiklerini GitHub Actions önbelleğinde tutar. `main` dalında `CLOUDFLARE_API_TOKEN` tanımlıysa aynı geçmişin son kopyası Jarvis KV deposunda da tutulur. Yeni bir anahtar oluşturman gerekmez. İlk başarılı kontrolde mevcut önbellek yedeklenir. Sonraki kontrollerde her çalışan ajan kendi yedeğini okur ve yalnızca farklıysa yazar.
+
+- KV kayıtları `notify:v1:<repo numarası>:canvas` ve `notify:v1:<repo numarası>:mail` adlarını taşır ve otomatik silinmez. Canvas kaydında olay kimlikleri, teslim tarihleri ve bazı not değerleri bulunabilir. Mail kaydında mesaj numaraları ve kimlik özetleri bulunur. Mail metinleri ve ekleri bu yedeğe girmez.
+- Önbellek boş, bozuk veya eskiyse geçerli yedek geri yüklenir. KV erişimi kesilirse geçerli yerel kayıtla devam edilir. Yerel kayıt da yoksa ilgili ajan hata verir ve sonraki kontrolde yeniden dener.
+- İki kayıt da yoksa ajan ilk kurulum gibi davranır ve eski olayları sessizce kaydeder. Bu yüzden ilk yedek oluşmadan önce önbelleği silme. KV yazma hataları Actions kaydında uyarı olarak görünür.
+- Birleştirmeden sonra ilk gündüz kontrolünde **Actions → Canvas bildirimleri** kaydına bak. KV'de iki ajan da çalıştıysa her iki anahtarın oluştuğunu doğrula. İçeriklerini paylaşma.
+
 ## Bilmen gerekenler
 
 - **Sessiz saatler:** 00:00 ile 07:00 arasında Canvas ve mail kontrolü yapılmaz, yani bildirim gelmez. Gece biriken her şey 07:00'deki ilk kontrolde gönderilir. Teslim hatırlatması geceye denk gelen ödevin hatırlatması öne çekilir ve 23:30'da gelir. Kendi kurduğun `/hatirlat` hatırlatmaları ve komut cevapları gece de çalışır. Saatleri değiştirmek için `jarvis/agents/canvas_notifier.py` ve `worker/src/logic.js` içindeki `QUIET_FROM` ve `QUIET_UNTIL` değerlerini değiştir.
