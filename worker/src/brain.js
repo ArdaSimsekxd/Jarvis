@@ -690,8 +690,10 @@ async function deleteReminders(ctx, items) {
   for (const item of items) {
     try {
       await ctx.kv.delete(item.reminder);
+      ctx.record?.("unremind", "ok");
       results.push("🗑 Silindi: " + esc(item.what));
     } catch {
+      ctx.record?.("unremind", "unknown");
       results.push("⚠️ Silme doğrulanamadı: " + esc(item.what) + ". /hatirlatmalar ile kontrol et.");
     }
   }

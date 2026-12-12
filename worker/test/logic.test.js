@@ -81,6 +81,8 @@ function fakeKv() {
   };
 }
 
+const reminderMetadata = ctx => [...ctx.kv.store].filter(([k]) => k.startsWith("rem:")).map(([, value]) => value);
+
 function fakeCtx(now = NOW) {
   const sent = [];
   let n = 0;
@@ -123,14 +125,14 @@ test("uçtan uca: yemek, hatırlatma ekle, listele, sil, gönder", async () => {
   assert.equal(ctx.sent.pop(), "⏰ <b>Hatırlatma</b>\nçay");
   assert.equal(await sendDueReminders({ ...ctx, now: NOW + 31 * 60000 }), 0); // tekrar gönderilmez
   assert.equal(await sendDueReminders({ ...ctx, now: NOW + 24 * 3600000 }), 1);
-  assert.equal(ctx.kv.store.size, 0);
+  assert.equal(reminderMetadata(ctx).length, 0);
 });
 
 test("gönderilemeyen hatırlatma silinmez", async () => {
   const ctx = fakeCtx();
   await handleMessage(msg("/hatirlat 5 dk x"), ctx);
   assert.equal(await sendDueReminders({ ...ctx, now: NOW + 6 * 60000, send: async () => false }), 0);
-  assert.equal(ctx.kv.store.size, 1);
+  assert.equal(reminderMetadata(ctx).length, 1);
 });
 
 test("yabancı sohbetlere cevap verilmez; bilinmeyen komut ve düz yazı yönlendirilir", async () => {
@@ -365,7 +367,7 @@ test("uzun hatırlatma KV sınırını aşmadan listelenir ve bir kez gönderili
   const ctx = fakeCtx();
   const text = '€ş"📅'.repeat(100) + "€".repeat(100);
   await handleMessage(msg("/hatirlat 30 dk " + text), ctx);
-  const [meta] = ctx.kv.store.values();
+  const [meta] = reminderMetadata(ctx);
   assert.ok(Buffer.byteLength(JSON.stringify(meta)) <= 1024);
   await handleMessage(msg("/hatirlatmalar"), ctx);
   assert.ok(ctx.sent.pop().includes(text));
@@ -379,7 +381,7 @@ test("500. karakterdeki emoji bölünmez ve kısa kayıtlar eski biçimde kalır
   const ctx = fakeCtx();
   const text = "a".repeat(499) + "📅";
   await handleMessage(msg("/hatirlat 30 dk " + text + "x"), ctx);
-  assert.deepEqual([...ctx.kv.store.values()], [{ text }]);
+  assert.deepEqual(reminderMetadata(ctx), [{ text }]);
 });
 
 test("uzun metin geçici olarak okunamadığında boş bildirim gitmez, kayıt korunur", async () => {
@@ -388,6 +390,75 @@ test("uzun metin geçici olarak okunamadığında boş bildirim gitmez, kayıt k
   ctx.now += 6 * 60000;
   const kv = { ...ctx.kv, get: async () => null };
   assert.equal(await sendDueReminders({ ...ctx, kv }), 0);
-  assert.equal(ctx.kv.store.size, 1);
+  assert.equal(reminderMetadata(ctx).length, 1);
   assert.equal(await sendDueReminders(ctx), 1);
+});
+
+test("işlem geçmişi yalnız işlem türünü ve sonucu saklar, yapay zekâya gitmez", async () => {
+  const ctx = fakeCtx();
+  await handleMessage(msg("/hatirlat 30 dk ÖZEL_METİN"), ctx);
+  ctx.now += 1000;
+  await handleMessage(msg("/not ÖZEL_NOT"), ctx);
+  ctx.now += 1000;
+  await handleMessage(msg("/aklimda ÖZEL_GÖREV"), ctx);
+  const saved = [...ctx.kv.store].filter(([k]) => k.startsWith("activity:"));
+  assert.equal(saved.length, 3);
+  assert.doesNotMatch(JSON.stringify(saved), /ÖZEL/);
+  await handleMessage(msg("Bugün benim için neler yaptın?"), ctx);
+  const all = ctx.sent.pop();
+  assert.match(all, /Aklımda[\s\S]*Not ekleme[\s\S]*Hatırlatma kurma/);
+  assert.doesNotMatch(all, /ÖZEL/);
+  await handleMessage(msg("Son yaptığın işlemi göster."), ctx);
+  const last = ctx.sent.pop();
+  assert.match(last, /Aklımda/);
+  assert.doesNotMatch(last, /Not ekleme|Hatırlatma/);
+  await handleMessage(msg("/işlemler hata"), ctx);
+  assert.match(ctx.sent.pop(), /kayıt bulunamadı/);
+  assert.equal([...ctx.kv.store.keys()].filter(k => k.startsWith("activity:")).length, 3);
+  ctx.sent.length = 0;
+  await handleMessage(msg("/islemler", 999), ctx);
+  assert.deepEqual(ctx.sent, []);
+});
+
+test("işlem geçmişi Türkiye gece yarısı, sorunlu sonuçlar ve yedi günlük sınır", async () => {
+  const ctx = fakeCtx(trToMs(2026, 12, 31, 23, 59));
+  await handleMessage(msg("/hatirlat 30 dk ders"), ctx);
+  ctx.now += 2 * 60000;
+  await handleMessage(msg("/sil 9"), ctx);
+  await handleMessage(msg("/islemler bugün"), ctx);
+  const today = ctx.sent.pop();
+  assert.match(today, /01\.01 00:01 · Hatırlatma silme\n⛔ Uygulanmadı/);
+  assert.doesNotMatch(today, /Hatırlatma kurma/);
+  await handleMessage(msg("Hangi işlemler başarısız oldu?"), ctx);
+  assert.match(ctx.sent.pop(), /Uygulanmadı/);
+  ctx.now += 7 * 86400000;
+  await handleMessage(msg("/islemler"), ctx);
+  assert.match(ctx.sent.pop(), /kayıt bulunamadı/);
+});
+
+test("geçmişe yazma veya okuma sorunu asıl işlemi yinelemez ve hatayı sızdırmaz", async () => {
+  const ctx = fakeCtx();
+  const put = ctx.kv.put;
+  ctx.kv.put = async (key, ...rest) => {
+    if (key.startsWith("activity:")) throw Error("GİZLİ");
+    await put(key, ...rest);
+  };
+  await handleMessage(msg("/hatirlat 10 dk çay"), ctx);
+  assert.match(ctx.sent.pop(), /✅ Tamam/);
+  assert.equal(reminderMetadata(ctx).length, 1);
+  ctx.kv.list = async () => { throw Error("GİZLİ"); };
+  await handleMessage(msg("/islemler son"), ctx);
+  const answer = ctx.sent.pop();
+  assert.match(answer, /okuyamadım/);
+  assert.doesNotMatch(answer, /GİZLİ/);
+});
+
+test("eşzamanlı kayıtlar birbirini ezmez, sahte geçmiş satırı işlenmez", async () => {
+  const ctx = fakeCtx();
+  await Promise.all(["/hatirlat 10 dk ders", "/hatirlat 20 dk kitap"].map(s => handleMessage(msg(s), ctx)));
+  ctx.kv.store.set("activity:0", { at: ctx.now, rows: [["<b>GİZLİ</b>", "ok"], ["constructor", "ok"], null] });
+  await handleMessage(msg("/islemler"), ctx);
+  const text = ctx.sent.pop();
+  assert.equal(text.match(/Tamamlandı/g).length, 2);
+  assert.doesNotMatch(text, /GİZLİ|function/);
 });

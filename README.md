@@ -189,6 +189,7 @@ Telegram'da Jarvis botuna yazılır:
 | `/ara yarın Kayseri Ankara otobüs` | İnternette arar, kaynaklı kısa cevap yazar (`TAVILY_API_KEY` gerekir) |
 | `/ozetle https://...` | Bağlantıdaki sayfayı okuyup özetler; arkasına soru da yazılabilir |
 | `/panel` | Jarvis panelinin özel bağlantısı ve sabit giriş kodu (telefon ve bilgisayar için aynı); `/panel yenile` ikisini de değiştirir |
+| `/islemler` | İşlem geçmişi. `/islemler bugün`, `/islemler son` ve `/islemler hata` filtreleri de var. |
 | `/durum` | Jarvis'in durumu: Canvas/mail kontrolü, sabah özeti ve akşam önizlemesi en son ne zaman çalıştı ve sonucu, yapay zekâ çalışıyor mu, bugünkü kotadan ne kadar harcandı ve kaç mesaj kaldı, bilgisayar bağlı mı, hangi isteğe bağlı anahtarlar girilmemiş. Bir şey ters gidince ilk bakılacak yer. İşleri görmek için `DISPATCH_TOKEN` gerekir |
 | `/kota` | Bugünkü yapay zekâ kotası: ne kadarı harcandı, kaç mesaj kaldı, ne zaman yenilenir. Kendisi kota harcamaz |
 | `/hava` | Kayseri'de hava: şu an ve günün kalanı, önemli bir durum varsa uyarısı; `/hava yarın`, `/hava cuma` |
@@ -353,6 +354,16 @@ Canvas ve okul maili ajanları hangi olayları bildirdiklerini GitHub Actions ö
 Canvas ve yemek menüsünde bağlantı koptuğunda veya sunucu 502, 503 ya da 504 döndürdüğünde Jarvis bir kez daha okumayı dener. Bir Worker isteğindeki tüm dersler ve menü toplam bir ek denemeyi paylaşır. Erişim reddi, istek sınırı veya `Retry-After` yanıtında tekrar yapılmaz. Bu mekanizma kayıt, silme, rezervasyon ve mesaj gönderme işlemlerini tekrarlamaz.
 
 Bazı derslerin ödevlerine ulaşılamazsa erişilen kayıtlar görünür kalır. `/odevler` ve `/notlar` eksik ders sayısını bildirir. Panel bu sonucu tam bir liste olarak saklamaz. `/gunum` eksik Canvas verisiyle çalışma saati önermez.
+
+### İşlem geçmişi
+
+Telegram veya panel sohbetinde “Bugün benim için neler yaptın?”, “Hangi işlemler başarısız oldu?” ve “Son yaptığın işlemi göster” soruları kayıtları doğrudan okur. Yapay zekâ çağrılmaz ve işlemler tekrarlanmaz.
+
+- `/islemler` en yeni 20 sonucu gösterir. `/islemler bugün` Türkiye saatini kullanır. `/islemler son` son kaydı gösterir.
+- `/islemler hata` başarısız, uygulanmamış, çakışan veya doğrulanamayan işlemleri listeler. Sonradan başarıya ulaşan bir denemenin önceki hatası da geçmişte kalır.
+- Kapsam sohbetten yapılan hatırlatma kurma ve silme, not ekleme ve silme, Aklımda listesi değişiklikleri, fitness rezervasyonları, iptaller ve zamanlanmış fitness denemeleridir. Fitness için her seans ayrı görünür. Geçmiş güncel randevu listesi yerine geçmez. Güncel durum için `/fitness` yaz.
+- İşlem türü, sonuç, işlem zamanı ve varsa fitness seans zamanı 7 gün saklanır. Bu kayıtlara mesaj, not, e-posta metni veya rezervasyon numarası eklenmez. Sohbet geçmişi ayrı tutulur. `/yeni` işlem geçmişini silmez.
+- Her sorguda son 100 kayıt grubu taranır. Değişiklik öncesi işlemler geriye dönük eklenmez. Kayıt yazılamazsa işlem tekrarlanmaz ve geçmişte eksik satır olabilir.
 
 ### Hızlı durum
 

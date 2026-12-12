@@ -737,3 +737,23 @@ test("altıdan fazla görev içeren planın ilk altısı sessizce çalışmaz", 
   assert.match(ctx.sent[0], /Hiçbirini başlatmadım/);
   assert.deepEqual(remaining(ctx), []);
 });
+
+test("karışık görevler bir yazmada toplanır, işlem geçmişi içerik ve okuma saklamaz", async () => {
+  const ctx = fakeCtx([plan([
+    { ad: "hatirlatma_ekle", metin: "özel hatırlatma", dakika: "30" },
+    { ad: "yemek", tarih: "2026-11-16" },
+    { ad: "aklimda_ekle", metin: "özel görev" },
+  ])]);
+  const put = ctx.kv.put, writes = [];
+  ctx.kv.put = async (key, value, opts) => {
+    if (key.startsWith("activity:")) writes.push({ key, value, opts });
+    return put(key, value, opts);
+  };
+  await handleMessage(msg("üçünü de yap"), ctx);
+  await handleMessage(msg("Bugün neler yaptın?"), ctx);
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].opts.expirationTtl, 604800);
+  assert.doesNotMatch(JSON.stringify(writes), /özel|Tavuk|yemek|üçünü/);
+  assert.match(ctx.sent.pop(), /Aklımda[\s\S]*Hatırlatma kurma/);
+  assert.equal(ctx.asked.length, 1);
+});

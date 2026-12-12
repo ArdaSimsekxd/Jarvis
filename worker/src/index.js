@@ -13,6 +13,7 @@ import { cmdAra, cmdOzetle } from "./web.js";
 import { PC_FILE, WHERE_HEADER, cmdPc, placeOf } from "./pc.js";
 import { closedPanel, cmdBul, cmdPanel, handlePanel, homeworkItems, panelClosed, plainText } from "./panel.js";
 import { checkQuakes, cmdDeprem } from "./quake.js";
+import { cmdIslemler, historyQuestion, withJournal } from "./islemler.js";
 import { cmdGunum } from "./gunum.js";
 import { checkCargo, cmdKargo } from "./cargo.js";
 import { cmdEczane } from "./pharmacy.js";
@@ -447,6 +448,7 @@ async function cmdHatirlat(args, ctx) {
   const existing = await listReminders(ctx.kv);
   if (existing.length >= MAX_REMINDERS) return `En fazla ${MAX_REMINDERS} bekleyen hatırlatma olabilir. Önce /hatirlatmalar ile bakıp birkaçını sil.`;
   const text = await saveReminder(ctx.kv, r.at, ctx.id(), r.text);
+  ctx.record?.("remind", "ok");
   return `✅ Tamam, <b>${esc(fmtDateTime(r.at))}</b> için hatırlatacağım:\n${esc(text)}`;
 }
 
@@ -465,6 +467,7 @@ async function cmdSil(args, ctx) {
   }
   const r = items[n - 1];
   await ctx.kv.delete(r.key);
+  ctx.record?.("unremind", "ok");
   return `🗑 Silindi: <b>${esc(fmtDateTime(r.at))}</b> ${esc(r.text)}`;
 }
 
@@ -477,6 +480,31 @@ async function dropReminders(kv, noteId) {
 
 // Tek bir komutu çalıştırır, cevap metnini döndürür. Yapay zekâ da işlerini bu komutlarla yapar.
 async function runCommand(cmd, ctx) {
+  const { command, args } = cmd;
+  let action = null;
+  if (command === "hatirlat") action = "remind";
+  if (command === "sil") action = "unremind";
+  if (["not", "kaydet"].includes(command) && args) action = "note";
+  if (["hafiza", "hatiralar"].includes(command) && /^sil\s/i.test(args)) action = "forget";
+  if (["aklimda", "todo", "yapilacak", "yapilacaklar"].includes(command) && args && !/^(yardim|help)$/.test(plain(args))) {
+    action = /^(bitti|yaptim|tamam|sil|cikar|kaldir)\b/.test(plain(args)) ? "done" : "todo";
+  }
+  if (!action) return executeCommand(cmd, ctx);
+  let reported = false;
+  try {
+    const result = await executeCommand(cmd, { ...ctx, record: (key, status) => {
+      reported = true;
+      ctx.record?.(key, status);
+    } });
+    if (!reported) ctx.record?.(action, "rejected");
+    return result;
+  } catch (err) {
+    if (!reported) ctx.record?.(action, "unknown");
+    throw err;
+  }
+}
+
+async function executeCommand(cmd, ctx) {
   if (cmd.command === "yemek") return cmdYemek(cmd.args, ctx);
   if (["odevler", "odev"].includes(cmd.command)) return cmdCanvas(ctx, formatPending);
   if (cmd.command === "notlar") return cmdCanvas(ctx, formatGrades);
@@ -600,6 +628,10 @@ async function saveAniPhoto(sizes, ani, ctx) {
 // Tek bir Telegram mesajını işler; cevabı ctx.send ile yollar.
 export async function handleMessage(message, ctx) {
   if (String(message?.chat?.id) !== String(ctx.chatId)) return; // sadece sahibine cevap ver
+  return withJournal(ctx, tracked => processMessage(message, tracked));
+}
+
+async function processMessage(message, ctx) {
   if (message.photo?.length) return void await handlePhoto(message, ctx);
   // Konum: en yakın kayıtlı durağa yaklaşan otobüsler (ya da beklenen durağın yeri)
   // only: panelin 🚌 (yalnız otobüs) ve 🚋 (yalnız tramvay) düğmeleri; Telegram konumunda ikisi birlikte
@@ -619,6 +651,8 @@ export async function handleMessage(message, ctx) {
     await ctx.send(`🎙 <i>${esc(text.slice(0, 500))}</i>`);   // ne duyduğunu göster: yanlış anlaşıldıysa hemen görülür
   }
   const cmd = parseCommand(text);
+  const history = cmd ? (cmd.command === "islemler" ? cmd.args : null) : historyQuestion(text);
+  if (history !== null) return void await deliver(ctx, [await cmdIslemler(history, ctx)]);
   if (cmd) return void await deliver(ctx, [await runCommand(cmd, ctx)]);
   const agenda = /^(bugun|yarin) (?:programim nasil|planim ne|beni ne bekliyor)[?.!]*$/.exec(plain(text));
   if (agenda) return void await deliver(ctx, [await cmdGunum(agenda[1], ctx)]);
