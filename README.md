@@ -78,7 +78,7 @@ Jarvis güncel bilgi için internette arar: "yarın Kayseri'den Ankara'ya otobü
 
 **Günlük karşılama** için panelde **Bilgisayar → Bağlanınca karşıla** seçeneğini aç. Varsayılan olarak kapalıdır. Tercih bu tarayıcıda saklanır. Windows ajanı bağlandığında, etkinleştirdiğin panellerden ana ekranı görünür olan ilkinde bir kart çıkar. Paneli sonradan açarsan bilgisayar hâlâ çevrimiçiyken aynı gün görebilirsin. Bu özellik tarayıcıyı açmaz, Telegram mesajı veya anlık bildirim göndermez.
 
-Kart, Aklımda listesine en son eklenmiş açık işi ve bugünün akışındaki mevcut ve sıradaki kaydı gösterir. Pencereleri ya da açık dosyaları taramaz. Panelin mevcut önbelleğini kullanır. Kapatabilir veya iki dakika sonra kendiliğinden gizlenmesini bekleyebilirsin. Türkiye saatiyle aynı gün içinde tek gösterim hakkı vardır.
+Kart, Kaldığım yer kaydını ve bugünün akışındaki mevcut ve sıradaki kaydı gösterir. Kaldığım yer boşsa Aklımda listesine en son eklenmiş açık işi kullanır. Pencereleri ya da açık dosyaları taramaz. Panelin mevcut önbelleğini kullanır. Kapatabilir veya iki dakika sonra kendiliğinden gizlenmesini bekleyebilirsin. Türkiye saatiyle aynı gün içinde tek gösterim hakkı vardır.
 
 Windows ajanının 5. sürümü başlangıç ile ağ kesintisi sonrası yeniden bağlanmayı ayırır. Önceki sürümlerde günün ilk bağlantısı başlangıç sayılır. Güncellemek için değişiklik yayımlandıktan sonra `/pc bağla` ile yeni dosyayı kur. Eski ajan çalışıyorsa bir sonraki Windows oturumunda yeni sürüm devreye girer.
 
@@ -288,11 +288,21 @@ Site tek kaydı güncellemeyi desteklemiyorsa, kayıt ayrıntıları doğrulanam
 
 Giriş için rezervasyon sitesindeki kullanıcı adın ve şifren `BOOKED_USERNAME` ve `BOOKED_PASSWORD` secret'larına girilir, ardından **Botu kur** iş akışı bir kez çalıştırılır. Bu ikisi girilmeden `/fitness` çalışmaz. Şifreyi değiştirirsen secret'ı güncelleyip **Botu kur**'u yeniden çalıştır.
 
+## Kaldığım yer
+
+Telefon ve bilgisayar panelinde **Aklımda → Kaldığım yer** bölümünden bir sonraki adımını ekle, düzenle veya **Tamamlandı** ile kaldır. Aynı satır Telegram ve sesli sohbetten de kullanılabilir. Bilgisayarın açık olması gerekmez.
+
+- “Burada bırakıyorum, yarın devam ederiz” dediğinde Jarvis sonraki adımı sorar. “Sonraki adımım raporun sonuç bölümünü yazmak” diyebilir veya `/devam kaydet Raporun sonuç bölümünü yaz` kullanabilirsin.
+- “Nerede kalmıştım?” ya da `/devam` kaydı gösterir. Aynı anda tek adım tutulur. Üzerine yazmak için `/devam güncelle Grafikleri kontrol et` yaz.
+- “Kaldığım iş tamamlandı” ya da `/devam bitti` açık adımı siler. Sadece “tamamlandı” demek hangi işin bittiğini belirtmediği için bu kaydı kapatmaz.
+
+Adım, sen değiştirene veya bitirene kadar Jarvis’in ortak deposunda kalır. Önceki sohbet mesajları ayrıca korunur. Dosyalar, açık pencereler ve ekran görüntüleri taranmaz. Bu işlem alarm veya takvim kaydı oluşturmaz.
+
 ## Günlük plan
 
 Panelde saatin altındaki **Şimdi ne yapayım?** düğmesine dokun, `/simdi` yaz veya “30 dakikam var, ne önerirsin?” diye sor. `/simdi 30` da aynı işi yapar. 1–180 dakika belirtebilirsin. Jarvis bir seferde en fazla 45 dakika önerir. Ders ve fitness öncesinde 10 dakika, hatırlatma ve teslim öncesinde 5 dakika pay bırakır. Uygun süre 10 dakikanın altındaysa yeni iş önermez.
 
-Önce devam eden ders ve randevulara, sonra yedi gün içindeki en yakın teslime, ardından Aklımda listesinin ilk maddesine bakar. Eksik kaynak varsa boş zaman varsaymaz. Öneri kayıtlı programa dayanır. İş, yol ve diğer kişisel planların kayıtlı değilse onları hesaba katamaz. Takvimi değiştirmez ve otomatik bildirim başlatmaz.
+Önce devam eden ders ve randevulara, sonra yedi gün içindeki en yakın teslime, ardından Kaldığım yer kaydına ve son olarak Aklımda listesinin ilk maddesine bakar. Eksik kaynak varsa boş zaman varsaymaz. Öneri kayıtlı programa dayanır. İş, yol ve diğer kişisel planların kayıtlı değilse onları hesaba katamaz. Takvimi değiştirmez ve otomatik bildirim başlatmaz.
 
 `/gunum` veya “Bugün beni ne bekliyor?” kalan dersleri, fitness randevularını, Canvas teslimlerini ve hatırlatmaları Türkiye saatine göre sıralar. `/gunum yarın` ertesi günü gösterir. Ders ve fitness saatleri çakışırsa uyarı verir.
 

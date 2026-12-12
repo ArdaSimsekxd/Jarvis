@@ -245,12 +245,13 @@ export async function buildPanel(ctx, src) {
     };
   });
 
-  const pcPart = ctx.pc ? ctx.pc.call("status").catch(() => null) : Promise.resolve(null);
+  const pcPart = ctx.pc ? ctx.pc.call("status", { resume: true }).catch(() => null) : Promise.resolve(null);
   const [canvas, { dayFitness = [], ...data }, pc] = await Promise.all([canvasPart, dataPart, pcPart]);
   return {
     now, greeting: greeting(now), v: PANEL_VERSION,
     homework: canvas.homework, canvas: canvas.ok,
     ...data,
+    ...(pc && Object.hasOwn(pc, "resume") ? { resume: pc.resume } : {}),
     dayFlow: dayFlow(data.lessons.today, dayFitness, data.reminders, canvas.homework, now),
     mails: mergeMailCards(data.mails, canvas.ann),
     pc: pc ? { paired: Boolean(pc.paired), online: Boolean(pc.online), ...(pc.welcome ? { welcome: true } : {}) } : null,
@@ -707,6 +708,14 @@ export async function handlePanel(request, ctx, src) {
     if (!ctx.pc) return json({ text: "Bildirimler bu kurulumda yok." });
     if (path === "/panel/found") return json(await ctx.pc.call("findstop"));
     return json({ text: findText(await ctx.pc.call("find")) });
+  }
+  if (path === "/panel/resume" && request.method === "POST") {
+    if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
+    const body = await request.json().catch(() => null);
+    if (!["save", "done"].includes(body?.action)) return json({ error: "Geçersiz işlem." }, 400);
+    const result = await ctx.pc?.call("resume", body).catch(() => null);
+    if (!result || (!result.error && !Object.hasOwn(result, "item"))) return json({ error: "Kayıt doğrulanamadı." }, 503);
+    return json(result, result.conflict ? 409 : result.error ? 400 : 200);
   }
   if (path === "/panel/welcome" && request.method === "POST") {
     if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);

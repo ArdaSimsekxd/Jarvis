@@ -115,7 +115,10 @@ export async function cmdSimdi(args, ctx) {
   if (args && (!/^\d{1,3}$/.test(args) || Number(args) < 1 || Number(args) > 180)) {
     return "Kaç dakikan var? 1–180 arasında yazabilirsin. Örneğin /simdi 30";
   }
-  const [data, items] = await Promise.all([readAgenda(ctx), loadItems(ctx.kv)]);
+  const [data, items, resume] = await Promise.all([
+    readAgenda(ctx), loadItems(ctx.kv),
+    ctx.pc ? ctx.pc.call("resume", { action: "get" }).catch(() => null) : null,
+  ]);
   const { now, day, missing, homework } = data;
   const events = agendaEvents(data);
   const active = events.filter(e => e.at <= now && e.end > now);
@@ -148,6 +151,8 @@ export async function cmdSimdi(args, ctx) {
     if (next?.homework === due) info.pop();
     info.push(`En yakın teslim ${when} ${time(due.due)} · ${label(due.course + " " + due.name)}`,
       `💡 ${slot} arası ${minutes < 25 ? "ödevin ilk adımını belirleyip malzemelerini hazırla." : "bu ödevin bir bölümüne odaklanabilirsin."}`);
+  } else if (resume?.item?.text) {
+    info.push(`💡 ${slot} arası kaldığın yerden devam edebilirsin · ${label(resume.item.text)}`);
   } else if (items[0]?.text) {
     info.push(`💡 ${slot} arası Aklımda listesinin ilk maddesine başlayabilirsin · ${label(items[0].text)}`);
   } else {

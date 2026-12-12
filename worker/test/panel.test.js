@@ -1187,3 +1187,43 @@ test("karşılama isteğe bağlıdır, açık işi ve programı gösterir, kapat
   tap("welcomeToggle");
   assert.equal(page.store.get("jarvis-pc-welcome"), "0");
 });
+
+test("kaldığım yer: düzenleme sırasında gelen yeni adım taslağı ezmez, eski kayıtla kaydetme reddedilir", async () => {
+  const { ctx } = panelCtx();
+  const data = await buildPanel(ctx, SRC);
+  data.resume = { id: "eski", text: "Önceki iş" };
+  const changes = [];
+  const page = runPage({ stored: "dogru-anahtar", fetch: async (url, options) => {
+    if (url === "/panel/resume") {
+      const body = JSON.parse(options.body);
+      changes.push(body);
+      if (body.expected !== data.resume.id) return Response.json({ conflict: true, item: data.resume }, { status: 409 });
+      data.resume = body.action === "done" ? null : { id: "guncel", text: body.text };
+      return Response.json({ item: data.resume });
+    }
+    return Response.json(url === "/panel/api" ? data : {});
+  } });
+  const fire = (id, event = "click") => page.el(id).listeners[event][0]({ preventDefault() {} });
+  await settle();
+  fire("resumeEdit");
+  const input = page.el("resumeInput");
+  assert.equal(input.value, "Önceki iş");
+  input.value = "Taslağım";
+  data.resume = { id: "yeni", text: "Telefondan" };
+  fire("refresh");
+  await settle();
+  assert.equal(input.value, "Taslağım");
+  fire("resumeForm", "submit");
+  await settle();
+  assert.equal(changes[0].expected, "eski");
+  assert.match(page.el("resumeState").textContent, /başka bir cihazda/);
+  assert.equal(page.el("resumeText").textContent, "Telefondan");
+  fire("resumeForm", "submit");
+  await settle();
+  assert.equal(page.el("resumeText").textContent, "Taslağım");
+  fire("resumeDone");
+  await settle();
+  assert.equal(changes[2].expected, "guncel");
+  assert.equal(data.resume, null);
+  assert.ok(page.el("resumeDone").classList.contains("hidden"));
+});

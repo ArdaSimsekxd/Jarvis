@@ -377,6 +377,8 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
 .profileEdit { display: grid; gap: 6px; margin-top: 10px; }
 .profileEdit .toast { margin: 0; }
 .profileEdit input { width: 100%; }
+.resumeBox { padding: 14px; background: var(--cell); border-left: 2px solid var(--sig); margin: 0 0 18px; overflow-wrap: anywhere; }
+.resumeBox .subhead { margin: 0 0 8px; color: var(--sig); }
 .akform { display: flex; gap: 8px; margin-bottom: 16px; }
 .akform input { flex: 1 1 auto; }
 #aklimda { border-top: 1px solid var(--line); }
@@ -654,6 +656,19 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
         <section class="panel" id="s-hatir"><h2>Hatırlatmalar <span class="count"><span id="cReminders"></span><button type="button" class="mini" id="addReminder">+ Ekle</button></span></h2><div id="reminders"></div></section>
         <section class="panel" id="s-mail"><h2>Son mailler <span class="count" id="cMails"></span></h2><div id="mails"></div></section>
         <section class="panel" id="s-akl"><h2>Aklımda <span class="count" id="cAklimda"></span></h2>
+          <section class="resumeBox">
+            <h3 class="subhead">Kaldığım yer</h3>
+            <div id="resumeText"></div>
+            <div class="profileBtns" id="resumeActions">
+              <button class="mini" type="button" id="resumeEdit">Adım ekle</button>
+              <button class="mini hidden" type="button" id="resumeDone">Tamamlandı</button>
+            </div>
+            <form id="resumeForm" class="profileEdit hidden" autocomplete="off">
+              <input id="resumeInput" type="text" required maxlength="300" placeholder="Örn. Raporun sonuç bölümünü yaz" aria-label="Kaldığım yer ve sonraki adım">
+              <div class="profileBtns"><button type="submit" class="mini primary">Kaydet</button><button class="mini" type="button" id="resumeCancel">Vazgeç</button></div>
+            </form>
+            <div class="toast" id="resumeState" role="status"></div>
+          </section>
           <form class="akform" id="akForm" autocomplete="off">
             <input type="text" id="akInput" placeholder="Aklında kalsın: süt al, kitabı iade et…" maxlength="300" aria-label="Aklımda listesine ekle">
             <button type="submit">Ekle</button>
@@ -1441,7 +1456,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
 
     var ak = data.aklimda || [];
     put("kAkl", String(ak.length), "big" + (ak.length ? "" : " dim"));
-    sub("kAklSub", ak[0] ? ak[0].text : "Liste boş");
+    sub("kAklSub", data.resume ? "Kaldığın yer · " + data.resume.text : ak[0] ? ak[0].text : "Liste boş");
 
     deckPc(data.pc);
 
@@ -1558,6 +1573,74 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
   function agoDays(ms) {
     var d = Math.floor((Date.now() - ms) / 864e5);
     return d <= 0 ? "bugün" : d === 1 ? "dün" : d + " gün önce";
+  }
+  // Düzenleme başladığında görülen kimliği koru. Başka cihazdan gelen değişiklik taslağı ezmez.
+  var resumeItem, resumeBase, resumeEditing = false, resumeBusy = false;
+  function renderResume(item) {
+    resumeItem = item;
+    $("resumeText").textContent = item ? item.text : item === null ? "Sıradaki adımını yazarak burada bırakabilirsin." : "Kaldığın yer okunamadı.";
+    $("resumeEdit").textContent = item ? "Düzenle" : "Adım ekle";
+    $("resumeEdit").disabled = item === undefined || resumeBusy;
+    $("resumeDone").classList.toggle("hidden", !item);
+    $("resumeDone").disabled = resumeBusy;
+    $("resumeActions").classList.toggle("hidden", resumeEditing);
+    $("resumeForm").classList.toggle("hidden", !resumeEditing);
+    if (!$("welcomeCard").classList.contains("hidden") && lastData) welcomeTask(lastData);
+  }
+  $("resumeEdit").addEventListener("click", function () {
+    if (resumeBusy || resumeItem === undefined) return;
+    resumeEditing = true;
+    resumeBase = resumeItem ? resumeItem.id : null;
+    $("resumeInput").value = resumeItem ? resumeItem.text : "";
+    $("resumeState").textContent = "";
+    renderResume(resumeItem);
+    $("resumeInput").focus();
+  });
+  $("resumeCancel").addEventListener("click", function () {
+    if (resumeBusy) return;
+    resumeEditing = false;
+    $("resumeInput").value = $("resumeState").textContent = "";
+    renderResume(resumeItem);
+  });
+  async function changeStep(action) {
+    if (resumeBusy || resumeItem === undefined || (action === "done" && !resumeItem)) return;
+    var done = action === "done", input = $("resumeInput"), state = $("resumeState");
+    var body = { action: action, expected: done ? resumeItem.id : resumeBase };
+    if (!done) body.text = input.value;
+    resumeBusy = true;
+    $("resumeForm").inert = true;
+    state.textContent = "Kaydediliyor…";
+    renderResume(resumeItem);
+    try {
+      var res = await fetch("/panel/resume", { method: "POST", headers: { Authorization: "Bearer " + key,
+        "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      if (res.status === 401) { gate(RENEWED); return; }
+      var data = await res.json();
+      if (res.ok || data.conflict) {
+        resumeItem = data.item;
+        if (lastData) { lastData.resume = data.item; renderDeck(lastData); }
+      }
+      if (!res.ok) {
+        state.textContent = data.conflict ? "Kayıt başka bir cihazda değişti. Güncel satırı kontrol et ve yeniden dene." : data.error || "Kaydedilemedi.";
+        if (data.conflict && resumeEditing) resumeBase = resumeItem ? resumeItem.id : null;
+        return;
+      }
+      resumeEditing = false;
+      input.value = "";
+      state.textContent = done ? "Tamamlandı." : "Sonraki adım kaydedildi.";
+    } catch (e) { state.textContent = "Kaydı doğrulayamadım. Listeyi yenile."; }
+    finally {
+      resumeBusy = false;
+      $("resumeForm").inert = false;
+      renderResume(resumeItem);
+    }
+  }
+  $("resumeForm").addEventListener("submit", function (ev) { ev.preventDefault(); changeStep("save"); });
+  $("resumeDone").addEventListener("click", function () { changeStep("done"); });
+  function welcomeTask(data) {
+    var items = data.aklimda || [], task = items[items.length - 1];
+    $("welcomeTask").textContent = data.resume ? "Kaldığın yer · " + data.resume.text :
+      task ? "Aklımda · " + task.text : "Aklımda listesinde açık iş görünmüyor.";
   }
   function renderAklimda(data) {
     var box = $("aklimda"), list = data.aklimda || [];
@@ -2081,15 +2164,14 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
         if (!result) return;
         if (lastData.pc) lastData.pc.welcome = false;
         if (!result.show || !welcomeVisible()) return;
-        var now = Date.now(), items = lastData.aklimda || [];
-        var task = items[items.length - 1];
+        var now = Date.now();
         var events = lastData.dayFlow || [];
         var current = events.find(function (e) { return e.at <= now && now < e.end; });
         var next = events.find(function (e) { return e.at > now; });
         var lines = [];
         if (current) lines.push("Şu an · " + current.title + " · " + fTime.format(current.end) + " bitiş");
         if (next) lines.push("Sırada · " + fTime.format(next.at) + " " + next.title);
-        $("welcomeTask").textContent = task ? "Aklımda · " + task.text : "Aklımda listesinde açık iş görünmüyor.";
+        welcomeTask(lastData);
         $("welcomeEvent").textContent = lines.join("\n") || "Bugün sırada başka kayıt görünmüyor.";
         if (!lastData.canvas) $("welcomeEvent").textContent += "\nCanvas bilgileri eksik olabilir.";
         $("welcomeCard").classList.remove("hidden");
@@ -2125,6 +2207,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
     renderLessons(data);
     renderHomework(data); renderUpcoming(data); renderReminders(data); renderAklimda(data); renderAni(data); renderMails(data); renderMenu(data); renderPc(data);
     renderDeck(data);
+    renderResume(data.resume);
     maybeWelcome();
     setCloud(data.voices);
     $("foot").textContent = "Son güncelleme " + fTime.format(new Date()) + " · 3 dakikada bir yenilenir";
@@ -3227,12 +3310,12 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
       if (ev.data === "pong") return;
       var d = {};
       try { d = JSON.parse(ev.data); } catch (e) { return; }
-      if (d.tip === "yenile") load();
+      if (d.tip === "yenile") { if (loading) refreshQueued = true; else load(); }
       if (d.tip === "bulundu") note("Telefon bulundu, bildirimler durdu.");
       if (d.tip === "pc") {
         renderPc({ pc: { paired: true, online: d.online } });
         if (d.online && welcomeOn && !document.hidden) {
-          if (loading) refreshAfterConnect = true; else load();
+          if (loading) refreshQueued = true; else load();
         }
       }
     };
@@ -3340,7 +3423,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
       .catch(function () { restoring = false; gate(text); });
   }
 
-  var loading = false, refreshAfterConnect = false;
+  var loading = false, refreshQueued = false;
   function load() {
     if (!key) return restore();
     if (loading) return;
@@ -3370,7 +3453,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
       })
       .then(function () {
         loading = false;
-        if (refreshAfterConnect) { refreshAfterConnect = false; if (!document.hidden) load(); }
+        if (refreshQueued) { refreshQueued = false; if (!document.hidden) load(); }
       });
   }
 
