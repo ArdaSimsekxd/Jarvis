@@ -238,6 +238,8 @@ Bot, okulun rezervasyon sitesinden (LibreBooking) senin hesabınla fitness rande
 
 Bitiş saati yazılmazsa 1,5 saat sayılır. Site en fazla 2 hafta sonrasına randevu verdiği için her randevu, tarihinden 2 hafta önce aynı saatte açılır; bot en geç 2 dakika içinde alır ve haber verir. Alamazsa bir kez haber verir, önce yarım saat sonra 6 saat arayla yeniden dener.
 
+**Çakışan seanslar** Aynı gün ve başlangıç saati tek başına yeterli değildir. Bitiş de aynıysa mevcut randevu gösterilir. Süreler kısmen çakışıyorsa mevcut randevu korunur ve yeni istek otomatik denenmez. Çakışmayı giderdikten sonra `/fitness dene` ile bekleyen istekleri yeniden kontrol edebilirsin. Bitişik seanslar çakışmış sayılmaz. Site kendi kurallarına göre isteği yine reddedebilir.
+
 **Siteden kendin aldıkların:** Jarvis sitedeki randevularını saatte bir (ve `/fitness` yazınca hemen) okur. Siteden elle aldığın randevular da listede, sabah ve okul kestirmelerinde, inisiyatifte ve paneldeki yaklaşanlarda görünür; haber mesajı gelmez. Jarvis'in aldığı bir randevuyu siteden iptal edersen bunu fark eder, o günü yeniden almaz (listede 🚫 "sitede iptal edilmiş" yazar). Siteye girilemezse yarım saat sonra, şifre yanlışsa 6 saat sonra yeniden dener.
 
 Giriş için rezervasyon sitesindeki kullanıcı adın ve şifren `BOOKED_USERNAME` ve `BOOKED_PASSWORD` secret'larına girilir, ardından **Botu kur** iş akışı bir kez çalıştırılır. Bu ikisi girilmeden `/fitness` çalışmaz. Şifreyi değiştirirsen secret'ı güncelleyip **Botu kur**'u yeniden çalıştır.

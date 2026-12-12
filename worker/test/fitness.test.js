@@ -437,3 +437,49 @@ test("fitness: yanlış şifre başarısızlık olarak iletilir ve aynı istekte
   assert.match(ctx.sent.pop(), /Önceki deneme başarısız/);
   assert.equal(site.logins, 1);
 });
+
+test("fitness: başlangıcı aynı, süresi farklı seans istenen randevu sayılmaz", async () => {
+  const site = fakeSite({ existing: [{ ref: "elle", startDate: "2026-11-17T13:00:00+0300", endDate: "2026-11-17T14:15:00+0300" }] });
+  const ctx = fakeCtx(site);
+  await handleMessage(msg("/fitness 17.11 13:00-14:30"), ctx);
+  const reply = ctx.sent.pop();
+  assert.match(reply, /çakışıyor.*13:00–14:15/);
+  assert.doesNotMatch(reply, /✅|yeniden deneyeceğim/);
+  assert.equal(site.calls.includes("POST Reservations/"), false);
+  assert.equal(site.calls.includes("GET Accessories/"), false);
+  assert.equal(stateOf(ctx).slots["2026-11-17 13:00-14:30"].ref, undefined);
+  await handleMessage(msg("/fitness"), ctx);
+  assert.match(ctx.sent.pop(), /çakışma/);
+  site.reservations.length = 0;
+  await handleMessage(msg("/fitness dene"), ctx);
+  assert.match(ctx.sent.pop(), /alındı/);
+});
+
+test("fitness: erken başlayan seans çakışır, bitiş anında yenisi alınabilir", async () => {
+  const site = fakeSite({ existing: [{ ref: "elle", startDate: "2026-11-17T12:00:00+0300", endDate: "2026-11-17T13:15:00+0300" }] });
+  const ctx = fakeCtx(site);
+  await handleMessage(msg("/fitness 17.11 13:00-14:30"), ctx);
+  assert.match(ctx.sent.pop(), /çakışıyor/);
+  await handleMessage(msg("/fitness 17.11 13:15-14:45"), ctx);
+  assert.match(ctx.sent.pop(), /alındı/);
+  assert.equal(site.reservations.length, 2);
+});
+
+test("fitness: aynı oturumda yeni alınan seansla çakışma ikinci kaydı engeller", async () => {
+  const site = fakeSite(), ctx = fakeCtx(site);
+  ctx.kv.values.set(STATE_KEY, JSON.stringify({ rules: [
+    { date: "2026-11-17", start: "13:00", end: "14:30" },
+    { date: "2026-11-17", start: "14:00", end: "15:30" },
+  ], slots: {} }));
+  await runFitness(ctx);
+  assert.equal(site.reservations.length, 1);
+  assert.match(ctx.sent[0], /çakışıyor/);
+  ctx.now += 35 * MIN;
+  await runFitness(ctx);
+  assert.equal(site.reservations.length, 1);
+});
+
+test("fitness: geçersiz takvim günü başka güne taşınmaz", () => {
+  assert.deepEqual(parseFitness("31.02.2027 13:00", NOW), { error: "format" });
+  assert.deepEqual(parseFitness("iptal 31.11", NOW), { error: "format" });
+});
