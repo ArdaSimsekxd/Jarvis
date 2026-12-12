@@ -22,7 +22,7 @@ Bu dosya ilk sürümün iş listesidir. Başlangıç noktası [#142](https://git
 
 - [x] **01 · Şimdi ne yapayım?** Panelde, Telegram'da ve sesli sohbette aynı soruya aynı programla aynı öneri verilir. 30 dakika isteyen kişiye daha uzun bir iş aralığı verilmez. Devam eden ders, spor, yaklaşan teslim ve eksik veri dikkate alınır. [Plan testleri](worker/test/gunum.test.js) ve [panel testleri](worker/test/panel.test.js).
 - [x] **02 · Bilgisayara dönüş** — Kullanıcı açarsa Windows oturumunun ilk bağlantısında panelde son açık iş ve sıradaki etkinlik gösterilir. Bir ağ kesintisi veya aynı gün yeniden bağlanma ikinci bir karşılama üretmez. Panel kapalıysa bildirim gönderilmez. [Ajan](tests/test_pc_agent.py), [bağlantı](worker/test/pc.test.js) ve [panel](worker/test/panel.test.js) testleri geçti. İlk bağlantı ayrımı için Windows ajanı v5 gerekir. Fiziksel cihaz kontrolü 09. adımda.
-- [ ] **03 · Kaldığım yer** — “Burada bırakıyorum” ile bir sonraki adımı kullanıcı kaydeder. Telefondan ve bilgisayardan aynı satıra ulaşır. “Tamamlandı” sonrasında öneri kaybolur. Pencere başlıkları, dosyalar veya ekran görüntüleri kendiliğinden toplanmaz.
+- [x] **03 · Kaldığım yer** — “Burada bırakıyorum” ile bir sonraki adımı kullanıcı kaydeder. Telefondan ve bilgisayardan aynı satıra ulaşır. “Tamamlandı” sonrasında öneri kaybolur. Pencere başlıkları, dosyalar veya ekran görüntüleri kendiliğinden toplanmaz. [Cihazlar arası kayıt](worker/test/resume.test.js) ve [panelde çakışma](worker/test/panel.test.js) simülasyonları geçer. Fiziksel cihaz kontrolü 09. adımda.
 
 ### 2. Danışmanlık ve kişisel hedefler
 

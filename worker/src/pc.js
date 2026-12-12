@@ -2,6 +2,7 @@
 // Durable Object'e (PcHub) WebSocket ile bağlanır. Bot bir iş gönderir, program yapar ve sonucu yazar.
 // Program bağlantıyı kendisi açtığı için modemde ayar gerekmez. Yalnızca programın tanıdığı işler yapılır.
 import { dateKey, esc, isQuiet, plain, trParts } from "./logic.js";
+import { changeResume, RESUME_KEY } from "./resume.js";
 import { PANEL_KEY } from "./panel.js";
 import { addUse } from "./kota.js";
 import { makeVapidKeys, sendPush, trustedEndpoint } from "./webpush.js";
@@ -303,6 +304,11 @@ export class PcHub {
   // Botun kendi çağrıları (dışarıdan erişilemez: worker yalnızca /pc/pair, /pc/connect ve /pc/upload'ı buraya yönlendirir)
   async internal(op, body) {
     const storage = this.state.storage;
+    if (op === "resume") {
+      const result = await changeResume(storage, body);
+      if (!result.error && body.action !== "get") this.broadcast({ tip: "yenile" });
+      return result;
+    }
     if (op === "pair") {
       const code = pairCode();
       await storage.put("pair", { code: cleanCode(code), exp: Date.now() + PAIR_TTL_MS, tries: 0 });
@@ -460,7 +466,8 @@ export class PcHub {
       const paired = Boolean(await storage.get("token")), online = this.sockets().length > 0;
       const day = dateKey(Date.now());
       const welcome = paired && online && await storage.get("pcStartDay") === day && await storage.get("pcWelcomeDay") !== day;
-      return { paired, online, ...(welcome ? { welcome: true } : {}) };
+      const resume = body?.resume ? { resume: (await storage.get(RESUME_KEY)) ?? null } : {};
+      return { paired, online, ...resume, ...(welcome ? { welcome: true } : {}) };
     }
     if (op === "send") {
       if (!(await storage.get("token"))) return { paired: false };

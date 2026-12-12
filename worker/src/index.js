@@ -15,6 +15,7 @@ import { closedPanel, cmdBul, cmdPanel, handlePanel, homeworkItems, panelClosed,
 import { checkQuakes, cmdDeprem } from "./quake.js";
 import { cmdIslemler, historyQuestion, withJournal } from "./islemler.js";
 import { cmdGunum, cmdSimdi, nowQuestion } from "./gunum.js";
+import { cmdResume, resumeRequest } from "./resume.js";
 import { cmdCalisma } from "./study_review.js";
 import { checkCargo, cmdKargo } from "./cargo.js";
 import { cmdEczane } from "./pharmacy.js";
@@ -653,6 +654,8 @@ async function processMessage(message, ctx) {
     await ctx.send(`🎙 <i>${esc(text.slice(0, 500))}</i>`);   // ne duyduğunu göster: yanlış anlaşıldıysa hemen görülür
   }
   const cmd = parseCommand(text);
+  const resume = cmd ? (cmd.command === "devam" ? cmd.args : null) : resumeRequest(text);
+  if (resume !== null) return void await deliver(ctx, [await cmdResume(resume, ctx)]);
   const move = moveRequest(text, cmd);
   if (move !== null) return void await deliver(ctx, [await previewMove(move, ctx, PENDING_KEY)]);
   if (!ctx.ai && !cmd && /^(?:evet|onayla|onayliyorum|hayir|vazgec|vazgectim|iptal)\b/.test(plain(text))) {
