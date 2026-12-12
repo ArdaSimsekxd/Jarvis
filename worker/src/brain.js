@@ -805,10 +805,11 @@ async function answerFromMemory(ctx, message, query, persona = false) {
 async function remember(ctx, history, user, answer) {
   const short = (s, n) => stripTags(s).replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim().slice(0, n);
   const next = [...history, { u: short(user, 600), a: short(answer, 1200) }].slice(-CHAT_TURNS);
-  try {
-    await ctx.kv.put(HISTORY_KEY, JSON.stringify(next), { expirationTtl: HISTORY_TTL });
-  } catch { /* hafıza yazılamasa da cevap gitsin */ }
-  await noteTurn(ctx.kv, next.at(-1).u, next.at(-1).a).catch(() => {});   // gece tanıma notuna işlenir (tanima.js)
+  // İki farklı anahtar. Birinin yazılamaması diğerini veya yanıtı engellemez.
+  await Promise.allSettled([
+    Promise.resolve().then(() => ctx.kv.put(HISTORY_KEY, JSON.stringify(next), { expirationTtl: HISTORY_TTL })),
+    noteTurn(ctx.kv, next.at(-1).u, next.at(-1).a),
+  ]);
 }
 
 // Jarvis'in kendiliğinden yazdıkları (inisiyatif, takip) da konuşmaya girer: kullanıcı "evet, kur" ya da "attım"

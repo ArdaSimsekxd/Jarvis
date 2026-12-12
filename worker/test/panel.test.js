@@ -759,7 +759,7 @@ test("panel: konuşma modu sustuğunu anlar, cevabı okur, yeniden dinler; sessi
   assert.match(v.page.el("micState").textContent, /Konuşma modu: dinliyorum/);
   v.sentence();
   await settle();
-  assert.equal(v.sent.length, 1, "1 saniye susunca kendiliğinden gönderdi");
+  assert.equal(v.sent.length, 1, "sessizlikte kendiliğinden gönderdi");
   assert.ok(v.streams[0].stopped);
   assert.equal(v.contexts[0].closed, false, "konuşma sürerken ses bağlamı açık kalır");
   assert.deepEqual(v.spoken.map((x) => x.text), ["Yarın 2 ders."]);
@@ -995,4 +995,62 @@ test("panel: mikrofon konuşurken kelime kelime önizler, geciken sonuç taslağ
   assert.equal(preview.textContent, "");
   assert.equal(input.value, "Taslak Bugün ders var mı?");
   assert.deepEqual(calls.map(([url]) => url), Array(3).fill("/panel/voice?yazi=1"));
+});
+
+test("konuşma: temiz sessizlikte 9 ses parçasında bitirir, sondaki sessizliği kısaltır", async () => {
+  const v = voicePage([{ text: "Merhaba", replies: ["Selam"], say: "Selam" }]);
+  v.fire("core", "click");
+  await settle();
+  v.feed(0.001, 3);
+  v.feed(0.2, 4);
+  v.feed(0.001, 8);
+  assert.equal(v.streams[0].stopped, false);
+  v.feed(0.001);
+  assert.equal(v.streams[0].stopped, true);
+  await settle();
+  assert.equal(v.sent.length, 1);
+  // 48 kHz -> 16 kHz. Baştaki 3, konuşma boyunca 4 ve sonda 3 parça kalır.
+  assert.equal(v.sent[0].size, 44 + 2 * Math.floor(10 * 4096 / 3));
+  const pcm = new Int16Array(await v.sent[0].arrayBuffer(), 44);
+  assert.ok(pcm[Math.floor(7 * 4096 / 3) - 1] > 6000, "son hece korunur");
+});
+
+test("konuşma: belirgin duraksamada ve ortam gürültüsünde bir saniye bekler", async () => {
+  for (const pause of [false, true]) {
+    const v = voicePage([{ text: "Yarın ders var mı", replies: ["Evet"], say: "Evet" }]);
+    v.fire("core", "click");
+    await settle();
+    v.feed(0.001, 3);
+    v.feed(0.2, 4);
+    if (pause) {
+      v.feed(0.001, 7);
+      v.feed(0.2, 4);
+    }
+    const volume = pause ? 0.001 : 0.009;
+    v.feed(volume, 11);
+    assert.equal(v.streams[0].stopped, false);
+    v.feed(volume);
+    await settle();
+    assert.equal(v.sent.length, 1);
+    if (!pause) assert.equal(v.sent[0].size, 44 + 2 * Math.floor(19 * 4096 / 3));
+  }
+});
+
+test("seslendirme ve geçmiş yazımı birlikte başlar, geçmiş hatası sesi kaybettirmez", async () => {
+  const { ctx } = panelCtx();
+  const started = [];
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  ctx.tts = async () => { started.push("ses"); await gate; return "TVAz"; };
+  const src = {
+    voice: async () => ({ text: "Selam", replies: ["Merhaba"], say: "Merhaba" }),
+    logVoice: async () => { started.push("kayıt"); await gate; throw new Error("KV"); },
+  };
+  const result = handlePanel(new Request("https://j.example/panel/voice?ses=Kore", {
+    method: "POST", headers: { Authorization: "Bearer dogru-anahtar" }, body: wavBytes(),
+  }), ctx, src);
+  await settle();
+  assert.deepEqual(started.sort(), ["kayıt", "ses"]);
+  release();
+  assert.equal((await (await result).json()).audio, "TVAz");
 });

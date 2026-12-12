@@ -2465,7 +2465,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
 
   // ---------- sesli komut: kayıt tarayıcıda WAV'a (16 kHz, tek kanal) çevrilir, Jarvis yazıya çevirip cevaplar ----------
   var rec = null, recStart = 0, MAX_REC_MS = 60000, convo = null, voiceBusy = false, dictated = false;
-  var END_SILENCE_MS = 1000, NO_SPEECH_MS = 8000, VAD_MIN = 0.012;
+  var QUICK_END_MS = 750, END_SILENCE_MS = 1000, NO_SPEECH_MS = 8000, VAD_MIN = 0.012;
   var CONVO_HINT = "Konuşma modu: dinliyorum… Bitirmek için mikrofona dokun ya da \"teşekkürler\" de.";
   var BARGE_HINT = "Konuşuyorum… Araya girmek için konuşman yeterli.";
   // Sesle araya girme: Jarvis konuşurken mikrofon açık kalır, konuşmaya başlayınca susar. iPhone'un kendi hoparlöründe
@@ -2530,20 +2530,28 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
     return n ? Math.sqrt(s / n) : 0;
   }
   // Konuşma modunda sessizliği dinler. Eşik, kaydın en sessiz anına göre ayarlanır (oda gürültüsü).
-  // Konuşma başladıktan sonra END_SILENCE_MS susulunca "gönder", hiç konuşulmazsa NO_SPEECH_MS sonra "yok" der.
-  function vad(r, data, ms) {
-    var v = level(data);
+  // Temiz sessizlikte erken bitir. Uzun duraksama veya arka plan sesi varsa bir saniyeyi koru.
+  function vad(r, v, ms) {
     r.t += ms;
     r.floor = Math.min(r.floor, v);
-    if (v > Math.max(VAD_MIN, r.floor * 3)) { r.run += ms; if (r.run >= 150) r.heard = true; r.quiet = 0; }
-    else { r.run = 0; r.quiet += ms; }
-    if (r.heard && r.quiet >= END_SILENCE_MS) return "send";
+    if (v > Math.max(VAD_MIN, r.floor * 3)) {
+      if (r.heard && r.quiet >= 400) r.pauses = true;
+      r.run += ms;
+      if (r.run >= 150) r.heard = true;
+      r.quiet = 0;
+    } else { r.run = 0; r.quiet += ms; }
+    r.silent = v < VAD_MIN / 2 ? (r.silent || 0) + ms : 0;
+    if (r.heard && (r.quiet >= END_SILENCE_MS || (!r.pauses && r.silent >= QUICK_END_MS))) {
+      // Yalnızca sondaki çok düşük seviyeli sesi kısalt. Son heceye en az 250 ms pay bırak.
+      var trim = Math.max(0, Math.floor((r.silent - 250) / ms));
+      if (trim) r.chunks.splice(-trim);
+      return "send";
+    }
     if (!r.heard && r.t >= NO_SPEECH_MS) return "none";
     return "";
   }
   // Jarvis konuşurken araya girildi mi: yankının kalanı tetiklemesin diye eşik yüksek, ses 0,3 saniye sürmeli
-  function barged(r, data, ms) {
-    var v = level(data);
+  function barged(r, v, ms) {
     r.floor = Math.min(r.floor, v);
     r.run = v > Math.max(VAD_MIN * 3, r.floor * 6) ? r.run + ms : 0;
     return r.run >= 300;
@@ -2553,7 +2561,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
   function listen(r, heard) {
     r.barge = false;
     if (!heard) r.chunks = [];
-    r.t = 0; r.run = 0; r.quiet = 0; r.heard = !!heard;
+    r.t = 0; r.run = 0; r.quiet = 0; r.silent = 0; r.pauses = false; r.heard = !!heard;
     clearTimeout(r.timer);   // 1 dakikalık sınır Jarvis'in konuştuğu süreyi saymasın
     r.timer = setTimeout(function () { if (rec === r) stopRec(true); }, MAX_REC_MS);
     jarvis("listen");
@@ -2629,16 +2637,19 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
         me.chunks.push(new Float32Array(data));
         var volume = level(data);
         meter(volume);
-        if (window.AbortController) previewSpeech(me, volume, e.inputBuffer.duration);
-        if (!me.auto) return;
-        if (me.barge) {
-          // Kullanıcı konuşmaya başladı: sözünün başı (son ~0,4 sn) kalır, Jarvis susar, kayıt sürer
-          if (barged(me, data, e.inputBuffer.duration * 1000)) { me.chunks = me.chunks.slice(-5); listen(me, true); hush(); }
+        if (!me.auto) {
+          if (window.AbortController) previewSpeech(me, volume, e.inputBuffer.duration);
           return;
         }
-        var heard = vad(me, data, e.inputBuffer.duration * 1000);
+        if (me.barge) {
+          // Kullanıcı konuşmaya başladı: sözünün başı (son ~0,4 sn) kalır, Jarvis susar, kayıt sürer
+          if (barged(me, volume, e.inputBuffer.duration * 1000)) { me.chunks = me.chunks.slice(-5); listen(me, true); hush(); }
+          return;
+        }
+        var heard = vad(me, volume, e.inputBuffer.duration * 1000);
         if (heard === "send") stopRec(true);
         else if (heard === "none") endConvo("Bir şey duymadım; konuşmayı kapattım.");
+        else if (window.AbortController) previewSpeech(me, volume, e.inputBuffer.duration);
       };
       me.src.connect(me.node); me.node.connect(ac.destination);
       if (ac.resume) ac.resume();
