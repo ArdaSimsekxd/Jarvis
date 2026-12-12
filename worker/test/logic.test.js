@@ -360,3 +360,34 @@ test("ders adının ilk kelimesi Canvas'tan bulunur", async () => {
   await handleMessage(msg("/dersler pazartesi"), offline);
   assert.match(offline.sent.pop(), /<\/b> EE452 · F0C04/);
 });
+
+test("uzun hatırlatma KV sınırını aşmadan listelenir ve bir kez gönderilir", async () => {
+  const ctx = fakeCtx();
+  const text = '€ş"📅'.repeat(100) + "€".repeat(100);
+  await handleMessage(msg("/hatirlat 30 dk " + text), ctx);
+  const [meta] = ctx.kv.store.values();
+  assert.ok(Buffer.byteLength(JSON.stringify(meta)) <= 1024);
+  await handleMessage(msg("/hatirlatmalar"), ctx);
+  assert.ok(ctx.sent.pop().includes(text));
+  ctx.now += 31 * 60000;
+  assert.equal(await sendDueReminders(ctx), 1);
+  assert.equal(ctx.sent.pop(), "⏰ <b>Hatırlatma</b>\n" + text);
+  assert.equal(await sendDueReminders(ctx), 0);
+});
+
+test("500. karakterdeki emoji bölünmez ve kısa kayıtlar eski biçimde kalır", async () => {
+  const ctx = fakeCtx();
+  const text = "a".repeat(499) + "📅";
+  await handleMessage(msg("/hatirlat 30 dk " + text + "x"), ctx);
+  assert.deepEqual([...ctx.kv.store.values()], [{ text }]);
+});
+
+test("uzun metin geçici olarak okunamadığında boş bildirim gitmez, kayıt korunur", async () => {
+  const ctx = fakeCtx();
+  await handleMessage(msg("/hatirlat 5 dk " + "€".repeat(500)), ctx);
+  ctx.now += 6 * 60000;
+  const kv = { ...ctx.kv, get: async () => null };
+  assert.equal(await sendDueReminders({ ...ctx, kv }), 0);
+  assert.equal(ctx.kv.store.size, 1);
+  assert.equal(await sendDueReminders(ctx), 1);
+});
