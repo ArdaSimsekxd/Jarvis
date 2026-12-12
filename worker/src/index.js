@@ -4,7 +4,8 @@ import {
   formatSchedule, fmtDate, isQuiet, parseCommand, parseDay, parseReminder, parseSchedule, plain,
 } from "./logic.js";
 import { cmdFitness, moveRequest, previewMove, runFitness } from "./fitness.js";
-import { PENDING_KEY, resolvePending, MODEL, SPEECH_MODEL, VISION_FALLBACK, VISION_MODEL, cmdKisilik, cmdYeni, converse, parseSeen, personaOn, rememberOwn } from "./brain.js";
+import { decisionRequest } from "./karar.js";
+import { advise, PENDING_KEY, resolvePending, MODEL, SPEECH_MODEL, VISION_FALLBACK, VISION_MODEL, cmdKisilik, cmdYeni, converse, parseSeen, personaOn, rememberOwn } from "./brain.js";
 import { aiText } from "./ai.js";
 import { callNeurons, cmdKota, isQuotaError, quotaDay, quotaWarning } from "./kota.js";
 import { MAX_NOTES, addNote, cmdHafiza, cmdNot, makeNote, noteData } from "./memory.js";
@@ -654,6 +655,11 @@ async function processMessage(message, ctx) {
     await ctx.send(`🎙 <i>${esc(text.slice(0, 500))}</i>`);   // ne duyduğunu göster: yanlış anlaşıldıysa hemen görülür
   }
   const cmd = parseCommand(text);
+  const decision = decisionRequest(text, cmd);
+  if (decision) {
+    const replies = await advise(ctx, decision);
+    if (replies) return void await deliver(ctx, replies);
+  }
   const resume = cmd ? (cmd.command === "devam" ? cmd.args : null) : resumeRequest(text);
   if (resume !== null) return void await deliver(ctx, [await cmdResume(resume, ctx)]);
   const move = moveRequest(text, cmd);

@@ -1,6 +1,7 @@
 // Jarvis'in beyni: normal cümleyle (ya da sesle) yazılanı anlar ve botun mevcut komutlarına çevirir.
 // Yapay zekâ yalnızca "ne isteniyor" sorusunu cevaplar; işi yine sınanmış komutlar yapar.
 // Silme ve iptal gibi geri alınması zor işler önce onay ister.
+import { secondOpinion, holdOpinion } from "./karar.js";
 import { learnedRead, noteMiss } from "./hatalar.js";
 import { noteTurn } from "./tanima.js";
 import { ask, askJson, looseJson } from "./ai.js";
@@ -802,9 +803,9 @@ async function answerFromMemory(ctx, message, query, persona = false) {
 
 // Sohbet modeli devam sorularını anlayabilsin diye cevaplar paragraflarıyla ve daha uzun saklanır;
 // planlayıcı bunların yalnızca son 4'ünü, kısaltılmış görür (plannerPrompt).
-async function remember(ctx, history, user, answer) {
+async function remember(ctx, history, user, answer, decision = null) {
   const short = (s, n) => stripTags(s).replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim().slice(0, n);
-  const next = [...history, { u: short(user, 600), a: short(answer, 1200) }].slice(-CHAT_TURNS);
+  const next = [...history, { u: short(user, 600), a: short(answer, 1200), ...(decision ? { decision } : {}) }].slice(-CHAT_TURNS);
   // İki farklı anahtar. Birinin yazılamaması diğerini veya yanıtı engellemez.
   await Promise.allSettled([
     Promise.resolve().then(() => ctx.kv.put(HISTORY_KEY, JSON.stringify(next), { expirationTtl: HISTORY_TTL })),
@@ -847,10 +848,36 @@ function taskTitle(step, index, count) {
 // run({command, args}) botun komut çalıştırıcısıdır.
 // context: mesajla birlikte gelen fotoğrafın içeriği (yalnızca veri). quiet: yapılacak bir şey yoksa sessiz kal.
 // İşlem çalışmadığında iki modelden gelen başarı iddialarını da engelle.
-function unsupportedClaim(message, answer) {
+function unsupportedClaim(message, answer, advice = false) {
   const topic = /\b(?:hatirlat\w*|not\w*|hafiza\w*|randevu\w*|fitness|rezervasyon\w*|aklimda\w*|kaydet\w*|takvim\w*|iptal|sil)\b/;
   const claim = /\b(?:kurdum|kuruldu|kaydettim|kaydedildi|hatirlatacagim|hatirlatici ayarladim|sildim|silindi|ekledim|eklendi|ayarladim|ayarlandi|iptal ettim|iptal edildi|not aldim|randevu\w* aldim|rezervasyon\w* yaptim)\b/;
-  return topic.test(plain(message)) && claim.test(plain(answer).replace(/[*_]/g, ""));
+  return (advice || topic.test(plain(message))) && claim.test(plain(answer).replace(/[*_]/g, ""));
+}
+
+// Danışma yolunun komut yürütücüsüne erişimi yoktur. /yeni bu bağlamı da temizler.
+export async function advise(ctx, request) {
+  const stored = await readJson(ctx.kv, HISTORY_KEY);
+  const history = Array.isArray(stored) ? stored : [];
+  const previous = request.follow ? history.at(-1)?.decision : null;
+  if (request.implicit && !previous?.choice) return null;
+  if (await readJson(ctx.kv, PENDING_KEY)) await ctx.kv.delete(PENDING_KEY);
+  if (request.follow && !previous) return ["Önceki kararı bulamadım. Hangi seçenekler arasında kaldın?"];
+  const question = request.question.slice(0, MAX_INPUT);
+  let answer;
+  try {
+    if (previous?.choice && request.pushback) answer = holdOpinion(previous);
+    else {
+      await ctx.typing?.();
+      answer = await secondOpinion(ctx, question, history, previous, await personaOn(ctx.kv) ? PERSONA : "");
+    }
+  } catch {
+    return [AI_DOWN];
+  }
+  if (!answer || leakedAction(answer.text, { commands: true }) || unsupportedClaim(question, answer.text, true)) {
+    return ["Güvenilir bir karşılaştırma oluşturamadım. Hiçbir işlem yapmadım. Seçenekleri ve önceliğini tekrar belirtir misin?"];
+  }
+  await remember(ctx, history, question || "Birlikte karar verelim", answer.text, answer.decision);
+  return chatParts(answer.text);
 }
 
 export async function converse(input, ctx, run, { context = "", quiet = false, skip = [] } = {}) {
