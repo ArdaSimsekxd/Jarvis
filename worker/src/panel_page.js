@@ -155,7 +155,7 @@ body.j-listen .state, body.j-think .state, body.j-talk .state { color: var(--sig
 .sys[open] summary { background: var(--cell-2); }
 .sys[open] summary svg path:first-child { transform: translateY(4px) rotate(45deg); }
 .sys[open] summary svg path:last-child { transform: translateY(-4px) rotate(-45deg); }
-.syspanel { position: absolute; right: 0; top: calc(100% + 6px); z-index: 50; width: 268px; padding: 6px; display: grid; gap: 1px; transform-origin: top right;
+.syspanel { max-height: calc(100dvh - 100px); overflow-y: auto; position: absolute; right: 0; top: calc(100% + 6px); z-index: 50; width: 268px; padding: 6px; display: grid; gap: 1px; transform-origin: top right;
   background: var(--cell); border: 1px solid var(--line-2); border-radius: 3px; box-shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 16px 40px rgba(0, 0, 0, .55); animation: drop .28s var(--out); }
 .syspanel > * { animation: rise .35s var(--out) both; }
 .syspanel > :nth-child(2) { animation-delay: .03s; } .syspanel > :nth-child(4) { animation-delay: .06s; } .syspanel > :nth-child(5) { animation-delay: .09s; }
@@ -371,6 +371,11 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
 #menu li { padding: 12px 0; border-bottom: 1px solid var(--line); }
 
 /* Aklımda, hatırlatmalar, mailler */
+.profileRow { padding: 14px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.profileBtns { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.profileEdit { display: grid; gap: 6px; margin-top: 10px; }
+.profileEdit .toast { margin: 0; }
+.profileEdit input { width: 100%; }
 .akform { display: flex; gap: 8px; margin-bottom: 16px; }
 .akform input { flex: 1 1 auto; }
 #aklimda { border-top: 1px solid var(--line); }
@@ -577,6 +582,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
           <div class="sysrow"><span class="dot" id="dotCanvas"></span>Canvas</div>
           <div class="sysrow"><span class="dot" id="dotPc"></span>Bilgisayar</div>
           <hr>
+          <button type="button" data-go="s-profile">Hafızayı yönet</button>
           <button type="button" id="notify">Bildirimler</button>
           <button type="button" id="voiceReply" class="keep">Sesli cevap: açık</button>
           <button type="button" id="voicePick" class="keep" title="Türkçe sesler arasında geçer">Ses: otomatik</button>
@@ -638,6 +644,11 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
           </form>
           <div class="toast" id="akState" aria-live="polite"></div>
           <div id="aklimda"></div>
+        </section>
+        <section class="panel" id="s-profile">
+          <h2>Hafızam <button type="button" class="mini" id="profileReload">Yenile</button></h2>
+          <div id="profileStatus" class="toast" role="status"></div>
+          <div id="profileRows"></div>
         </section>
         <section class="panel" id="s-yemek"><h2>Yemekhane</h2><div id="menu"></div></section>
         <section class="panel" id="s-pc"><h2>Bilgisayar</h2>
@@ -2051,6 +2062,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
 
   // Kod kutusu yalnızca anahtar yoksa ya da sunucu anahtarı reddettiyse (/panel yenile) çıkar.
   function gate(text) {
+    if (view === "s-profile") clearProfile();
     $("app").classList.add("hidden");
     $("gate").classList.remove("hidden", "wait");
     if (text) $("gateText").textContent = text;
@@ -2280,6 +2292,114 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
     var d = core.move(a, c.getBoundingClientRect());   // .hero'nun transform'u geçişsiz: yeni yer hemen ölçülür
     moveTimer = setTimeout(function () { b.classList.remove("jmove"); }, (d || 0) + 150);   // .hero'nun transform'u geçişsiz: yeni yer hemen ölçülür
   }
+  // Profil yalnızca bu bölüm açıkken alınır. Gecikmiş istekler yeni ekranı değiştiremez.
+  var profileSession = 0, profileBusy = false;
+  function clearProfile() {
+    profileSession++;
+    profileBusy = false;
+    $("profileRows").inert = false;
+    $("profileRows").textContent = "";
+    $("profileStatus").textContent = "";
+    $("profileReload").disabled = false;
+  }
+  async function loadProfile(change, status) {
+    if (view !== "s-profile" || profileBusy) return;
+    var session = profileSession, msg = status || $("profileStatus");
+    var opts = { cache: "no-store", headers: { Authorization: "Bearer " + key } };
+    if (change) {
+      opts.method = "POST";
+      opts.headers["Content-Type"] = "application/json";
+      opts.body = JSON.stringify(change);
+    }
+    profileBusy = true;
+    $("profileReload").disabled = true;
+    $("profileRows").inert = true;
+    msg.textContent = change ? "Kaydediliyor…" : "Hafıza okunuyor…";
+    try {
+      var res = await fetch("/panel/profile", opts);
+      if (session !== profileSession) return;
+      if (res.status === 401) { gate(RENEWED); return; }
+      var data = await res.json();
+      if (session !== profileSession) return;
+      if (!res.ok) { msg.textContent = data.error || "İşlem yapılamadı."; return; }
+      renderProfile(data);
+      $("profileStatus").textContent = !change ? "" : change.action === "remove" ? "Bilgi silindi." : "Bilgi kaydedildi.";
+    } catch (e) {
+      if (session === profileSession) msg.textContent = "Sonucu doğrulayamadım. Listeyi yenile.";
+    } finally {
+      if (session === profileSession) {
+        profileBusy = false;
+        $("profileReload").disabled = false;
+        $("profileRows").inert = false;
+      }
+    }
+  }
+  function renderProfile(data) {
+    var root = $("profileRows"), full = data.fixed.length >= data.limit;
+    root.textContent = "";
+    function button(parent, label, click, cls) {
+      var b = el("button", cls || "mini", label);
+      b.type = "button";
+      b.addEventListener("click", function () { if (!profileBusy) click(); });
+      parent.appendChild(b);
+      return b;
+    }
+    function editor(row, action, index, text) {
+      var remove = action === "remove";
+      root.querySelectorAll("button").forEach(function (b) { b.disabled = true; });
+      $("profileStatus").textContent = "";
+      row.textContent = "";
+      var form = el("form", "profileEdit"), actions = el("div", "profileBtns"), msg = el("div", "toast");
+      form.autocomplete = "off";
+      msg.setAttribute("role", "status");
+      var input = el("input");
+      if (remove) {
+        form.appendChild(el("div", null, text));
+        form.appendChild(el("strong", null, "Bu bilgi profilden silinsin mi?"));
+      } else {
+        input.type = "text";
+        input.value = text;
+        input.required = true;
+        input.placeholder = "Örn. Kısa cevapları severim";
+        input.setAttribute("aria-label", action === "add" ? "Yeni bilgi" : "Bilgiyi düzenle");
+        form.appendChild(input);
+        form.appendChild(el("div", "toast", "En fazla " + data.maxLine + " karakter"));
+      }
+      var submit = el("button", remove ? "mini warn" : "mini primary", remove ? "Evet, sil" : "Kaydet");
+      submit.type = "submit";
+      actions.appendChild(submit);
+      button(actions, "Vazgeç", function () { renderProfile(data); });
+      form.appendChild(actions);
+      form.appendChild(msg);
+      form.addEventListener("submit", function (e) {
+        e.preventDefault();
+        loadProfile({ action: action, index: index, revision: data.revision, value: input.value }, msg);
+      });
+      row.appendChild(form);
+      if (!remove) input.focus();
+    }
+    function group(title, items, offset, learned) {
+      root.appendChild(el("h3", "subhead", title));
+      if (learned && items.length) root.appendChild(el("p", "toast", "Düzelttiğin çıkarımlar sabit bilgilerine taşınır."));
+      if (!items.length) root.appendChild(el("div", "empty", learned ? "Henüz bir çıkarım yok." : "Henüz sabit bilgi yok."));
+      items.forEach(function (text, i) {
+        var row = el("div", "profileRow"), actions = el("div", "profileBtns");
+        row.appendChild(el("div", null, text));
+        button(actions, "Düzenle", function () { editor(row, "edit", offset + i, text); }).disabled = learned && full;
+        button(actions, "Sil", function () { editor(row, "remove", offset + i, text); });
+        row.appendChild(actions);
+        root.appendChild(row);
+      });
+    }
+    group("Senin eklediklerin · " + data.fixed.length + "/" + data.limit, data.fixed, 0, false);
+    var add = el("div");
+    root.appendChild(add);
+    if (full) add.appendChild(el("p", "toast", "Yeni bilgi eklemek veya çıkarımı düzeltmek için bir sabit bilgiyi sil."));
+    else button(add, "+ Bilgi ekle", function () { editor(add, "add", null, ""); }, "mini wide");
+    group("Jarvis’in çıkarımları", data.learned, data.fixed.length, true);
+  }
+  $("profileReload").addEventListener("click", function () { loadProfile(); });
+
   function go(v, push) {
     if (v === "log" ? !wide() : v !== "chat" && !($(v) && $(v).classList.contains("panel"))) v = "chat";
     if (v === view) return;
@@ -2288,7 +2408,9 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
     try { if (wide() && from !== "chat") old = surface(from).getBoundingClientRect(); } catch (e) {}
     place(v);
     morph(from, v, old);
+    if (from === "s-profile") clearProfile();
     view = v;
+    if (v === "s-profile") loadProfile();
     document.body.setAttribute("data-view", v === "chat" || v === "log" ? v : "sheet");
     if (v !== "chat" && v !== "log") {
       Array.prototype.forEach.call(document.querySelectorAll(".panel"), function (p) { p.classList.remove("active", "fresh"); });

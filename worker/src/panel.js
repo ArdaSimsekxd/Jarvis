@@ -3,6 +3,7 @@
 import { addItem, doneById, loadItems } from "./aklimda.js";
 import { MAX_ANI_BYTES, aniImage, aniList, aniSummary, dropAni, isJpeg, loadAni, saveAni, setCaption, validDay } from "./ani.js";
 import { lessonsFor, MAIL_KEY, WEEKDAYS, dateKey, esc, isMissing, isSubmitted, oneLine, plain, trParts, trToMs } from "./logic.js";
+import { panelProfile } from "./tanima.js";
 import { loadMemory, removeNote } from "./memory.js";
 import { dateSuggestions, htmlText, remindNote } from "./dates.js";
 import { cmdFitness, fitnessBookings, loadState } from "./fitness.js";
@@ -498,6 +499,16 @@ export async function handlePanel(request, ctx, src) {
   if (path === "/panel/api" && request.method === "GET") {
     if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
     return withSession(json(await buildPanel(ctx, src)), bearerKey(request));   // giriş çerezinin süresi uzar
+  }
+  if (path === "/panel/profile" && ["GET", "POST"].includes(request.method)) {
+    if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
+    const change = request.method === "POST" ? await request.json().catch(() => null) : undefined;
+    try {
+      const result = await panelProfile(ctx.kv, change);
+      return json(result, result.conflict ? 409 : result.error ? 400 : 200);
+    } catch {
+      return json({ error: "Hafızaya erişemedim. Listeyi yenileyip tekrar dene." }, 503);
+    }
   }
   // Ortak sohbet geçmişi: her cihazdaki panel açılınca ve bir şey değişince buradan okur
   if (path === "/panel/chat" && (request.method === "GET" || request.method === "DELETE")) {

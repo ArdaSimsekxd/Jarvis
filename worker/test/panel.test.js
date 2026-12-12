@@ -173,7 +173,7 @@ const anything = new Proxy(function () {}, {
   construct: () => anything,
 });
 
-function runPage({ stored = null, fetch, extra = {} }) {
+function runPage({ stored = null, fetch, extra = {}, profileMenu = null }) {
   const initial = new Map();
   for (const m of PANEL_HTML.matchAll(/<[a-z]+\b[^>]*>/g)) {
     const id = /\sid="([^"]+)"/.exec(m[0])?.[1];
@@ -202,7 +202,7 @@ function runPage({ stored = null, fetch, extra = {} }) {
   const sandbox = {
     document: new Proxy({
       getElementById: el, body: el("body"), hidden: false, title: "Jarvis",
-      querySelectorAll: () => [], addEventListener() {},
+      querySelectorAll: q => profileMenu && q === "[data-go]" ? [profileMenu] : [], addEventListener() {},
     }, { get: (t, k) => (k in t ? t[k] : anything) }),
     localStorage: storage(store), sessionStorage: storage(new Map()),
     location: { hash: "", search: "", protocol: "https:", host: "jarvis.x.workers.dev", reload() {} },
@@ -1053,4 +1053,79 @@ test("seslendirme ve geçmiş yazımı birlikte başlar, geçmiş hatası sesi k
   assert.deepEqual(started.sort(), ["kayıt", "ses"]);
   release();
   assert.equal((await (await result).json()).audio, "TVAz");
+});
+
+test("hafıza ekranı giriş ister, özel günlüğü döndürmez ve yalnız seçilen bilgiyi değiştirir", async () => {
+  const { ctx } = panelCtx();
+  const key = "dogru-anahtar", path = "/panel/profile";
+  const api = body => handlePanel(req(path, { key, method: body ? "POST" : "GET", body }), ctx, SRC);
+  const log = [{ u: "özel konuşma", a: "özel cevap" }];
+  await ctx.kv.put("ai:tanima", JSON.stringify({ fixed: ["Proje · Jarvis = aktif"], text: "- <İlk>\n- Son", log }));
+  for (const method of ["GET", "POST"]) {
+    assert.equal((await handlePanel(req(path, { method }), ctx, SRC)).status, 401);
+  }
+  const r = await api();
+  assert.match(r.headers.get("Cache-Control"), /no-store/);
+  const before = await r.json();
+  assert.deepEqual(before.learned, ["<İlk>", "Son"]);
+  assert.deepEqual(Object.keys(before).sort(), ["fixed", "learned", "limit", "maxLine", "revision"]);
+  const edit = await (await api({ revision: before.revision, action: "edit", index: 1, value: "Kısa cevap" })).json();
+  assert.deepEqual(edit.fixed, ["Proje · Jarvis = aktif", "Kısa cevap"]);
+  assert.deepEqual(edit.learned, ["Son"]);
+  assert.equal((await api({ revision: before.revision, action: "remove", index: 1 })).status, 409);
+  const fresh = await (await api({ revision: edit.revision, action: "remove", index: 0 })).json();
+  assert.deepEqual(fresh.fixed, ["Kısa cevap"]);
+  assert.deepEqual(fresh.learned, ["Son"]);
+  const added = await (await api({ revision: fresh.revision, action: "add", value: "  Yeni   proje " })).json();
+  assert.deepEqual(added.fixed, ["Kısa cevap", "Yeni proje"]);
+  assert.deepEqual(JSON.parse(await ctx.kv.get("ai:tanima")).log, log);
+});
+
+test("hafıza ekranında geçersiz istekler ve bozuk profil kayıtları değiştirmez", async () => {
+  const { ctx } = panelCtx();
+  const api = body => handlePanel(req("/panel/profile", { key: "dogru-anahtar", method: body ? "POST" : "GET", body }), ctx, SRC);
+  const { revision } = await (await api()).json();
+  for (const change of [{ action: "sil" }, { action: "remove", index: -1 }, { action: "edit", index: 0, value: "x" },
+    { action: "add", value: " " }, { action: "add", value: "x".repeat(141) }, { action: "add", value: "Proje · Jarvis =" }]) {
+    assert.equal((await api({ revision, ...change })).status, 400);
+  }
+  assert.equal(await ctx.kv.get("ai:tanima"), null);
+  await ctx.kv.put("ai:tanima", "bozuk");
+  assert.equal((await api()).status, 503);
+  assert.equal((await api({ action: "add", revision, value: "Test" })).status, 503);
+  assert.equal(await ctx.kv.get("ai:tanima"), "bozuk");
+});
+
+test("hafıza menüsü açılınca okur, silmeyi onaylatır, vazgeçince yazmaz", async () => {
+  const { ctx } = panelCtx();
+  await ctx.kv.put("ai:tanima", JSON.stringify({ text: "- <İlk>" }));
+  const calls = [], menu = { getAttribute: () => "s-profile", addEventListener: (_, fn) => { menu.open = fn; } };
+  const page = runPage({ stored: "dogru-anahtar", profileMenu: menu, fetch: async (url, opts) => {
+    if (url === "/panel/profile") calls.push(opts.method || "GET");
+    return handlePanel(new Request("https://example.org" + url, opts), ctx, SRC);
+  } });
+  await settle();
+  assert.deepEqual(calls, []);
+  const buttons = new Map();
+  let submit;
+  page.doc.createElement = tag => ({
+    appendChild() {}, setAttribute() {}, focus() {},
+    addEventListener(event, fn) {
+      if (event === "click") buttons.set(this.textContent, fn);
+      if (event === "submit") submit = () => fn({ preventDefault() {} });
+    },
+  });
+  page.el("profileRows").querySelectorAll = () => [];
+  menu.open();
+  await settle();
+  assert.deepEqual(calls, ["GET"]);
+  buttons.get("Sil")();
+  buttons.get("Vazgeç")();
+  assert.deepEqual(calls, ["GET"]);
+  buttons.get("Sil")();
+  submit();
+  await settle();
+  assert.deepEqual(calls, ["GET", "POST"]);
+  assert.equal(JSON.parse(await ctx.kv.get("ai:tanima")).text, "");
+  assert.equal(page.el("profileStatus").textContent, "Bilgi silindi.");
 });
