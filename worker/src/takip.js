@@ -1,6 +1,7 @@
 // Takip: Jarvis kullanıcının söylediği planların peşini bırakmaz. "Yarın hocaya mail atacağım" gibi bir niyet görünce
 // planlayıcı (aynı çağrıda, ek kota harcamadan) sorulacak soruyu ve günü yazar; Jarvis o gün akşam 19:00'da sorar.
 // Aynı mesajda, günlerdir Aklımda'da bekleyen işleri de bir kez hatırlatır. Sorulan takip listeden düşer.
+import { muted } from "./rehber.js";
 import { loadItems } from "./aklimda.js";
 import { WEEKDAYS, dateKey, esc, listNumber, plain, trParts, trToMs } from "./logic.js";
 
@@ -98,6 +99,7 @@ export async function sendFollowups(ctx, remember = null) {
     .filter((i) => i.at && ctx.now - i.at >= STALE_DAYS * DAY && !(ctx.now - (s.nudged[i.id] ?? 0) < ASK_AGAIN_DAYS * DAY))
     .slice(0, MAX_STALE);
   if (due.length || stale.length) {
+    if (await muted(ctx).catch(() => true)) return null;
     const text = followupText(due, stale, ctx.now);
     if ((await ctx.send(text)) === false) return null;
     s.items = s.items.filter((x) => !due.includes(x));

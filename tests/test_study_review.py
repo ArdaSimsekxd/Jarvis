@@ -34,6 +34,18 @@ class ReviewTest(unittest.TestCase):
     def evening(self):
         evening_preview.run(self.canvas, self.sent.append, NOW + timedelta(hours=13), self.store)
 
+    def test_pause_keeps_deadlines_and_skips_advice_until_midnight(self):
+        self.data["guide:muted"] = "2026-12-31"
+        self.morning(NOW)
+        self.assertNotIn("study:plan:2026-12-31", self.data)
+        self.assertIn("Lab &lt;1&gt;", self.sent[0])
+        self.data["study:plan:2026-12-31"] = '["7:1"]'
+        self.evening()
+        self.assertIn("Yarın teslim", self.sent[-1])
+        self.assertNotIn("/calisma", self.sent[-1])
+        self.morning(NOW + timedelta(days=1))
+        self.assertIn("study:plan:2027-01-01", self.data)
+
     def test_evening_skips_submitted_and_unplanned(self):
         self.morning(NOW)
         self.assertEqual(json.loads(self.data["study:plan:2026-12-31"]), ["7:1", "7:2", "7:3"])

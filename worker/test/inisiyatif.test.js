@@ -1,3 +1,6 @@
+import { handleMessage, sendDueReminders } from "../src/index.js";
+import { muted, muteRequest, muteToday } from "../src/rehber.js";
+import { sendFollowups } from "../src/takip.js";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
@@ -85,7 +88,7 @@ test("inisiyatif: modelin kararı okunur; bağlantı atılır, boş mesaj susmak
   assert.equal(parseThought("bozuk").speak, false);
   assert.match(thinkPrompt(true), /Kendi görüşlerin var/);
   assert.doesNotMatch(thinkPrompt(false), /Kendi görüşlerin var/);
-  assert.deepEqual(THINK_SCHEMA.required, ["soyle", "mesaj", "neden"]);
+  assert.deepEqual(THINK_SCHEMA.required, ["soyle", "mesaj", "neden", "konu"]);
 });
 
 function fakeKv(init = {}) {
@@ -237,3 +240,57 @@ for (const failure of ["ret", "bağlantı"]) {
     assert.doesNotMatch(next.asked[0].messages[1].content, /14:02 "Lab 3/);
   });
 }
+
+test("bugün önerme yalnız otomatik önerileri durdurur, Türkiye gece yarısında biter", async () => {
+  const c = thinkCtx(at(5, 14, 2), [SPEAK]);
+  c.chatId = 42;
+  await handleMessage({ chat: { id: 42 }, text: "Jarvis, bugün önerme." }, c);
+  assert.match(c.sent.pop(), /gece yarısında/);
+  assert.equal(await think(c), null);
+  assert.equal(c.asked.length, 0);
+  assert.match(await cmdInisiyatif("", c), /ara verildi/);
+  assert.match(await cmdInisiyatif("şimdi", c), /Lab 3/);
+  c.kv.list = async () => ({ list_complete: true, keys: [{ name: "rem:" + c.now + ":x", metadata: { text: "Ders" } }] });
+  assert.equal(await sendDueReminders(c), 1);
+  assert.match(c.sent.pop(), /Hatırlatma.*Ders/s);
+  assert.equal(await muted({ ...c, now: at(6, 0) - 1 }), true);
+  assert.equal(await muted({ ...c, now: at(6, 0) }), false);
+  assert.equal(muteRequest("Bugün önerme ne demek?"), false);
+});
+
+test("takip sorusu kaybolmaz, kapalı inisiyatif ertesi gün açılmaz", async () => {
+  const c = thinkCtx(at(5, 19, 2));
+  await cmdInisiyatif("kapat", c);
+  await cmdInisiyatif("bugün önerme", c);
+  await c.kv.put(TAKIP_KEY, JSON.stringify({ items: [{ id: 1, at: c.now, q: "Kitap bitti mi?" }] }));
+  assert.equal(await sendFollowups(c), null);
+  assert.equal(c.sent.length, 0);
+  c.now = at(6, 19, 2);
+  assert.equal((await sendFollowups(c)).due, 1);
+  assert.match(c.sent[0], /Kitap bitti/);
+  assert.equal((await loadThinking(c.kv)).off, true);
+});
+
+test("düşünürken ara verilirse gönderim yapılmaz, yazma hatası başarı sayılmaz", async () => {
+  const c = thinkCtx(at(5, 14, 2));
+  c.ai.chat = async () => { await muteToday(c); return SPEAK; };
+  assert.equal(await think(c), null);
+  assert.equal(c.sent.length, 0);
+  assert.equal((await loadThinking(c.kv)).log.length, 0);
+  c.kv.put = async () => { throw new Error("offline"); };
+  assert.match(await muteToday(c), /durduramadım/);
+});
+
+test("aynı konu başka cümleyle tekrarlanmaz, farklı ödev ve 24 saat sonrası geçer", async () => {
+  const first = { ...SPEAK, konu: "EE452 Lab 3 çalışma" };
+  const second = { ...first, konu: "ÇALIŞMA · EE452 lab 3", mesaj: "Laboratuvar raporuna dersten sonra bakmak ister misin?" };
+  const c = thinkCtx(at(5, 14, 2), [first, second, { ...first, konu: "EE452 Lab 4 çalışma", mesaj: "Lab 4 için vakit ayıralım mı?" }, second]);
+  assert.ok((await think(c)).delivered);
+  c.now = at(5, 18, 2);
+  assert.equal((await think(c)).speak, false);
+  assert.match(c.asked[1].messages[1].content, /EE452 Lab 3 çalışma/);
+  c.now = at(5, 22, 2);
+  assert.ok((await think(c)).delivered);
+  c.now = at(6, 14, 2);
+  assert.ok((await think(c)).delivered);
+});
