@@ -23,7 +23,7 @@ def save(store, kind, day, ids):
     if not store or not ids:
         return
     try:
-        store.put(f"study:{kind}:{day}", json.dumps(ids), ttl=48 * 3600)
+        store.put(f"study:{kind}:{day}", json.dumps(ids), ttl=8 * 24 * 3600)
     except Exception:
         print("Çalışma takibi kaydedilemedi.")
 

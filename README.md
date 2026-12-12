@@ -22,6 +22,10 @@ Küçük ajanlardan oluşan kişisel asistan. Bütün ajanlar Telegram'dan telef
 
 ## Konuşarak kullanmak
 
+**Haftalık değerlendirme** için “Jarvis, haftayı değerlendir” de veya `/hafta` yaz. Özet Türkiye saatiyle pazartesiden bugüne kadar kayıtlı çalışma oturumlarını ve etkin kişisel hedefini gösterir. Aynı ödev farklı günlerde planlandıysa her gün ayrı bir oturum sayılır. “Sonraya kalan” sayısı akşam verdiğin yanıtlara dayanır. Yanıtsız oturumlar ayrı gösterilir. Erişilebilir veriye göre gelecek hafta için tek değişiklik önerilir. Çalışma kimlikleri ve cevapları sekiz gün saklanır.
+
+**Sesli yanıt süresini ölçmek** için panel menüsünde sesli cevabı açıp “Yanıt süresini ölç · 5 tur” düğmesine bas. Konuşma modunda beş turdan sonra tarayıcının oynatmaya başlama sürelerini ve ortancayı menüde görebilirsin. Ölçümler sayfa yenilendiğinde silinir. [Cihaz kontrolleri ve ölçüm sınırları](SURUM-KONTROLU.md).
+
 **Gün sonu** için “Jarvis, günü kapatalım” de veya `/gunsonu` yaz. Türkiye tarihine göre bugünkü çalışma planını, haftalık kişisel hedefini ve varsa `/devam` ile kaydettiğin açık adımı tek yanıtta görürsün. Özet bilgisayarını kapatmaz, takvimine iş eklemez.
 
 - Akşam listesindeki numaralar korunur. Bitirdiklerini `/calisma 1 3`, `/calisma hepsi` veya `/calisma hiçbiri` ile bildirip özeti yeniden açabilirsin. Yanıt vermediğin çalışmaların durumu bilinmiyor olarak gösterilir.

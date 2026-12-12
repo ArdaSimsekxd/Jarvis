@@ -1,6 +1,6 @@
 // Yalnızca kullanıcının isteğiyle okunur. Bilgisayarın güç durumuna dokunmaz.
 import { dateKey, esc, fmtDate, plain } from "./logic.js";
-import { validStudyIds } from "./study_review.js";
+import { readStudyDay } from "./study_review.js";
 import { getGoal } from "./hedef.js";
 
 export function dayEndRequest(text) {
@@ -24,18 +24,8 @@ async function assignment(ctx, id) {
 
 async function studyLines(ctx) {
   const day = dateKey(ctx.now);
-  const [plan, review, answer] = await Promise.all(["plan", "review", "answer"].map(async kind => {
-    const raw = await ctx.kv.get(`study:${kind}:${day}`);
-    return raw == null ? null : JSON.parse(raw);
-  }));
-  if ((plan !== null && !validStudyIds(plan)) || (review !== null && !validStudyIds(review))) throw Error();
-  // Akşam listesi sabah planından düşen teslimleri içermeyebilir. Numaraları değiştirme.
-  const ids = [...(review ?? []), ...(plan ?? []).filter(id => !review?.includes(id))];
-  if (ids.length > 3 || (answer && !review)) throw Error();
+  const { plan, review, answer, ids, valid } = await readStudyDay(ctx.kv, day);
   if (!ids.length) return ["Bugüne ait kayıtlı çalışma planı yok."];
-  const valid = review !== null && Array.isArray(answer?.done) && Array.isArray(answer?.left) &&
-    validStudyIds([...answer.done, ...answer.left]) && answer.done.length + answer.left.length === review?.length &&
-    review.every(id => answer.done.includes(id) || answer.left.includes(id));
   const details = await Promise.all(ids.map(id => assignment(ctx, id).catch(() => null)));
   const rows = ids.map((id, i) => {
     const a = details[i];

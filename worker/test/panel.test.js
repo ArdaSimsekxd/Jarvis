@@ -528,7 +528,7 @@ test("panelde mikrofon düğmesi var, kayıt WAV olarak gider", async () => {
 // ---------- sesli cevap ve konuşma modu (sahte mikrofon ve sahte iPhone sesiyle) ----------
 
 // ua: tarayıcının kimliği (varsayılan iPhone: sesle araya girme orada kendiliğinden kapalı)
-function voicePage(answers, { chatAnswers = [], tts = null, ua = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)" } = {}) {
+function voicePage(answers, { clock = Date.now, chatAnswers = [], tts = null, ua = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)" } = {}) {
   const { ctx } = panelCtx();
   if (tts) ctx.tts = tts;
   const spoken = [], utters = [], contexts = [], streams = [], sent = [], urls = [], chats = [], players = [];
@@ -557,9 +557,9 @@ function voicePage(answers, { chatAnswers = [], tts = null, ua = "Mozilla/5.0 (i
   const media = tts ? { Audio, URL: { createObjectURL: () => "blob:sessizlik" } } : {};
   const page = runPage({
     stored: "dogru-anahtar",
-    extra: { speechSynthesis, SpeechSynthesisUtterance: Utter, AudioContext, navigator, Blob, Float32Array, Int16Array, DataView, ArrayBuffer, ...media },
+    extra: { performance: { now: clock }, speechSynthesis, SpeechSynthesisUtterance: Utter, AudioContext, navigator, Blob, Float32Array, Int16Array, DataView, ArrayBuffer, ...media },
     fetch: async (url, opts) => {
-      if (url.startsWith("/panel/voice")) { urls.push(url); sent.push(opts.body); return new Response(JSON.stringify(answers.shift())); }
+      if (url.startsWith("/panel/voice")) { urls.push(url); sent.push(opts.body); const next = answers.shift(); if (next instanceof Error) throw next; if (next instanceof Promise) return next; return new Response(JSON.stringify(next)); }
       if (url === "/panel/chat" && opts?.method === "POST") { chats.push(JSON.parse(opts.body)); return new Response(JSON.stringify(chatAnswers.shift())); }
       return handlePanel(new Request(`https://jarvis.x.workers.dev${url}`, opts), ctx, SRC);
     },
@@ -1235,4 +1235,93 @@ test("bugün önerme sırasında karşılama kartı istenmez", async () => {
   const response = await handlePanel(req("/panel/welcome", { method: "POST", key: "dogru-anahtar", body: {} }), ctx, SRC);
   assert.deepEqual(await response.json(), { show: false });
   assert.deepEqual(sent, []);
+});
+
+for (const phone of [false, true]) {
+  test("ses süresi simülasyonu · beş tur, tekrar eden olay ve temizleme · " + (phone ? "iPhone" : "Windows"), async () => {
+    let now = 0;
+    const v = voicePage(Array(5).fill({ text: "gizli metin", say: "özel yanıt", replies: ["cevap"], audio: "TVAz" }), {
+      ua: phone ? "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)" : "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+      tts: phone ? async () => "TVAz" : null, clock: () => now,
+    });
+    await settle();
+    v.fire("voiceMeasure", "click");
+    v.fire("core", "click");
+    await settle();
+    for (const latency of [1200, 950, 1400, 1000, 1100]) {
+      v.feed(0.001, 3);
+      v.feed(0.2, 4);
+      now += 500;
+      v.feed(0.001, 6);
+      v.feed(0.2, 4);
+      v.feed(0.001, 14);
+      await settle();
+      now += latency;
+      if (phone) {
+        const player = v.players[0];
+        player.onplaying();
+        player.onplaying();
+        player.onended();
+        v.runTimer(250);
+      } else {
+        const u = v.utters.at(-1);
+        u.onstart();
+        u.onstart();
+        u.onend();
+      }
+      await settle();
+    }
+    const stats = v.page.el("voiceStats");
+    assert.equal(stats.textContent, "5/5 · 1200 · 950 · 1400 · 1000 · 1100 ms · Ortanca 1100 ms");
+    assert.equal(v.sent.length, 5);
+    assert.equal([...v.page.store.keys()].some(k => /voiceMeasure|voiceStats/.test(k)), false);
+    v.fire("voiceMeasure", "click");
+    assert.equal(stats.textContent, "");
+    assert.equal(stats.hidden, true);
+  });
+}
+
+test("sesli istek ağ hatasından sonra yinelenmez, tekrar konuşulabilir ve eski ölçüm sayılmaz", async () => {
+  const v = voicePage([new Error("offline"), { text: "yeni", say: "cevap" }]);
+  await settle();
+  v.fire("voiceMeasure", "click");
+  v.fire("core", "click");
+  await settle();
+  v.sentence();
+  await settle();
+  assert.equal(v.sent.length, 1);
+  assert.ok(v.streams[0].stopped);
+  assert.ok(!v.page.el("body").classList.contains("talking"));
+  v.fire("core", "click");
+  await settle();
+  v.sentence();
+  await settle();
+  assert.equal(v.sent.length, 2);
+  v.fire("voiceMeasure", "click");
+  v.fire("voiceMeasure", "click");
+  v.utters.at(-1).onstart();
+  assert.doesNotMatch(v.page.el("voiceStats").textContent, /1\/5/);
+});
+
+test("askıda kalan ses isteği mikrofonu kilitlemez, geç cevap çalınmaz", async () => {
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  const v = voicePage([pending, { text: "yeniden", say: "Yeni cevap" }]);
+  await settle();
+  v.fire("core", "click");
+  await settle();
+  v.sentence();
+  await settle();
+  v.runTimer(75000);
+  await settle();
+  assert.equal(v.sent.length, 1);
+  assert.ok(!v.page.el("body").classList.contains("talking"));
+  v.fire("core", "click");
+  await settle();
+  v.sentence();
+  await settle();
+  release(Response.json({ text: "eski", say: "Eski cevap" }));
+  await settle();
+  assert.deepEqual(v.spoken.map(x => x.text), ["Yeni cevap"]);
+  assert.equal(v.sent.length, 2);
 });

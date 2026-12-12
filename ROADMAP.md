@@ -8,7 +8,7 @@ Bu dosya ilk sürümün iş listesidir. Başlangıç noktası [#142](https://git
 
 | Alan | Mevcut dayanak | Eksik kalan bağlantı |
 | --- | --- | --- |
-| Günlük düzen | [Sabah özeti](jarvis/agents/morning_summary.py), [çalışma planı](jarvis/study_plan.py), [akşam değerlendirmesi](jarvis/study_review.py), [gün sonu](worker/src/gunsonu.js) | Kişisel hedeflerin hafta özetine katılması |
+| Günlük düzen | [Sabah özeti](jarvis/agents/morning_summary.py), [çalışma planı](jarvis/study_plan.py), [akşam değerlendirmesi](jarvis/study_review.py), [gün sonu](worker/src/gunsonu.js) | Günlük ve haftalık özetin gerçek panelde kontrolü |
 | Gün içinde eşlik | [Günüm](worker/src/gunum.js), [inisiyatif](worker/src/inisiyatif.js), [takip](worker/src/takip.js) | Günde dört değerlendirme fırsatı var. Canlı kullanımda öneri tekrarlarını değerlendirmek gerekiyor. |
 | Danışmanlık | [İkinci görüş](worker/src/karar.js), [sohbet](worker/src/sohbet.js), [profil](worker/src/tanima.js), [düzeltmeler](worker/src/hatalar.js) | Canlı modelin eksik bilgiyle nasıl davrandığı ve karşı görüşü nasıl tarttığı sınanmalı. |
 | Cihazlar ve ses | [Windows ajanı](pc/jarvis_pc.py), [panel](worker/src/panel_page.js), [ses](worker/src/ses.js) | Bilgisayar bağlantısı ve ortak sohbet var. Yeniden bağlanma ile gerçek oturum başlangıcını ayırmak ve ses hızını cihazda ölçmek gerekiyor. |
@@ -33,9 +33,11 @@ Bu dosya ilk sürümün iş listesidir. Başlangıç noktası [#142](https://git
 ### 3. Günü kapatma ve süreklilik
 
 - [x] **07 · Gün sonu** — “Günü kapat” isteği ders çalışmasını ve kişisel hedefleri birlikte özetler. Tamamlanma kullanıcı beyanına veya doğrulanmış sonuca dayanır. Yanıtsız iş başarısız sayılmaz. Bilgisayarın kapanması engellenmez. [Gün sonu testleri](worker/test/gunsonu.test.js) akşam sırasını, yanıt düzeltmesini, kısmi Canvas verisini ve Türkiye gece yarısını sınar.
-- [ ] **08 · Haftalık değerlendirme** — İsteğe bağlı tek özette tamamlanan, ertelenen ve durumu bilinmeyen işler ayrılır. Jarvis gelecek hafta için tek değişiklik önerir. Uyku ve sağlık gibi ölçülmemiş bilgilerden sonuç çıkarmaz.
+- [x] **08 · Haftalık değerlendirme** — İsteğe bağlı tek özette tamamlanan, ertelenen ve durumu bilinmeyen işler ayrılır. Jarvis gelecek hafta için tek değişiklik önerir. Uyku ve sağlık gibi ölçülmemiş bilgilerden sonuç çıkarmaz. [Hafta testleri](worker/test/hafta.test.js) yıl geçişini, eksik veriyi ve panel sohbetini kapsar.
 - [ ] **09 · Cihazda ses ve süreklilik** — Windows ve telefonda beşer konuşma turunda son kelimeden ilk duyulan sese kadar süreyi ölç. Kısa duraksama, söz kesme ve ağ kopmasını dene. Ham ses veya konuşma içeriğini ölçüm kayıtlarına yazma.
 - [ ] **10 · Sürüm kontrolü** — Python ve Worker testlerini çalıştır. Sahte hizmetlerle eskimiş fitness listesi, kısmi Canvas yanıtı, başarısız kayıt, çift bağlantı ve gece yarısını sınayarak sonuçları belgele. Panelde bir günlük akışı cihazda doğrula. Açık hata ve maliyetleri listele.
+
+**09–10 durumu** — Ölçüm aracı ve otomatik testler hazır. Windows ve telefon üzerinde gerçek ölçümler ile canlı günlük akış bekliyor. [Sürüm kontrol raporu](SURUM-KONTROLU.md).
 
 ## Kapsam ve maliyet
 

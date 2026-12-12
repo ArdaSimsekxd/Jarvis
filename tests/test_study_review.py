@@ -46,6 +46,11 @@ class ReviewTest(unittest.TestCase):
         self.morning(NOW + timedelta(days=1))
         self.assertIn("study:plan:2027-01-01", self.data)
 
+    def test_week_retention(self):
+        self.morning(NOW)
+        self.evening()
+        self.assertEqual([call.kwargs["ttl"] for call in self.store.put.call_args_list], [8 * 86400] * 2)
+
     def test_evening_skips_submitted_and_unplanned(self):
         self.morning(NOW)
         self.assertEqual(json.loads(self.data["study:plan:2026-12-31"]), ["7:1", "7:2", "7:3"])
