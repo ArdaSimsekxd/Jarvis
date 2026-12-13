@@ -1,3 +1,4 @@
+import { GUN_SCRIPT, GUN_STYLE } from "./gun_paneli.js";
 import { BUS_CARD, BUS_STYLE } from "./bus_card.js";
 import { FITNESS_STYLE, FITNESS_CARD } from "./fitness_card.js";
 // Jarvis panelinin sayfası. Sayfa veri içermez: verileri adresin # kısmındaki gizli anahtarla /panel/api'den okur.
@@ -571,6 +572,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
    kapalıyken Chrome her sayfaya "hareketi azalt" der ve panel donuk kalıyordu. */
 ${FITNESS_STYLE}
 ${BUS_STYLE}
+${GUN_STYLE}
 </style>
 </head>
 <body data-view="chat" data-mode="panel">
@@ -597,6 +599,7 @@ ${BUS_STYLE}
         <div class="brand">JARVIS</div>
         <div class="state" aria-live="polite"><span class="dot" id="dotLive"></span><span id="liveText">Bağlanıyor</span></div>
       </div>
+      <button type="button" class="mute" id="agendaBell" aria-label="Bildirim merkezi" aria-haspopup="dialog" aria-controls="dayPanel" title="Bildirim merkezi"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 6-3 6-3 8h18c0-2-3-2-3-8M10 20a2.3 2.3 0 0 0 4 0M12 2v1"/></svg><span id="agendaBadge"></span></button>
       <button type="button" class="mute" id="mute" aria-pressed="false" aria-label="Sesli cevap" title="Sesli cevap açık: susturmak için dokun"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/><path class="on" d="M15.5 9.5a3.5 3.5 0 0 1 0 5M18 7a7 7 0 0 1 0 10"/><path class="no" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button>
       <details class="sys" id="sys">
         <summary aria-label="Menü ve ayarlar"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h16"/><path d="M4 16h16"/></svg></summary>
@@ -642,8 +645,11 @@ ${BUS_STYLE}
           <div id="welcomeTask"></div>
           <div id="welcomeEvent"></div>
         </aside>
+        <button type="button" id="dayBrief" aria-haspopup="dialog" aria-controls="dayPanel"><b id="briefTitle">Günün özeti</b><span id="briefText">Görüntüle</span></button>
         <div class="quickActions" role="group" aria-label="Hızlı işlemler">
           <button class="mini" id="guideNow" type="button">Şimdi ne yapayım?</button>
+          <button class="mini" id="dayNow" type="button" aria-haspopup="dialog" aria-controls="dayPanel">Günüm</button>
+          <button class="mini" id="weekNow" type="button" aria-haspopup="dialog" aria-controls="dayPanel">Takvim</button>
           <button class="mini" id="fitnessNow" type="button" aria-haspopup="dialog" aria-controls="fitnessCard">Fitness</button>
           <button class="mini" id="transportNow" type="button" aria-haspopup="dialog" aria-controls="busCard">Ulaşım</button>
         </div>
@@ -760,6 +766,7 @@ ${BUS_STYLE}
 <canvas class="beams" id="beamCv" aria-hidden="true"></canvas>
 <div class="found hidden" id="found" role="status"><b>Bulundu</b><span>Bildirimler durdu.</span></div>
 
+<dialog id="dayPanel" aria-label="Günlük plan ve bildirimler"></dialog>
 <dialog id="busCard" aria-label="Otobüs durakları"></dialog>
 <dialog id="fitnessCard" aria-label="Fitness randevuları"></dialog>
 <script>
@@ -842,7 +849,7 @@ ${BUS_STYLE}
   // Yalnızca görünürken çizer: telefonda Konuşma'dayken, bir bölüm açıkken ya da uygulama arka plandayken durur.
   var core = (function () {
     var nop = function () {};
-    var none = { text: nop, wake: nop, level: nop, burst: nop, pulse: nop, look: nop, away: nop, reach: nop, absorb: nop, emit: nop, make: nop, unmake: nop, move: nop, corners: nop, spark: nop, shown: function () { return false; }, dragged: function () { return false; } };
+    var none = { signal: nop, word: nop, text: nop, wake: nop, level: nop, burst: nop, pulse: nop, look: nop, away: nop, reach: nop, absorb: nop, emit: nop, make: nop, unmake: nop, move: nop, corners: nop, spark: nop, shown: function () { return false; }, dragged: function () { return false; } };
     var cv = $("coreCv"), host = $("core"), g = null;
     try { g = window.requestAnimationFrame && cv.getContext ? cv.getContext("2d") : null; } catch (e) { g = null; }
     if (!g) return none;
@@ -950,6 +957,8 @@ ${BUS_STYLE}
 
     // Fizik: her parçacık yerine bir yayla çekilir, imleç yakınındakileri iter (biraz da döndürür ve sürükler)
     var px = 0, py = 0, pOn = false, pvx = 0, pvy = 0, down = null, moved = false;
+    var signalAge=0, warning=false, voicePeak=0;
+    var gentle=window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     var lvl = 0, lvlT = 0, think = 0, R = 50, K = 0.045, DAMP = 0.86;
     // Bakış (gzx, gzy: -1..1) ve nişan: look 0 boşta gezinir, 1 imlece bakar, 2 bir kutuya kilitlenir.
     // hold: basılan kutuya, yazılan mesaja ya da cevaba kısa bir süre bakma; bitince imleç bir kutunun üstünde değilse (over)
@@ -959,7 +968,10 @@ ${BUS_STYLE}
     function step(now) {
       var b = document.body.classList, off = b.contains("j-off"), thinking = b.contains("j-think"), speaking = b.contains("j-speak");
       var mult = off ? 0.3 : thinking ? 4 : 1, i, q;
-      lvl += ((b.contains("j-listen") ? lvlT : 0) - lvl) * 0.25;
+      if (signalAge>0) signalAge--;
+      voicePeak *= 0.88;
+      var amp = b.contains("j-listen") ? lvlT : speaking ? Math.max(voicePeak, speechLevel()) : 0;
+      lvl += ((gentle ? 0 : amp) - lvl) * 0.25;
       think += ((thinking ? 1 : 0) - think) * 0.08;
       // Boştayken bakış yavaşça gezinir; imleç Jarvis'in üstündeyse karşıya (sana) bakar
       var wx = tgx, wy = tgy;
@@ -980,8 +992,8 @@ ${BUS_STYLE}
       gr[TICKS] = 1 + lvl * 0.04; gr[SEG] = 1 + lvl * 0.07; gr[DOTS] = 1 + lvl * 0.05;
       ga[THINK] = think; ga[SCAN] *= 1 - think * 0.5;
       orbTime += 0.008 * (off ? 0.3 : 1 + think * 2);
-      var t = orbTime, radius = 144 * (1 + lvl * 0.105 - think * 0.045 +
-        (speaking ? 0.035 * Math.sin(now / 90) : 0.024 * Math.sin(t * 3)));
+      var t = orbTime, radius = 144 * (1 + (gentle ? 0 :
+        lvl * 0.14 - think * 0.16 + (speaking ? 0.018 * Math.sin(now / 90) : 0.032 * Math.sin(t * 2.6))));
       pvx *= 0.7; pvy *= 0.7;
       for (i = 0; i < N; i++) {
         var gq = gp[i], tx, ty;
@@ -1095,6 +1107,15 @@ ${BUS_STYLE}
         a = a * bright + Math.min(0.5, (Math.abs(vx[i]) + Math.abs(vy[i])) * 0.06);   // savrulan parçacık parlar
         key = a <= 0.03 ? 0 : cl[i] * 9 + Math.min(8, Math.ceil(a * 8));
         bk[i] = key; cnt[key]++;
+      }
+      if (signalAge>0 && !moving) {
+        var phase=1-signalAge/60;
+        g.save();
+        g.strokeStyle=warning ? "#ff2038" : "#fff1d0";
+        g.lineWidth=warning ? 4 : 2;
+        g.globalAlpha=(1-phase)*0.85;
+        g.beginPath(); g.arc(200,200,warning ? 172+12*Math.sin(phase*TAU*2) : 88+phase*142,0,TAU); g.stroke();
+        g.restore();
       }
       var sum = 0;
       for (key = 0; key < 27; key++) { pos[key] = sum; sum += cnt[key]; }
@@ -1428,6 +1449,13 @@ ${BUS_STYLE}
         blowOut(pts, 34, [0, 0], 60);
       },
       level: function (v) { lvlT = v; },
+      word: function () { voicePeak=0.85; },
+      signal: function (kind) {
+        if(gentle) return;
+        warning=kind==="alert"; signalAge=60;
+        if(!warning) flash=0.65;
+        wake();
+      },
       // Dokunuş: dokunulan yerden dalga (klavyeyle basılınca ortadan)
       burst: function (ev) { var p = ev && ev.detail && typeof ev.clientX === "number" ? at(ev) : [200, 200]; burst(p[0], p[1], 11); },
       pulse: function () { burst(200, 200, 5); },
@@ -2252,7 +2280,9 @@ ${BUS_STYLE}
     refreshState();
   }
 
+${GUN_SCRIPT}
   function render(data) {
+    dayUI.refresh(data);
     $("dotCanvas").className = "dot " + (data.canvas ? "on" : "off");
     renderLessons(data);
     renderHomework(data); renderUpcoming(data); renderReminders(data); renderAklimda(data); renderAni(data); renderMails(data); renderMenu(data); renderPc(data);
@@ -2265,6 +2295,7 @@ ${BUS_STYLE}
 
   // Kod kutusu yalnızca anahtar yoksa ya da sunucu anahtarı reddettiyse (/panel yenile) çıkar.
   function gate(text) {
+    if ($("dayPanel").open === true) $("dayPanel").close();
     if (view === "s-profile") clearProfile();
     $("app").classList.add("hidden");
     $("gate").classList.remove("hidden", "wait");
@@ -3226,12 +3257,30 @@ ${BUS_CARD}
     if (f) f(skip);
   }
   // Cevabı okur; bitince done çağrılır. audio: Jarvis'in cevapla birlikte gönderdiği Google sesi (base64 MP3)
+  // MP3 dalgasını ayrı çöz. Çalar ve ses çıkışı, ölçüm desteklenmese bile aynı şekilde çalışır.
+  var voiceWave=null;
+  function speechLevel(){
+    if(!voiceWave || !player || player.paused) return 0;
+    var start=Math.floor(player.currentTime*voiceWave.rate), samples=voiceWave.samples;
+    var sum=0;
+    for(var i=start;i<start+320 && i<samples.length;i+=4) sum+=samples[i]*samples[i];
+    return Math.min(1,Math.sqrt(sum/80)*6);
+  }
+  async function measureSpeech(mp3,end){
+    try {
+      if(!window.OfflineAudioContext || !mp3 || mp3.length>3000000) return;
+      var bytes=Uint8Array.from(atob(mp3),function(ch){return ch.charCodeAt(0);});
+      var decoder=new window.OfflineAudioContext(1,1,16000);
+      var buffer=await decoder.decodeAudioData(bytes.buffer);
+      if(sayEnd===end && player && !player.paused) voiceWave={samples:buffer.getChannelData(0),rate:buffer.sampleRate};
+    } catch(e) { /* Tarayıcı MP3 çözemezse temel konuşma hareketi sürer. */ }
+  }
   function say(text, done, audio, mark) {
     var finished = false;
     function started() { if (!finished && sayEnd === end) playbackStart(mark); }
     function end(skip) {
       if (finished) return;
-      finished = true; talking = false;
+      finished = true; talking = false; voiceWave=null;
       if (sayEnd === end) sayEnd = null;
       clearTimeout(sayTimer);
       if (player) { player.onplaying = null; player.onended = null; player.onerror = null; }
@@ -3255,6 +3304,7 @@ ${BUS_CARD}
       u.lang = voice ? voice.lang : "tr-TR";
       u.rate = 1.1;   // telefonun sesi de varsayılan hızda ağır kalıyor
       if (voice) u.voice = voice;
+      u.onboundary=function(){if(sayEnd===end) core.word();};
       if (i === 0) u.onstart = started;
       if (i === parts.length - 1) { u.onend = end; u.onerror = end; }
       synth.speak(u);
@@ -3277,7 +3327,7 @@ ${BUS_CARD}
       if (gone || sayEnd !== end) return;   // bu arada susturuldu ya da telefonun sesine geçildi
       if (!mp3) { fallback(); return; }
       clearTimeout(sayTimer);
-      player.onplaying = started;
+      player.onplaying = function(){started(); measureSpeech(mp3,end);};
       player.onended = function () { end(); };
       player.onerror = fallback;
       player.src = "data:audio/mpeg;base64," + mp3;

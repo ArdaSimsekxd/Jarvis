@@ -331,6 +331,14 @@ Adım, sen değiştirene veya bitirene kadar Jarvis’in ortak deposunda kalır.
 
 ## Günlük plan
 
+### Günüm, takvim ve bildirimler
+
+- **Günüm** dersleri, fitness randevularını, kişisel planları, bekleyen hatırlatmaları, önemli tarihleri ve Canvas teslimlerini sırayla gösterir. Saati geçen bir kayıt kendiliğinden tamamlanmış sayılmaz. Dışarıdan gelen kayıtlardaki **Bitti işaretle** yalnız Jarvis'teki takip durumunu değiştirir. Fitness randevusu için **Randevular** düğmesiyle site işlemi ayrıca onaylanır.
+- **Takvim** bugünden itibaren yedi günü gösterir. 08.00–22.00 arasında görünen boşluklardan birini veya **Plan ekle** düğmesini seç. Başlık ve saatleri düzenleyebilir, erteleyebilir, tamamlayabilir ya da silebilirsin. Çakışma varsa kaydetmeden önce görünür. Planlar panelde cihazlar arasında eşitlenir. Hatırlatma veya alarm kurmaz. Son yedi günden kalan açık planları **Günüm** üzerinden bugüne taşıyabilirsin.
+- Üstteki **zil** geciken ve 24 saat içinde teslim edilecek ödevleri, devam eden ve bir saat içinde başlayacak işleri, Jarvis’in önerisini ve son 24 saatten en fazla 25 işlem sonucunu gösterir. Rozet öncelikli teslim ve etkinlik sayısını belirtir. Mevcut telefon bildirimi ayarı menüdedir.
+- Saatin altındaki **özet** Türkiye saatine göre 05.00–12.00 arasında sabah, 12.00–18.00 arasında gün içi, diğer saatlerde akşam görünümünü açar. Özet içinde iki görünüm arasında geçiş yapabilirsin. Akşam açık planları yarına taşımak için yeni saati onayla.
+- Küre beklerken yavaşça genişleyip daralır, dinlerken sese tepki verir ve düşünürken merkeze toplanır. Sesli yanıtta tarayıcı destekliyorsa MP3 ses düzeyini veya sözcük geçişlerini izler. Plan kaydından sonra ekranı kapatınca ışık halkası, öncelikli teslimlerde kırmızı dalga görünür.
+
 Saatin altındaki **Fitness** düğmesi randevu kartını, **Ulaşım** düğmesi ise kayıtlı durakları ve otobüs aramasını açar. Kartları açmak mesaj taslağını değiştirmez. Konum yalnızca **Yakınımdakiler** seçildiğinde istenir.
 
 Panelde saatin altındaki **Şimdi ne yapayım?** düğmesine dokun, `/simdi` yaz veya “30 dakikam var, ne önerirsin?” diye sor. `/simdi 30` da aynı işi yapar. 1–180 dakika belirtebilirsin. Jarvis bir seferde en fazla 45 dakika önerir. Ders ve fitness öncesinde 10 dakika, hatırlatma ve teslim öncesinde 5 dakika pay bırakır. Uygun süre 10 dakikanın altındaysa yeni iş önermez.
