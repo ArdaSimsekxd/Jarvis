@@ -414,3 +414,24 @@ test("bildirim testi yalnız isteği yapan tarayıcıyı sınar, eski cihazdan b
   assert.deepEqual(targets,Array(3).fill(sub.endpoint));
   assert.deepEqual(state.data.get("subs"),[other]);
 });
+
+test("canlı yedek abonelik olmadan yalnız paneli uyarır, sessiz mesaj ve telefon araması ayrıdır",async()=>{
+  const state=fakeState(), hub=new PcHub(state,{}), app=fakeWs(["app"]), pc=fakeWs(["pc"]);
+  state.getTags=ws=>ws.tags;
+  state.sockets.push(app,pc);
+  await hub.webSocketMessage(app,"notice-test");
+  await hub.webSocketMessage(pc,"notice-test");
+  assert.deepEqual(app.sent,["notice-ready"]);
+  app.sent.length=0;
+  const PC={idFromName:n=>n,get:()=>({fetch:(url,init)=>hub.fetch(new Request(url,init))})};
+  const send=panelSender({PC});
+  await send("Sessiz kayıt",{silent:true});
+  await send("Yeni not\nEE4005 · 55");
+  await hub.pushAll({bul:true,title:"Telefon"});
+  const alerts=app.sent.map(x=>JSON.parse(x)).filter(m=>m.tip==="live-notice");
+  assert.equal(alerts.length,1);
+  assert.equal(alerts[0].title,"Yeni not");
+  assert.equal(alerts[0].body,"EE4005 · 55");
+  assert.ok(alerts[0].id);
+  assert.deepEqual(pc.sent,[]);
+});

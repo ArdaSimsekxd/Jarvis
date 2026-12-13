@@ -3512,9 +3512,10 @@ ${BUS_CARD}
       pinger = setInterval(function () { try { sock.send("ping"); } catch (e) {} }, 30000);
     };
     sock.onmessage = function (ev) {
-      if (ev.data === "pong") return;
+      if (ev.data === "pong" || ev.data === "notice-ready") return;
       var d = {};
       try { d = JSON.parse(ev.data); } catch (e) { return; }
+      if (d.tip === "live-notice") { displayLiveNotice(d); return; }
       if (d.tip === "yenile") { if (loading) refreshQueued = true; else load(); }
       if (d.tip === "bulundu") note("Telefon bulundu, bildirimler durdu.");
       if (d.tip === "pc") {
@@ -3524,12 +3525,12 @@ ${BUS_CARD}
         }
       }
     };
-    sock.onclose = function () {
+    sock.onclose = function (event) {
       isLive = false;
       liveDot();
       refreshState();
       clearInterval(pinger);
-      if (!document.hidden) setTimeout(live, wait);
+      if (!document.hidden || (liveNoticesEnabled() && event?.code !== 4000 && event?.code !== 4001)) setTimeout(live, wait);
       wait = Math.min(wait * 2, 60000);
     };
   }
@@ -3591,7 +3592,7 @@ ${BUS_CARD}
     b.textContent = b.disabled ? "Bildirim deneniyor…" :
       !window.Notification ? "Bildirimler" :
       Notification.permission === "denied" ? "Bildirimler kapalı" :
-      Notification.permission === "granted" ? "Bildirim testi" : "Bildirimleri aç";
+      Notification.permission === "granted" ? (liveNoticesEnabled() ? "Açık sekme · Yeniden dene" : "Bildirim testi") : "Bildirimleri aç";
     if ($("pushTestButton")) $("pushTestButton").disabled = b.disabled;
   }
   function pushReport(text) {
@@ -3623,6 +3624,54 @@ ${BUS_CARD}
     if (!r.ok) throw new Error("server");
     return r.json();
   }
+  // Yalnız bu tarayıcıda Web Push aboneliği kurulamadığında, açık panelin bağlantısını kullan.
+  var liveNoticeKey="jarvis-live-notices", liveOnly=false;
+  function useLiveNotices(on) {
+    liveOnly=on;
+    try {
+      if (on) localStorage.setItem(liveNoticeKey,"1");
+      else localStorage.removeItem(liveNoticeKey);
+    } catch (_) {}
+  }
+  function liveNoticesEnabled() {
+    if (!window.Notification || Notification.permission!=="granted") return false;
+    try { return localStorage.getItem(liveNoticeKey)==="1"; } catch (_) { return liveOnly; }
+  }
+  async function displayLiveNotice(message) {
+    if (!liveNoticesEnabled() || !key) return;
+    try {
+      var reg=await pushWait(swReady);
+      if (!reg || !liveNoticesEnabled()) return;
+      await reg.showNotification(message.title || "Jarvis",{
+        body:message.body,tag:"jarvis-live-"+message.id,renotify:false,
+        icon:"/panel/icon-180.png",data:{url:"/panel?bildirim=1"}
+      });
+    } catch (_) { note("Yeni mesajın var. Bildirim merkezini aç."); }
+  }
+  function testLiveChannel() {
+    return new Promise(function(resolve) {
+      if (typeof sock==="undefined" || !sock || sock.readyState!==1) return resolve(false);
+      var ws=sock, timer=setTimeout(function(){done(false);},4000);
+      function done(ok) {
+        clearTimeout(timer);
+        ws.removeEventListener("message",reply);
+        resolve(ok);
+      }
+      function reply(ev) { if (ev.data==="notice-ready") done(true); }
+      ws.addEventListener("message",reply);
+      try { ws.send("notice-test"); } catch (_) { done(false); }
+    });
+  }
+  async function subscribePanel(manager,bytes) {
+    var options={userVisibleOnly:true,applicationServerKey:bytes};
+    try { return await pushWait(manager.subscribe(options)); }
+    catch (err) {
+      if (err.name!=="AbortError") throw err;
+      pushReport("Tarayıcı aboneliği kesildi. Yeniden bağlanılıyor…");
+      await new Promise(function(resolve){setTimeout(resolve,900);});
+      return await pushWait(manager.getSubscription()) || await pushWait(manager.subscribe(options));
+    }
+  }
   async function testPush() {
     if (!window.Notification || !navigator.serviceWorker || !window.PushManager) {
       return "Bu pencerede web bildirimi desteklenmiyor. iPhone’da Jarvis’i Safari’den Ana Ekran’a ekleyip oradan aç.";
@@ -3652,10 +3701,31 @@ ${BUS_CARD}
           await pushWait(sub.unsubscribe());
           sub=null;
         }
-        stage="Tarayıcı bildirim servisine bağlanamadı. Normal bir pencerede tekrar dene.";
-        if (!sub) sub=await pushWait(manager.subscribe({userVisibleOnly:true,applicationServerKey:bytes}));
+        stage="Tarayıcı abonelik oluşturamadı.";
+        if (!sub) {
+          try { sub=await subscribePanel(manager,bytes); }
+          catch (err) {
+            if (err.name==="AbortError" && Notification.permission==="granted") {
+              useLiveNotices(true);
+              var connected=await testLiveChannel();
+              stage="Tarayıcı aboneliği kurulamadı. Canlı bağlantı henüz doğrulanmadı.";
+              if (connected) {
+                try {
+                  await pushWait(reg.showNotification("Jarvis · Canlı bildirim testi",{
+                    body:"Jarvis açık ve bağlıyken bildirim alabilirsin.",data:{url:"/panel?bildirim=1"}
+                  }));
+                } catch (_) {
+                  return "Canlı bağlantı kuruldu ama tarayıcı bildirimi gösteremedi. Sistem bildirimlerini kontrol et.";
+                }
+                return "Canlı bildirimler açık. Jarvis sekmesini açık ve bağlı tut. Sekme kapalıyken bildirim için tarayıcı aboneliği gerekiyor (AbortError).";
+              }
+            }
+            throw err;
+          }
+        }
         stage="Jarvis bu tarayıcının bildirim kaydını tamamlayamadı.";
         var result=await pushWait(pushRequest(sub));
+        if (result.sent) useLiveNotices(false);
         if (result.sent) return "Deneme bu cihazın bildirim servisine gönderildi. Görünmüyorsa sistem bildirimlerini ve Rahatsız Etme ayarını kontrol et.";
         if (!result.expired) break;
       }

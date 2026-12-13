@@ -596,6 +596,10 @@ export class PcHub {
   }
 
   async webSocketMessage(ws, message) {
+    if (message === "notice-test" && (this.state.getTags?.(ws) ?? []).includes("app")) {
+      try { ws.send("notice-ready"); } catch { /* bağlantı kapandı */ }
+      return;
+    }
     if (message === "ping") {
       try { ws.send("pong"); } catch { /* kapandı */ }
       return;
@@ -630,6 +634,8 @@ export class PcHub {
 
   // Bütün kayıtlı cihazlara bildirim. Silinmiş abonelikler (404/410) bırakılır.
   async pushAll(data) {
+    // Aboneliği olmayan bir panel de canlı olabilir. Sessiz kayıtlar ve cihaz testleri buradan geçmez.
+    if (!data.bul) this.broadcast({tip:"live-notice",id:crypto.randomUUID(),title:data.title,body:data.body});
     const storage = this.state.storage;
     const subs = (await storage.get("subs")) ?? [];
     if (!subs.length) return { sent: 0 };
