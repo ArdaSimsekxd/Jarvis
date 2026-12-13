@@ -87,6 +87,21 @@ export async function checkNotifications(ctx) {
   if (await ctx.send(text) !== false) await ctx.kv.put(ALERT_KEY, "1");
 }
 
+// Otomatik bildirimlerin Telegram yedeği yok: hiçbir cihaz Web Push'a kayıtlı değilse günde bir kez Telegram'dan söyle.
+export const NO_DEVICE_KEY = "saglik:bildirim";
+const NO_DEVICE_HOUR = 12;
+export async function checkPushDevices(ctx) {
+  const t = trParts(ctx.now);
+  if (!ctx.pc || ctx.panelOff || t.hh !== NO_DEVICE_HOUR || t.mm > 1) return;
+  const day = dateKey(ctx.now);
+  if (await ctx.kv.get(NO_DEVICE_KEY) === day) return;
+  const status = await ctx.pc.call("status", {});
+  if (!Number.isInteger(status?.devices) || status.devices > 0) return;
+  const text = "🔕 Otomatik bildirimlerin (notlar, mail, hatırlatmalar) hiçbir cihaza ulaşmıyor: kayıtlı cihaz yok. "
+    + "Paneli aç, sağ üstteki zile dokun ve <b>Bildirim testi</b>'ne bas. Mesajlar şimdilik yalnız panelde birikiyor.";
+  if (await ctx.send(text) !== false) await ctx.kv.put(NO_DEVICE_KEY, day, { expirationTtl: 2 * 24 * 60 * 60 });
+}
+
 function jobLine(job, run, now) {
   if (!run) return `▫️ ${job.name}: henüz hiç çalışmamış`;
   let line = `${RESULT[run.conclusion] ?? "▫️"} ${job.name}: ${when(run.at, now)}`;

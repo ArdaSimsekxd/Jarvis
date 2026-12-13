@@ -1,0 +1,13 @@
+# Panelin görsel kontrolü
+
+Testler sayfanın kodunu sınar ama nasıl göründüğünü göremez. Bu düzenek paneli sahte veriyle yerelde açar ve başsız Chrome'la ekran görüntüsü alır; gerçek Canvas, KV ya da Telegram'a dokunmaz.
+
+```bash
+cd worker
+node gorsel/sunucu.mjs &                          # http://localhost:8799/panel#k
+node gorsel/cek.mjs gorsel/ana.json               # bilgisayar boyu (1920×1080)
+W=390 H=844 node gorsel/cek.mjs gorsel/ana.json   # telefon boyu
+FAKE_DEVICES=0 node gorsel/sunucu.mjs             # hiçbir cihaz bildirim almıyorken
+```
+
+Görüntüler geçici klasöre (`jarvis-gorsel`) ya da ikinci argümandaki klasöre yazılır. Adım dosyası: `{"wait":ms}`, `{"js":"..."}`, `{"click":[x,y]}`, `{"move":[x,y]}`, `{"shot":"ad"}`. Chrome başka yerdeyse `CHROME` ile yolunu ver. Panel arayüzünü değiştiren her PR'dan önce bilgisayar ve telefon boyunda bakılır.

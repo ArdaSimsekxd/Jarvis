@@ -385,6 +385,17 @@ export function formatGrades(courses, assignmentsByCourse) {
 // Aynı ad Python tarafında da var: jarvis/recent_mail.py (KEY).
 // Onay bekleyen iş (brain.js resolvePending): sıradaki "evet" onu yapar. Mail tarihlerinin hatırlatma teklifi de buraya yazılır.
 export const PENDING_KEY = "ai:pending";
+
+// Otomatik bildirimin paneldeki bölümü. Ajanlar mesajı hep aynı simgeyle başlatır (canvas_notifier, mail_notifier, menu_import).
+const NOTICE_SECTIONS = [["📊", "s-notlar"], ["📝", "s-odev"], ["📧", "s-mail"], ["⏰", "s-hatir"], ["🍽", "s-yemek"]];
+export function noticeSection(text) {
+  const t = String(text ?? "").trimStart();
+  return NOTICE_SECTIONS.find(([icon]) => t.startsWith(icon))?.[1] ?? "";
+}
+export function noticeUrl(text) {
+  const s = noticeSection(text);
+  return "/panel?bildirim=1" + (s ? "&bolum=" + s : "");
+}
 export const MAIL_KEY = "mail:recent";
 export const INBOX_KEY = "panel:inbox";   // Canvas bildirimlerinin panele kuyruğu (jarvis/panel_inbox.py KEY ile aynı)
 const MAIL_LIST = 8;           // liste görünümünde gösterilen mail sayısı

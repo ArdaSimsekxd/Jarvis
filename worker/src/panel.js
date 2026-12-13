@@ -265,7 +265,7 @@ export async function buildPanel(ctx, src) {
     now, greeting: greeting(now), v: PANEL_VERSION,
     homework: canvas.homework, canvas: canvas.ok, grades: canvas.grades ?? { graded: [], totals: [] },
     ...data,
-    planner:pc?.planner ?? null, noticeAt:pc?.noticeAt ?? 0,
+    planner:pc?.planner ?? null, noticeAt:pc?.noticeAt ?? 0, pushDevices:pc?.devices ?? null,
     week:[...(data.week ?? []),...weekEvents({homework:canvas.homework},now)].sort((a,b)=>a.at-b.at),
     ...(pc && Object.hasOwn(pc, "resume") ? { resume: pc.resume } : {}),
     dayFlow: dayFlow(data.lessons.today, dayFitness, data.reminders, canvas.homework, now),
@@ -449,7 +449,7 @@ self.addEventListener("notificationclick", function (e) {
     for (var i = 0; i < list.length; i++) {
       if ("focus" in list[i]) {
         if (data.bul) list[i].postMessage({ tip: "bulundu" });
-        else if (url === "/panel?bildirim=1") list[i].postMessage({ tip:"bildirim" });
+        else if (url.indexOf("/panel?bildirim=1") === 0) list[i].postMessage({ tip: "bildirim", bolum: (url.match(/[?&]bolum=(s-[a-z]+)/) || [])[1] || "" });
         return list[i].focus();
       }
     }

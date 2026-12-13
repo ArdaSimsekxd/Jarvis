@@ -151,6 +151,8 @@ body.j-listen .state, body.j-think .state, body.j-talk .state { color: var(--sig
 .mute { flex: 0 0 auto; width: 44px; min-height: 44px; padding: 0; border: 0; background: none; border-radius: 3px; color: var(--text); }
 .mute:hover { border: 0; background: var(--cell); }
 .mute .no, .mute.off .on { display: none; }
+#agendaBell.nodevice { position: relative; color: var(--amber); }
+#agendaBell.nodevice::after { content: "!"; position: absolute; right: 4px; bottom: 6px; width: 14px; height: 14px; border-radius: 50%; background: var(--amber); color: #000; font: 700 10px/14px var(--hud); text-align: center; }
 .mute.off .no { display: inline; }
 .mute.off { color: var(--text-3); }
 .sys { position: relative; flex: 0 0 auto; }
@@ -243,6 +245,7 @@ body[data-mode=panel][data-view=sheet] .home { transform: scale(.95); opacity: .
 .csub { max-width: 100%; font: 500 12.5px/1.35 var(--hud); letter-spacing: .03em; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color .4s var(--ease); }
 .csub.late { color: var(--red); }
 .csub.soon { color: var(--amber); }
+.csub.yeni { color: var(--sig); }
 
 /* ---------- konuşma görünümü: kayıt defteri. Solda kim ve saat, sağda yazı ---------- */
 .log { position: absolute; inset: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; padding: 6px var(--pad) 14px; }
@@ -1597,14 +1600,21 @@ ${PARTICLE_PAGES}
     sub("kMailSub", mails[0] && mails[0].at ? "Son: " + ago(mails[0].at) : "Mail bilgisi yok");
 
     var gr = data.grades || {}, g0 = (gr.graded || [])[0], t0 = (gr.totals || [])[0], gShown = g0 ? g0.shown : t0 ? t0.shown : "";
+    var gNew = Boolean(g0 && g0.at && Date.now() - g0.at < 864e5), gWas = $("kNot").textContent;
     put("kNot", gShown || "Not yok", "big" + (gShown.length > 7 ? " word" : "") + (gShown ? "" : " dim"));
-    sub("kNotSub", g0 ? g0.course + " · " + g0.name : t0 ? t0.course + " ortalaması" : data.canvas ? "Henüz girilmiş not yok" : "Canvas'a ulaşılamadı");
+    sub("kNotSub", (gNew ? "Yeni · " : "") + (g0 ? g0.course + " · " + g0.name : t0 ? t0.course + " ortalaması" : data.canvas ? "Henüz girilmiş not yok" : "Canvas'a ulaşılamadı"), gNew ? "yeni" : "");
+    // Açıkken yeni not geldi: değer kutuda parçacıklarla kurulur
+    if (gNew && gWas !== "-" && gWas !== $("kNot").textContent) { var nc = document.querySelector('.cell[data-go="s-notlar"]').getBoundingClientRect(); if (nc.width > 0) core.make(nc, 0, true); }
 
     var ak = data.aklimda || [];
     put("kAkl", String(ak.length), "big" + (ak.length ? "" : " dim"));
     sub("kAklSub", data.resume ? "Kaldığın yer · " + data.resume.text : ak[0] ? ak[0].text : "Liste boş");
 
     deckPc(data.pc);
+    // Hiçbir cihaz bildirim almıyorsa zil uyarır (otomatik bildirimlerin Telegram yedeği yok)
+    var bell = $("agendaBell"), noDevice = data.pushDevices === 0;
+    bell.classList.toggle("nodevice", noDevice);
+    bell.title = noDevice ? "Bildirimler hiçbir cihaza gitmiyor: dokun, Bildirim testi'ne bas" : "Bildirim merkezi";
 
     var a = data.ani || {};
     put("kAni", a.today ? "Bugün tamam" : "Bugün boş", "big word" + (a.today ? " now" : ""));
@@ -3607,7 +3617,14 @@ ${BUS_CARD}
     for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
     return out;
   }
-  var noticeLink = /[?&]bildirim=1(?:&|$)/.test(location.search);
+  // Bildirimden gelindi: false, "" (bildirim merkezi) ya da açılacak bölüm ("s-notlar"…)
+  var noticeLink = /[?&]bildirim=1(?:&|$)/.test(location.search) ? ((location.search.match(/[?&]bolum=(s-[a-z]+)/) || [])[1] || "") : false;
+  function openNotice(bolum) {
+    var box = document.querySelector("dialog[open]");
+    if (box) box.close();
+    if (bolum && $(bolum) && $(bolum).classList.contains("panel")) go(bolum, true);
+    else $("agendaBell").click();
+  }
   async function registerPanelWorker() {
     if (!navigator.serviceWorker) return null;
     try {
@@ -3621,8 +3638,8 @@ ${BUS_CARD}
       if (ev.data && ev.data.tip === "yenile") load();
       if (ev.data && ev.data.tip === "bulundu") found();
       if (ev.data && ev.data.tip === "bildirim") {
-        if (key && lastData && !document.querySelector("dialog[open]")) $("agendaBell").click();
-        else if (!lastData) noticeLink=true;
+        if (key && lastData) openNotice(ev.data.bolum || "");
+        else if (!lastData) noticeLink=ev.data.bolum || "";
       }
     });
   }
@@ -3709,7 +3726,7 @@ ${BUS_CARD}
       if (!reg || !liveNoticesEnabled()) return;
       await reg.showNotification(message.title || "Jarvis",{
         body:message.body,tag:"jarvis-live-"+message.id,renotify:false,
-        icon:"/panel/icon-180.png",data:{url:"/panel?bildirim=1"}
+        icon:"/panel/icon-180.png",data:{url:/^\/panel\?bildirim=1(&bolum=s-[a-z]+)?$/.test(message.url||"") ? message.url : "/panel?bildirim=1"}
       });
     } catch (_) { note("Yeni mesajın var. Bildirim merkezini aç."); }
   }
@@ -3868,11 +3885,12 @@ ${BUS_CARD}
         var entering = $("app").classList.contains("hidden");
         $("app").classList.remove("hidden");
         render(data);
-        if (entering && !noticeLink && !fitnessLink && !busLink) revealPanel($("home").parentElement);
+        if (entering && noticeLink === false && !fitnessLink && !busLink) revealPanel($("home").parentElement);
         online(true);
-        if (noticeLink) {
+        if (noticeLink !== false) {
+          var bolum = noticeLink;
           noticeLink=false;
-          $("agendaBell").click();
+          openNotice(bolum);
           try { window.history.replaceState(null, "", "/panel" + location.hash); } catch(e) {}
         }
         if (busLink) {

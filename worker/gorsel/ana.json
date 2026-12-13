@@ -1,0 +1,5 @@
+[{"wait":3500,"shot":"ana"},
+ {"js":"document.querySelector('[data-go=s-notlar]').click(); 1"},
+ {"wait":1800,"shot":"notlar"},
+ {"js":"history.back(); document.getElementById('agendaBell').click(); 1"},
+ {"wait":1800,"shot":"bildirimler"}]

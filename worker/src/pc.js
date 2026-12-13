@@ -3,7 +3,7 @@ import { pickerState } from "./fitness_picker.js";
 // Bilgisayarı yöneten Jarvis. Windows'ta arka planda çalışan küçük program (pc/jarvis_pc.py), bu dosyadaki
 // Durable Object'e (PcHub) WebSocket ile bağlanır. Bot bir iş gönderir, program yapar ve sonucu yazar.
 // Program bağlantıyı kendisi açtığı için modemde ayar gerekmez. Yalnızca programın tanıdığı işler yapılır.
-import { dateKey, esc, isQuiet, plain, trParts } from "./logic.js";
+import { dateKey, esc, isQuiet, noticeSection, noticeUrl, plain, trParts } from "./logic.js";
 import { changeGoal } from "./hedef.js";
 import { changeResume, RESUME_KEY } from "./resume.js";
 import { PANEL_KEY } from "./panel.js";
@@ -307,7 +307,7 @@ export class PcHub {
   // Botun kendi çağrıları (dışarıdan erişilemez: worker yalnızca /pc/pair, /pc/connect ve /pc/upload'ı buraya yönlendirir)
   async notice(text, preview) {
     await this.internal("feed",{texts:[text]});
-    await this.pushAll({title:"Jarvis",body:preview,url:"/panel?bildirim=1"}).catch(()=>{});
+    await this.pushAll({title:"Jarvis",body:preview,url:noticeUrl(text)}).catch(()=>{});
   }
 
   async internal(op, body) {
@@ -364,11 +364,14 @@ export class PcHub {
         } else fresh = body.texts.filter(t=>typeof t==="string" && t);
         const previous = (await tx.get("notices")) ?? [];
         const at = Math.max(Date.now(), (previous.at(-1)?.at || 0)+1);
-        const items = fresh.map((t,i)=>({w:"bot", t:t.slice(0,CHAT_TEXT_MAX), at:at+i}));
+        // s: bildirimin paneldeki bölümü (bildirim merkezindeki "git" tuşu)
+        const items = fresh.map((t,i)=>{ const x = {w:"bot", t:t.slice(0,CHAT_TEXT_MAX), at:at+i}, s = noticeSection(t); return s ? {...x, s} : x; });
         const log = (await tx.get("chatlog")) ?? [];
         await tx.put("chatlog",[...log,...items].slice(-CHAT_LOG_MAX));
         await tx.put("notices",[...previous,...items].slice(-CHAT_LOG_MAX));
         await tx.delete("cache:data");
+        // Yeni not ya da ödev: panelin Canvas önbelleği beklemesin, kutu hemen yenisini göstersin
+        if (items.some(x=>x.s==="s-notlar" || x.s==="s-odev")) await tx.delete("cache:canvas");
         return items.map(x=>x.t);
       });
       if (added.length) this.broadcast({ tip:"yenile" });
@@ -459,7 +462,8 @@ export class PcHub {
       return { ok: true };
     }
     if (op === "push") {
-      return this.pushAll({ title: String(body.title ?? "Jarvis").slice(0, 80), body: String(body.body ?? "").slice(0, 400), url: "/panel?bildirim=1" });
+      const title = String(body.title ?? "Jarvis").slice(0, 80), text = String(body.body ?? "").slice(0, 400);
+      return this.pushAll({ title, body: text, url: noticeUrl(title === "Jarvis" ? text : title) });
     }
     // Telefonumu bul: birkaç dakika boyunca aralıklarla sesli bildirim gönderilir (Durable Object alarmıyla).
     if (op === "find") {
@@ -513,7 +517,8 @@ export class PcHub {
         planner:await readPlans(storage,Date.now()),
         noticeAt:(await storage.get("notices"))?.at(-1)?.at ?? 0,
       } : {};
-      return { paired, online, ...plans, ...resume, ...(welcome ? { welcome: true } : {}) };
+      const devices = ((await storage.get("subs")) ?? []).length;   // Web Push aboneliği olan cihaz sayısı
+      return { paired, online, devices, ...plans, ...resume, ...(welcome ? { welcome: true } : {}) };
     }
     if (op === "send") {
       if (!(await storage.get("token"))) return { paired: false };
@@ -635,7 +640,7 @@ export class PcHub {
   // Bütün kayıtlı cihazlara bildirim. Silinmiş abonelikler (404/410) bırakılır.
   async pushAll(data) {
     // Aboneliği olmayan bir panel de canlı olabilir. Sessiz kayıtlar ve cihaz testleri buradan geçmez.
-    if (!data.bul) this.broadcast({tip:"live-notice",id:crypto.randomUUID(),title:data.title,body:data.body});
+    if (!data.bul) this.broadcast({tip:"live-notice",id:crypto.randomUUID(),title:data.title,body:data.body,url:data.url});
     const storage = this.state.storage;
     const subs = (await storage.get("subs")) ?? [];
     if (!subs.length) return { sent: 0 };
