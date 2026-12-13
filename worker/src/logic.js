@@ -344,9 +344,10 @@ export function formatPending(courses, assignmentsByCourse, nowMs, missing = 0) 
   return parts.join("\n\n");
 }
 
-export function formatGrades(courses, assignmentsByCourse) {
-  const graded = [];
-  for (const c of courses) {
+// Girilen notlar (en yenisi önde, en çok MAX_GRADES) ve derslerin güncel ortalaması: /notlar ve paneldeki Notlar kutusu
+export function gradeData(courses, assignmentsByCourse) {
+  const graded = [], totals = [];
+  for (const c of courses ?? []) {
     for (const a of assignmentsByCourse.get(c.id) ?? []) {
       const sub = a?.submission;
       if (!sub || sub.excused || (sub.score == null && !sub.grade)) continue;
@@ -354,24 +355,29 @@ export function formatGrades(courses, assignmentsByCourse) {
       const pts = a.points_possible;
       let shown = sub.score != null && pts ? `${num(sub.score)}/${num(pts)}` : String(sub.grade ?? num(sub.score));
       if (sub.grade && sub.score != null && String(sub.grade) !== num(sub.score)) shown = `${sub.grade} (${shown})`;
-      graded.push({ at, line: `• ${esc(courseName(c))}: ${titled(a)} → <b>${esc(shown)}</b>` + (at ? ` <i>${fmtDate(at).split(", ")[1].slice(0, 5)}</i>` : "") });
+      graded.push({ at, course: courseName(c), name: String(a.name ?? ""), url: a.html_url ?? "", shown });
     }
   }
-  const totals = [];
-  for (const c of courses) {
+  for (const c of courses ?? []) {
     const e = (c.enrollments ?? []).find((x) => x.computed_current_score != null || x.computed_current_grade);
     if (!e) continue;
     const score = e.computed_current_score != null ? `%${num(e.computed_current_score)}` : "";
     const grade = e.computed_current_grade ? (score ? ` (${e.computed_current_grade})` : e.computed_current_grade) : "";
-    totals.push(`• ${esc(courseName(c))}: <b>${esc(score + grade)}</b>`);
+    totals.push({ course: courseName(c), shown: score + grade });
   }
+  graded.sort((x, y) => y.at - x.at);
+  return { graded: graded.slice(0, MAX_GRADES), totals };
+}
+
+export function formatGrades(courses, assignmentsByCourse) {
+  const { graded, totals } = gradeData(courses, assignmentsByCourse);
   if (!graded.length && !totals.length) return "📊 Henüz girilmiş bir not görünmüyor.";
   const parts = [];
   if (graded.length) {
-    graded.sort((x, y) => y.at - x.at);
-    parts.push(`📊 <b>Son notlar</b>\n${graded.slice(0, MAX_GRADES).map((g) => g.line).join("\n")}`);
+    parts.push("📊 <b>Son notlar</b>\n" + graded.map((g) => `• ${esc(g.course)}: ${titled({ html_url: g.url, name: g.name })} → <b>${esc(g.shown)}</b>`
+      + (g.at ? ` <i>${fmtDate(g.at).split(", ")[1].slice(0, 5)}</i>` : "")).join("\n"));
   }
-  if (totals.length) parts.push(`🎓 <b>Derslerde güncel durum</b>\n${totals.join("\n")}`);
+  if (totals.length) parts.push("🎓 <b>Derslerde güncel durum</b>\n" + totals.map((t) => `• ${esc(t.course)}: <b>${esc(t.shown)}</b>`).join("\n"));
   return parts.join("\n\n");
 }
 

@@ -7,7 +7,7 @@ import { fitnessPicker } from "./fitness_picker.js";
 import { muted } from "./rehber.js";
 import { addItem, doneById, loadItems } from "./aklimda.js";
 import { MAX_ANI_BYTES, aniImage, aniList, aniSummary, dropAni, isJpeg, loadAni, saveAni, setCaption, validDay } from "./ani.js";
-import { lessonsFor, MAIL_KEY, WEEKDAYS, dateKey, esc, isMissing, isSubmitted, oneLine, plain, trParts, trToMs } from "./logic.js";
+import { lessonsFor, MAIL_KEY, WEEKDAYS, dateKey, esc, gradeData, isMissing, isSubmitted, oneLine, plain, trParts, trToMs } from "./logic.js";
 import { panelProfile } from "./tanima.js";
 import { loadMemory, removeNote } from "./memory.js";
 import { dateSuggestions, htmlText, remindNote } from "./dates.js";
@@ -70,6 +70,12 @@ export function homeworkItems(courses, assignmentsByCourse, nowMs) {
     }
   }
   return out.sort((x, y) => x.due - y.due).slice(0, 12);
+}
+
+// Panelin Notlar kutusu: bağlantı yalnızca Canvas'ın https adresiyse gösterilir
+export function panelGrades(courses, assignmentsByCourse) {
+  const { graded, totals } = gradeData(courses, assignmentsByCourse);
+  return { graded: graded.map((g) => ({ ...g, name: g.name.slice(0, 120), url: /^https:\/\//.test(g.url) ? g.url : "" })), totals };
 }
 
 export function upcomingItems({ notes = [], reminders = [], fitness = [] }, nowMs) {
@@ -220,7 +226,7 @@ export async function buildPanel(ctx, src) {
       try {
         // Duyurular okunamasa da ödevler gösterilsin
         const [{ courses, assignments, missing }, stream] = await Promise.all([src.canvas(), src.stream ? src.stream().catch(() => []) : []]);
-        return { ok: !missing, homework: homeworkItems(courses, assignments, now), ann: announcementCards(stream, courses) };
+        return { ok: !missing, homework: homeworkItems(courses, assignments, now), grades: panelGrades(courses, assignments), ann: announcementCards(stream, courses) };
       } catch (err) {
         console.error("panel: canvas okunamadı", err?.message);
         return undefined;   // saklama, bir dahakine yeniden dene
@@ -257,7 +263,7 @@ export async function buildPanel(ctx, src) {
   const [canvas, { dayFitness = [], weekDay, ...data }, pc] = await Promise.all([canvasPart, dataPart, pcPart]);
   return {
     now, greeting: greeting(now), v: PANEL_VERSION,
-    homework: canvas.homework, canvas: canvas.ok,
+    homework: canvas.homework, canvas: canvas.ok, grades: canvas.grades ?? { graded: [], totals: [] },
     ...data,
     planner:pc?.planner ?? null, noticeAt:pc?.noticeAt ?? 0,
     week:[...(data.week ?? []),...weekEvents({homework:canvas.homework},now)].sort((a,b)=>a.at-b.at),
