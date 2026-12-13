@@ -19,7 +19,9 @@ function card(mode, day, bookings = []) {
   const days = ["Pazartesi","Salı","Çarşamba","Perşembe"].map((name,i)=>({
     label:name+" "+(14+i)+".12",date:"2026-12-"+(14+i),day:i+1,
   }));
+  const reveals=[];
   const sandbox = {
+    revealPanel:()=>reveals.push(true),
     el, $:()=>box, key:"mock", location:{search:""}, drawing:false,
     bubble(){}, remember(){}, load(){},
     fetch:async (url,opts)=>{
@@ -40,12 +42,13 @@ function card(mode, day, bookings = []) {
     assert.ok(b && !b.disabled,text);
     return b.onclick();
   }
-  return {requests,click,find};
+  return {requests,click,find,reveals};
 }
 
 test("sohbet kartı günler arasında seçimleri saklar ve kaldırılan seansı göndermez",async()=>{
-  const {requests,click,find}=card("book",-1);
+  const {requests,click,find,reveals}=card("book",-1);
   await new Promise(setImmediate);
+  assert.ok(reveals.length);
   click("13:00");
   click("Salı\n15.12"); click("11:30");
   click("Çarşamba\n16.12"); click("10:00");
