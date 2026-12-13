@@ -532,10 +532,10 @@ dialog.assembling {
   .home { display: grid; grid-template-columns: var(--sidew) minmax(0, 1fr) var(--sidew); grid-template-rows: repeat(20, minmax(0, 1fr)); grid-auto-flow: row dense; overflow: hidden;
     transform: none !important; opacity: 1 !important; visibility: visible !important; pointer-events: auto !important; }
   .deck { display: contents; }
-  /* Sütunlar 5 ve 4 göstergeyi eşit boyda tutsun diye 20 satır: solda her biri 4, sağda 5 satır */
+  /* İki sütunda da 5 gösterge, her biri 20 satırın 4ü */
   .deck .cell { grid-column: 1; grid-row: span 4; padding: 12px 16px; gap: 3px; background: rgba(5, 2, 3, .6); border: 0; border-right: 1px solid var(--line-2); border-bottom: 1px solid var(--line-2);
     transition: background-color .25s var(--ease), transform .22s var(--spring), filter .5s var(--ease) .3s, scale .6s var(--out) .3s, visibility 0s; }
-  .deck .cell.rt { grid-column: 3; grid-row: span 5; border-right: 0; border-left: 1px solid var(--line-2); }
+  .deck .cell.rt { grid-column: 3; grid-row: span 4; border-right: 0; border-left: 1px solid var(--line-2); }
   .deck .cell:hover { background: var(--cell); }
   .deck .cell:active, .deck .cell.on { background: var(--cell-2); }
   /* Açılış animasyonu (boot) opaklığı ve transform'u tutar; göstergeler bu yüzden filter ve scale ile söner */
@@ -675,9 +675,10 @@ ${GUN_STYLE}
         <button type="button" class="cell w3" data-go="s-yemek"><span class="lab">Yemekhane</span><span class="big word" id="kYemek">-</span><span class="csub" id="kYemekSub"></span></button>
         <button type="button" class="cell" data-go="s-hatir"><span class="lab">Hatırlatma</span><span class="big dim" id="kHatir">-</span><span class="csub" id="kHatirSub"></span></button>
         <button type="button" class="cell rt" data-go="s-mail"><span class="lab">Bugün mail</span><span class="big dim" id="kMail">-</span><span class="csub" id="kMailSub"></span></button>
+        <button type="button" class="cell rt" data-go="s-notlar"><span class="lab">Notlar</span><span class="big dim" id="kNot">-</span><span class="csub" id="kNotSub"></span></button>
         <button type="button" class="cell rt" data-go="s-akl"><span class="lab">Aklımda</span><span class="big dim" id="kAkl">-</span><span class="csub" id="kAklSub"></span></button>
-        <button type="button" class="cell w3 rt" data-go="s-pc"><span class="lab">Bilgisayar</span><span class="big word" id="kPc">-</span><span class="csub" id="kPcSub"></span></button>
-        <button type="button" class="cell w3 rt" data-go="s-ani"><span class="lab">Anı defteri</span><span class="big word" id="kAni">-</span><span class="csub" id="kAniSub"></span></button>
+        <button type="button" class="cell rt" data-go="s-pc"><span class="lab">Bilgisayar</span><span class="big word" id="kPc">-</span><span class="csub" id="kPcSub"></span></button>
+        <button type="button" class="cell rt" data-go="s-ani"><span class="lab">Anı defteri</span><span class="big word" id="kAni">-</span><span class="csub" id="kAniSub"></span></button>
       </div>
     </section>
 
@@ -692,6 +693,7 @@ ${GUN_STYLE}
         <section class="panel" id="s-yakin"><h2>Yaklaşanlar <span class="count" id="cUpcoming"></span></h2><div id="upcoming"></div></section>
         <section class="panel" id="s-hatir"><h2>Hatırlatmalar <span class="count"><span id="cReminders"></span><button type="button" class="mini" id="addReminder">+ Ekle</button></span></h2><div id="reminders"></div></section>
         <section class="panel" id="s-mail"><h2>Son mailler <span class="count" id="cMails"></span></h2><div id="mails"></div></section>
+        <section class="panel" id="s-notlar"><h2>Notlar <span class="count" id="cNotlar"></span></h2><div id="grades"></div></section>
         <section class="panel" id="s-akl"><h2>Aklımda <span class="count" id="cAklimda"></span></h2>
           <section class="resumeBox">
             <h3 class="subhead">Kaldığım yer</h3>
@@ -1594,6 +1596,10 @@ ${PARTICLE_PAGES}
     put("kMail", String(fresh), "big" + (fresh ? "" : " dim"));
     sub("kMailSub", mails[0] && mails[0].at ? "Son: " + ago(mails[0].at) : "Mail bilgisi yok");
 
+    var gr = data.grades || {}, g0 = (gr.graded || [])[0], t0 = (gr.totals || [])[0], gShown = g0 ? g0.shown : t0 ? t0.shown : "";
+    put("kNot", gShown || "Not yok", "big" + (gShown.length > 7 ? " word" : "") + (gShown ? "" : " dim"));
+    sub("kNotSub", g0 ? g0.course + " · " + g0.name : t0 ? t0.course + " ortalaması" : data.canvas ? "Henüz girilmiş not yok" : "Canvas'a ulaşılamadı");
+
     var ak = data.aklimda || [];
     put("kAkl", String(ak.length), "big" + (ak.length ? "" : " dim"));
     sub("kAklSub", data.resume ? "Kaldığın yer · " + data.resume.text : ak[0] ? ak[0].text : "Liste boş");
@@ -1673,6 +1679,30 @@ ${PARTICLE_PAGES}
     box.appendChild(ul);
     if (!data.canvas) box.appendChild(el("div", "empty", "Bazı Canvas teslimleri eksik olabilir."));
     $("cHomework").textContent = data.homework.length + " ödev";
+  }
+
+  function renderGrades(data) {
+    var box = $("grades"), gr = data.grades || {}, graded = gr.graded || [], totals = gr.totals || [];
+    box.textContent = "";
+    $("cNotlar").textContent = graded.length ? graded.length + " not" : "";
+    if (!graded.length && !totals.length) return empty(box, data.canvas ? "Henüz girilmiş bir not görünmüyor." : "Canvas'a şu an ulaşılamadı.");
+    if (graded.length) {
+      var ul = el("ul", "list");
+      graded.forEach(function (g) {
+        var title = g.url ? el("a", null, g.name) : el("span", null, g.name), wrap = el("span");
+        if (g.url) { title.href = g.url; title.target = "_blank"; title.rel = "noopener noreferrer"; }
+        wrap.appendChild(title);
+        wrap.appendChild(el("span", "tag", g.shown));
+        ul.appendChild(row(g.at ? dayLabel(g.at) : "-", wrap, g.course));
+      });
+      box.appendChild(ul);
+    }
+    if (totals.length) {
+      box.appendChild(el("h3", "subhead", "Derslerde güncel durum"));
+      var tl = el("ul", "list");
+      totals.forEach(function (t) { tl.appendChild(row(t.course, t.shown)); });
+      box.appendChild(tl);
+    }
   }
 
   // "Sil": ilk dokunuş "Emin misin?" diye sorar, ikincisi siler ve paneli yeniler (zaten silinmişse de yeniler).
@@ -2350,7 +2380,7 @@ ${GUN_SCRIPT}
     dayUI.refresh(data);
     $("dotCanvas").className = "dot " + (data.canvas ? "on" : "off");
     renderLessons(data);
-    renderHomework(data); renderUpcoming(data); renderReminders(data); renderAklimda(data); renderAni(data); renderMails(data); renderMenu(data); renderPc(data);
+    renderHomework(data); renderGrades(data); renderUpcoming(data); renderReminders(data); renderAklimda(data); renderAni(data); renderMails(data); renderMenu(data); renderPc(data);
     renderDeck(data);
     renderResume(data.resume);
     maybeWelcome();

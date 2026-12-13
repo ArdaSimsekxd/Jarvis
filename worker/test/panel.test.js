@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import vm from "node:vm";
 import {
-  MAX_PANEL_AUDIO, PANEL_KEY, announcementCards, buildPanel, cmdPanel, dayFlow, isWav, greeting, handlePanel, homeworkItems, lessonDays, mailList, menuItems, upcomingItems,
+  MAX_PANEL_AUDIO, PANEL_KEY, announcementCards, buildPanel, cmdPanel, dayFlow, isWav, greeting, handlePanel, homeworkItems, lessonDays, mailList, menuItems, panelGrades, upcomingItems,
 } from "../src/panel.js";
 import { PANEL_HTML, PANEL_VERSION } from "../src/panel_page.js";
 import { parseSchedule, trToMs } from "../src/logic.js";
@@ -874,7 +874,7 @@ test("panel: bilgisayarda Jarvis ortada, bölüm ve sohbet kendi tarafında var 
   assert.match(wideCss, /body\[data-sheet=r\] \.sheet \{ left: var\(--sidew\); right: 0;/, "sağdaki göstergenin bölümü sağda açılır");
   assert.match(wideCss, /\.sheet \{ -webkit-clip-path: inset\(0 0 100% 0\); clip-path: inset\(0 0 100% 0\); opacity: 0;/, "kapalı bölüm göstergeye değil, kendi yerine kırpılır");
   assert.match(wideCss, /body\[data-mode\]\[data-view=log\] \.log \{ opacity: 1;/, "sohbet yalnızca açılınca görünür");
-  assert.equal([...page.matchAll(/class="cell[^"]* rt"/g)].length, 4, "sağ sütunda 4 gösterge");
+  assert.equal([...page.matchAll(/class="cell[^"]* rt"/g)].length, 5, "sağ sütunda 5 gösterge (Notlar dahil)");
   const park = page.slice(page.indexOf("function park("), page.indexOf("function park(") + 2500);
   assert.match(park, /if \(!was\) Array\.prototype\.forEach\.call\(quickBits\(\), function \(x\) \{ core\.unmake\(/, "hızlı işlemler Jarvis kayınca parçacıklara dağılır");
   assert.match(park, /else if \(!side\) setTimeout\([\s\S]*?quickBits\(\), function \(x\) \{ core\.make\(/, "Jarvis ortaya dönünce hızlı işlemler parçacıklarla toplanır");
@@ -1581,4 +1581,21 @@ test("panel: pencere açıkken Jarvis kesilmez ve imleci duyar", async () => {
   assert.match(PANEL_HTML, /--core: clamp\(220px, min\(calc\(100vh - 390px\),/, "hızlı işlem tuşları için Jarvis küçülür");
   assert.match(PANEL_HTML, /if \(document\.querySelector\("dialog\[open\]"\)\) core\.feel\(ev\);/, "açık pencere sayfayı inert yapar, hareket Jarvis'e aktarılır");
   assert.match(PANEL_HTML, /feel: function \(ev\) \{\s*var r = host\.getBoundingClientRect\(\);[\s\S]*?pOn = false; return; \}\s*feel\(ev\);/);
+});
+
+test("panel: Notlar kutusu girilen notları ve ders ortalamasını gösterir", async () => {
+  const courses = [{ id: 1, course_code: "EE452", enrollments: [{ computed_current_score: 87.456, computed_current_grade: "BA" }] }];
+  const assignments = new Map([[1, [
+    { name: "Lab 1", html_url: "https://canvas/lab1", points_possible: 100, submission: { score: 85, graded_at: "2026-11-10T09:00:00Z" } },
+    { name: "Quiz", html_url: "javascript:alert(1)", submission: { grade: "B+", graded_at: "2026-11-12T09:00:00Z" } },
+    { name: "Bekleyen", submission: {} },
+  ]]]);
+  const g = panelGrades(courses, assignments);
+  assert.deepEqual(g.graded.map((x) => [x.name, x.shown, x.url]), [["Quiz", "B+", ""], ["Lab 1", "85/100", "https://canvas/lab1"]], "en yeni not önde, https olmayan bağlantı düşer");
+  assert.deepEqual(g.totals, [{ course: "EE452", shown: "%87.46 (BA)" }]);
+  const { ctx } = panelCtx();
+  const data = await (await handlePanel(req("/panel/api", { key: "dogru-anahtar" }), ctx, { ...SRC, canvas: async () => ({ courses, assignments }) })).json();
+  assert.equal(data.grades.graded[0].shown, "B+");
+  assert.match(PANEL_HTML, /data-go="s-notlar"/);
+  assert.match(PANEL_HTML, /<section class="panel" id="s-notlar">/);
 });
