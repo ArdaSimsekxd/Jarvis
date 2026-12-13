@@ -451,3 +451,114 @@ test("otobüs: \"9. durak\" sorusu planlayıcı anlamasa da o durağa bakar", as
   assert.deepEqual([...new Set(asked)], ["9"]);
   assert.equal(ctx.calls.some((c) => !c.url.startsWith(BASE)), false, "internete bakılmaz");
 });
+
+import { busIntent } from "../src/bus.js";
+import { handlePanel, PANEL_KEY } from "../src/panel.js";
+import { BUS_CARD } from "../src/bus_card.js";
+import vm from "node:vm";
+
+function cardPost(ctx, key="test") {
+  ctx.kv.values.set(PANEL_KEY,"test");
+  return body=>handlePanel(new Request("https://jarvis.test/panel/bus",{
+    method:"POST",headers:{Authorization:"Bearer "+key},body:JSON.stringify(body),
+  }),ctx,{});
+}
+
+test("durak kartı sohbetten açılır, doğrudan hat ve şehirler arası soruları yakalamaz",async()=>{
+  const ctx=fakeCtx();
+  for(const text of ["Otobüs arıyorum.","Durak ara AGÜ","7548 durağını göster"]) {
+    await handleMessage({chat:{id:1},text},{...ctx,panelChat:true});
+  }
+  assert.deepEqual(ctx.sent,["🚌 Durak seç","🚌 Durak seç · AGÜ","🚌 Durak seç · 7548"]);
+  assert.equal(busIntent("Yarın Ankara'ya otobüs var mı?"),null);
+  assert.equal(busIntent("/otobus 7548"),null);
+  assert.equal(busIntent("1. duraktan 250 ne zaman geçer?"),null);
+  await handleMessage({chat:{id:1},text:"Durak ara AGÜ"},{...ctx,telegram:true,origin:"https://jarvis.test"});
+  assert.match(ctx.sent.at(-1),/panel\?bus=AG%C3%9C/);
+  assert.equal(ctx.calls.length,0);
+});
+
+test("durak kartı yalnız yetkili panelde kayıtlı, aranan ve yakın durakları listeler",async()=>{
+  const kv=fakeKv({[BUS_KEY]:JSON.stringify({stops:[{id:"7548",label:"Okul"}]}),
+    [INDEX_KEY]:JSON.stringify({stops:{7548:["AGÜ",AGU.lat,AGU.lon]}})});
+  const ctx=fakeCtx({kv}),post=cardPost(ctx);
+  assert.equal((await cardPost(ctx,"bad")({action:"search",query:"AGÜ"})).status,401);
+  for(const body of [{action:"arrivals",id:"../foo"},{action:"near",lat:92,lon:13},{action:"schedule",code:"123&"}]){
+    assert.ok((await (await post(body)).json()).error);
+  }
+  assert.equal(ctx.calls.length,0);
+  assert.deepEqual((await (await post({action:"saved"})).json()).stops,[{id:"7548",label:"Okul"}]);
+  assert.deepEqual((await (await post({action:"near",...AGU})).json()).stops,[{id:"7548",name:"AGÜ",meters:0}]);
+  for(const query of ["AGÜ","7548"]){
+    const data=await (await post({action:"search",query})).json();
+    assert.equal(data.stops[0].id,"7548");
+    assert.match(data.stops[0].name,/AGÜ/);
+  }
+});
+
+test("durak kartı hatları sıralar, aynı hattı gruplar, tarih değişiminde saat ve önbellek zamanını korur",async()=>{
+  const ctx=fakeCtx({routes:{[ARRIVE]:{status:200,body:[...ARRIVALS,line("T1","TRAM",1,"tram"),line("99","BOŞ",null)]}}});
+  ctx.now=trToMs(2026,11,22,23,49);
+  const cache=new Map();
+  ctx.cache={get:async k=>cache.get(k),put:async(k,v)=>cache.set(k,v)};
+  const post=cardPost(ctx),arrivals=async()=> (await post({action:"arrivals",id:"7548"})).json();
+  const data=await arrivals();
+  assert.deepEqual(data.lines.map(l=>l.code),["448","15","206","485","449","441"]);
+  assert.deepEqual(data.lines[3].times,[{min:13,time:"00:02"},{min:23,time:"00:12"}]);
+  ctx.now+=60000;
+  assert.deepEqual(await arrivals(),data);
+  assert.equal(ctx.calls.length,1);
+  const schedule=await (await post({action:"schedule",code:"250"})).json();
+  assert.equal(schedule.day,"pazar");
+  assert.deepEqual(schedule.runs,[["07:40","21:25"],["06:15"]]);
+});
+
+test("durak kartı boş sonuçla kaynak hatasını ayırır",async()=>{
+  for(const [body,status] of [[[],200],[{error:true},502]]){
+    const post=cardPost(fakeCtx({routes:{[ARRIVE]:{status:200,body}}}));
+    const res=await post({action:"arrivals",id:"7548"});
+    assert.equal(res.status,status);
+    const data=await res.json();
+    if(status===200) assert.deepEqual(data.lines,[]);
+    else assert.match(data.error,/Kayseri/);
+  }
+});
+
+test("durak kartında geç gelen liste yeni seçimi ezmez, hat tarifesi ve geri dönüş çalışır",async()=>{
+  const el=(tag,cls,text)=>({
+    tag,cls,text,children:[],set textContent(t){this.children=[];this.text=t;},
+    get firstChild(){return this.children[0];},
+    appendChild(child){this.children.push(child);},setAttribute(){},showModal(){this.open=true;},close(){this.open=false;},
+  });
+  const box=el("dialog"),post=cardPost(fakeCtx());
+  let release;
+  const pending=new Promise(resolve=>{release=resolve;});
+  const sandbox={el,$:()=>box,location:{search:""},key:"test",drawing:false,
+    fetch:async(url,opts)=>{
+      assert.equal(url,"/panel/bus");
+      const body=JSON.parse(opts.body);
+      if(body.action==="saved") await pending;
+      return post(body);
+    }};
+  vm.runInNewContext(BUS_CARD,sandbox);
+  sandbox.busBubble(el("div"),"🚌 Durak seç");
+  function flat(n){return [n,...n.children.flatMap(flat)];}
+  const find=t=>flat(box).find(n=>n.text===t);
+  const row=()=>flat(box).find(n=>n.cls==="busRow");
+  const settle=()=>new Promise(setImmediate);
+  const form=flat(box).find(n=>n.tag==="form");
+  form.firstChild.value="AGÜ";
+  form.onsubmit({preventDefault(){}});
+  await settle();
+  assert.ok(find("7548"));
+  row().onclick();
+  release();
+  await settle();
+  assert.ok(find("5 dk · 13:17"));
+  row().onclick();
+  await settle();
+  assert.ok(find("Hat uçlarından kalkış saatleri"));
+  find("‹ Yaklaşan otobüsler").onclick();
+  await settle();
+  assert.ok(find("5 dk · 13:17"));
+});

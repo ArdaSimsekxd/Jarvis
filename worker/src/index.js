@@ -24,7 +24,7 @@ import { cmdDayEnd, dayEndRequest } from "./gunsonu.js";
 import { cmdCalisma } from "./study_review.js";
 import { checkCargo, cmdKargo } from "./cargo.js";
 import { cmdEczane } from "./pharmacy.js";
-import { busLocation, cmdOtobus, crawlBus } from "./bus.js";
+import { busIntent, busLocation, cmdOtobus, crawlBus } from "./bus.js";
 import { cmdTramvay, crawlTram } from "./tram.js";
 import { selfCheck } from "./saglik.js";
 import { cmdHatalar } from "./hatalar.js";
@@ -286,7 +286,7 @@ async function appVoice(env, c, bytes) {
     return { text, replies: [esc(bye)], say: bye, end: true };
   }
   const replies = await collectReplies({ ...c, voice: true }, text);
-  return { text, replies, ...(c.panelChat && pickerIntent(text) ? { end: true } : {}), say: sayText(replies), ms: { yazi: heard - started, dusunme: Date.now() - heard } };
+  return { text, replies, ...(c.panelChat && (pickerIntent(text) || busIntent(text)) ? { end: true } : {}), say: sayText(replies), ms: { yazi: heard - started, dusunme: Date.now() - heard } };
 }
 
 // Fotoğrafı yapay zekâya okutur: { desc, text }. Asıl model hata verirse yedek modelle bir kez daha dener.
@@ -658,6 +658,13 @@ async function processMessage(message, ctx) {
     if (heard.error) return void await ctx.send(heard.error);
     text = heard.text;
     await ctx.send(`🎙 <i>${esc(text.slice(0, 500))}</i>`);   // ne duyduğunu göster: yanlış anlaşıldıysa hemen görülür
+  }
+  const bus = (ctx.panelChat || ctx.telegram) && !ctx.panelOff && busIntent(text);
+  if (bus) {
+    const prompt = "🚌 Durak seç" + (bus.query ? " · " + bus.query : "");
+    if (ctx.panelChat) return deliver(ctx, [prompt]);
+    const url = ctx.origin + "/panel?bus=" + encodeURIComponent(bus.query);
+    return deliver(ctx, [prompt + '\n<a href="' + esc(url) + '">Durak kartını aç</a> · Giriş gerekirse /panel']);
   }
   const picker = (ctx.panelChat || ctx.telegram) && !ctx.panelOff && pickerIntent(text);
   if (picker) {
