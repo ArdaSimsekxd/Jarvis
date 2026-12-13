@@ -1,3 +1,4 @@
+import { pickerState } from "./fitness_picker.js";
 // Bilgisayarı yöneten Jarvis. Windows'ta arka planda çalışan küçük program (pc/jarvis_pc.py), bu dosyadaki
 // Durable Object'e (PcHub) WebSocket ile bağlanır. Bot bir iş gönderir, program yapar ve sonucu yazar.
 // Program bağlantıyı kendisi açtığı için modemde ayar gerekmez. Yalnızca programın tanıdığı işler yapılır.
@@ -305,6 +306,7 @@ export class PcHub {
   // Botun kendi çağrıları (dışarıdan erişilemez: worker yalnızca /pc/pair, /pc/connect ve /pc/upload'ı buraya yönlendirir)
   async internal(op, body) {
     const storage = this.state.storage;
+    if (op === "fitnessPicker") return pickerState(storage, body);
     if (op === "goal") return changeGoal(storage, body);
     if (op === "resume") {
       const result = await changeResume(storage, body);

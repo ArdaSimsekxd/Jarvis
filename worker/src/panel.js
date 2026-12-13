@@ -1,3 +1,4 @@
+import { fitnessPicker } from "./fitness_picker.js";
 // Jarvis paneli: Jarvis'in bildiği her şeyi tek ekranda gösteren, Iron Man tarzı sayfa.
 // Sayfanın kendisi veri içermez; veriler yalnızca gizli anahtarla (/panel komutunun verdiği bağlantı) okunur.
 import { muted } from "./rehber.js";
@@ -622,6 +623,17 @@ export async function handlePanel(request, ctx, src) {
     const body = await request.json().catch(() => ({}));
     const ok = src.dropReminder ? await src.dropReminder(String(body.key ?? "")) : false;
     return json({ ok }, ok ? 200 : 400);
+  }
+  if (path === "/panel/fitness" && request.method === "POST") {
+    if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
+    const body = await request.json().catch(() => null);
+    try {
+      const result = await fitnessPicker(ctx, body);
+      if (result.lines && src.fitnessLog) await src.fitnessLog(result.lines).catch(() => {});
+      return json(result);
+    } catch {
+      return json({ error: "Sonucu doğrulayamadım. Tekrar denemeden önce siteyi kontrol et." });
+    }
   }
   if (path === "/panel/chat" && request.method === "POST") {
     if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);

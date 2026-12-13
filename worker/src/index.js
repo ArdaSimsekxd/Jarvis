@@ -1,3 +1,4 @@
+import { pickerIntent, pickerPrompt } from "./fitness_picker.js";
 // Jarvis botu: Telegram'dan gelen komutlara ve normal cümlelere cevap verir, hatırlatmaları zamanında gönderir.
 import {
   HELP, INBOX_KEY, MAIL_KEY, dateKey, dueJobs, esc, firstWord, fmtDateTime, formatGrades, formatMails, formatMenu, formatPending,
@@ -285,7 +286,7 @@ async function appVoice(env, c, bytes) {
     return { text, replies: [esc(bye)], say: bye, end: true };
   }
   const replies = await collectReplies({ ...c, voice: true }, text);
-  return { text, replies, say: sayText(replies), ms: { yazi: heard - started, dusunme: Date.now() - heard } };
+  return { text, replies, ...(c.panelChat && pickerIntent(text) ? { end: true } : {}), say: sayText(replies), ms: { yazi: heard - started, dusunme: Date.now() - heard } };
 }
 
 // Fotoğrafı yapay zekâya okutur: { desc, text }. Asıl model hata verirse yedek modelle bir kez daha dener.
@@ -658,6 +659,14 @@ async function processMessage(message, ctx) {
     text = heard.text;
     await ctx.send(`🎙 <i>${esc(text.slice(0, 500))}</i>`);   // ne duyduğunu göster: yanlış anlaşıldıysa hemen görülür
   }
+  const picker = (ctx.panelChat || ctx.telegram) && !ctx.panelOff && pickerIntent(text);
+  if (picker) {
+    await ctx.kv.delete(PENDING_KEY);
+    const prompt = pickerPrompt(picker);
+    if (ctx.panelChat) return deliver(ctx, [prompt]);
+    const url = ctx.origin + "/panel?fitness=" + picker.mode + (picker.day >= 0 ? "&day=" + picker.day : "");
+    return deliver(ctx, [prompt + '\n<a href="' + esc(url) + '">Randevu kartını aç</a> · Giriş gerekirse /panel']);
+  }
   const cmd = parseCommand(text);
   if (cmd ? cmd.command === "hafta" : weekRequest(text)) {
     return void await deliver(ctx, [await cmdWeek(ctx)]);
@@ -933,7 +942,9 @@ export default {
     }
     if (url.pathname === "/panel" || url.pathname.startsWith("/panel/")) {
       const c = context(env, Date.now(), url.origin);
+      c.panelChat = true;
       const src = {
+        fitnessLog: lines => appLog(env, [{ w: "bot", t: lines.join("\n") }]),
         canvas: () => canvasData(c),
         stream: () => c.canvas("users/self/activity_stream?only_active_courses=true&per_page=30"),   // Son mailler kartındaki duyurular
         reminders: () => listReminders(env.KV),
@@ -977,7 +988,7 @@ export default {
     } catch { /* bozuk istek: aşağıda yine "ok" denir */ }
     // Cevap arka planda hazırlanır; Telegram'a hemen "ok" denir ki yapay zekâ düşünürken aynı mesajı yeniden yollamasın.
     if (update?.message) {
-      ctx.waitUntil(handleMessage(update.message, context(env, Date.now(), url.origin))
+      ctx.waitUntil(handleMessage(update.message, { ...context(env, Date.now(), url.origin), telegram: true })
         .catch((err) => console.error("update işlenemedi", err?.message))
         .then(() => notifyApp(env)));
     }
