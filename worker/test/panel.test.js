@@ -1405,11 +1405,12 @@ test("hızlı işlemler fitness ve ulaşım kartlarını mesaj göndermeden aça
   assert.equal(page.el("chatInput").value, "Yarım kalan mesajım");
 });
 
-test("parçacıklar açık pencerenin üstünde çizilir ve kapatınca tuval geri döner", () => {
+test("pencere ilk karede gizli kalır, parçacıklarla açılır ve kapanınca maske temizlenir", () => {
   const start = PANEL_HTML.indexOf("var core = (function");
   const end = PANEL_HTML.indexOf("  })();", start) + 7;
   const queue = [], motion = {matches:false};
-  let points = 0, animations = 0;
+  let points = 0, mask, topLayer=false;
+  const classes=new Set(), attrs=new Set();
   const host = {
     classList:{add(){},contains(){return false;}}, addEventListener(){},
     appendChild(n){n.parentNode=this;},
@@ -1417,13 +1418,18 @@ test("parçacıklar açık pencerenin üstünde çizilir ve kapatınca tuval ger
   const box = {
     ...host, tagName:"DIALOG", isConnected:true, open:true,
     getBoundingClientRect:()=>({left:20,top:100,right:370,bottom:700,width:350,height:600}),
-    animate(){animations++;}, children:[{animate(){animations++;}}],
+    classList:{add:c=>classes.add(c),remove:c=>classes.delete(c)},
+    style:{setProperty(k,v){assert.equal(k,"--formed");mask=v;},removeProperty(){mask=undefined;}},
   };
   const ctx = {
     setTransform(){}, clearRect(){},
     fillRect(x,y){assert.ok(Number.isFinite(x+y)); points++;},
   };
-  const canvas = {parentNode:host, getContext:()=>ctx};
+  const canvas = {
+    parentNode:host, getContext:()=>ctx,
+    setAttribute:k=>attrs.add(k),removeAttribute:k=>attrs.delete(k),hasAttribute:k=>attrs.has(k),
+    showPopover(){topLayer=true;},hidePopover(){topLayer=false;},matches:()=>topLayer,
+  };
   const env = {
     $:id=>id.endsWith("Cv") ? canvas : host, wide:()=>false, setTimeout(){},
     document:{body:host,createElement:()=>({}),querySelector:()=>box.open?box:null,querySelectorAll:()=>[box]},
@@ -1432,19 +1438,34 @@ test("parçacıklar açık pencerenin üstünde çizilir ve kapatınca tuval ger
   vm.runInNewContext(PANEL_HTML.slice(start,end)+";"+PARTICLE_PAGES,env);
   const step = t=>queue.splice(0).forEach(fn=>fn(t));
   env.revealPanel(box);
-  env.revealPanel(box,true);
-  assert.equal(queue.length,1);
-  for(let t=0;t<=400;t+=40) step(t);
-  assert.equal(animations,2);
-  assert.ok(points>200);
-  assert.equal(canvas.parentNode,box);
-  canvas.parentNode=null;
-  step(440);
-  assert.equal(canvas.parentNode,box);
-  box.open=false;
-  step(480);
+  assert.ok(classes.has("assembling"));
+  assert.match(PANEL_HTML,/dialog\.assembling[^}]*mask-image:var\(--formed,linear-gradient\(transparent,transparent\)\)/);
+  assert.ok(topLayer);
   assert.equal(canvas.parentNode,host);
-  for(let t=520;t<=2200;t+=40) step(t);
+  assert.equal(queue.length,1);
+  for(let t=0;t<=320;t+=40) step(t);
+  assert.ok(points>100);
+  assert.equal(mask,undefined,"parçacıklar gelirken pencere hâlâ tamamen gizli");
+  for(let t=360;t<=640;t+=40) step(t);
+  assert.match(mask,/radial-gradient/);
+  const radius=()=>Number(mask.match(/transparent ([.0-9]+)%/)[1]);
+  const half=radius();
+  assert.ok(half>20 && half<50);
+  env.revealPanel(box,true);
+  step(680);
+  assert.ok(radius()>half,"veri yüklenince dalga geri sarmaz");
+  for(let t=720;t<=1320;t+=40) step(t);
+  assert.equal(classes.size,0);
+  assert.equal(mask,undefined);
+  assert.equal(topLayer,false);
+  assert.equal(attrs.size,0);
+  assert.equal(queue.length,0);
+  env.revealPanel(box);
+  step(1360);
+  box.open=false;
+  step(1400);
+  assert.equal(classes.size,0);
+  assert.equal(topLayer,false);
   assert.equal(queue.length,0);
   box.open=true;
   motion.matches=true;

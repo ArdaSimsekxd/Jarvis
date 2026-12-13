@@ -171,6 +171,6 @@ export const FITNESS_CARD = String.raw`
     catch(e) { data = {error:"Randevular yüklenemedi."}; }
     if (!box.open || box.firstChild!==loading) return;
     if (data.error) return done(data);
-    selectDate(); draw(); revealPanel(box);
+    selectDate(); draw(); revealPanel(box,true);
   }
 `;

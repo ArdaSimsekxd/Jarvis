@@ -69,7 +69,7 @@ a:hover { text-decoration-color: var(--sig); }
 svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes fade { from { opacity: 0; } }
-@media (prefers-reduced-motion: no-preference) { dialog[open]::backdrop { animation: fade .32s ease; } }
+@media (prefers-reduced-motion: no-preference) { dialog[open]::backdrop { animation: fade .85s ease both; } }
 @keyframes rise { from { opacity: 0; transform: translateY(12px); } }
 @keyframes drop { from { opacity: 0; transform: translateY(-8px) scale(.98); } }
 @keyframes grow { from { transform: scaleX(0); } }
@@ -329,6 +329,13 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
   transition: left var(--dur) var(--morph), top var(--dur) var(--morph), width var(--dur) var(--morph), height var(--dur) var(--morph), opacity .3s var(--ease) .42s; }
 /* Jarvis'ten kutulara uçan parçacıkların tuvali (tıklamaları engellemez) */
 .beams { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 95; pointer-events: none; }
+.beams[popover] { margin:0; padding:0; border:0; max-width:none; max-height:none; background:transparent; }
+.beams::backdrop { background:transparent; pointer-events:none; }
+dialog.assembling {
+  -webkit-mask-image:var(--formed,linear-gradient(transparent,transparent));
+  mask-image:var(--formed,linear-gradient(transparent,transparent));
+  pointer-events:none;
+}
 .morph::after { content: ""; position: absolute; inset: -2px;
   background: linear-gradient(var(--sig), var(--sig)) left top / 14px 2px no-repeat, linear-gradient(var(--sig), var(--sig)) left top / 2px 14px no-repeat,
     linear-gradient(var(--sig), var(--sig)) right top / 14px 2px no-repeat, linear-gradient(var(--sig), var(--sig)) right top / 2px 14px no-repeat,
@@ -851,7 +858,7 @@ ${GUN_STYLE}
   // Yalnızca görünürken çizer: telefonda Konuşma'dayken, bir bölüm açıkken ya da uygulama arka plandayken durur.
   var core = (function () {
     var nop = function () {};
-    var none = { signal: nop, word: nop, text: nop, wake: nop, level: nop, burst: nop, pulse: nop, look: nop, away: nop, reach: nop, absorb: nop, emit: nop, make: nop, unmake: nop, move: nop, corners: nop, spark: nop, shown: function () { return false; }, dragged: function () { return false; } };
+    var none = { assemble: nop, signal: nop, word: nop, text: nop, wake: nop, level: nop, burst: nop, pulse: nop, look: nop, away: nop, reach: nop, absorb: nop, emit: nop, make: nop, unmake: nop, move: nop, corners: nop, spark: nop, shown: function () { return false; }, dragged: function () { return false; } };
     var cv = $("coreCv"), host = $("core"), g = null;
     try { g = window.requestAnimationFrame && cv.getContext ? cv.getContext("2d") : null; } catch (e) { g = null; }
     if (!g) return none;
@@ -1269,10 +1276,32 @@ ${GUN_STYLE}
     }
     function ease(t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
     function at2(q, t) { var u = 1 - t; return [u * u * q.ax + 2 * u * t * q.cx + t * t * q.bx, u * u * q.ay + 2 * u * t * q.cy + t * t * q.by]; }
+    var assembly=null;
+    function finishAssembly() {
+      if (!assembly) return;
+      assembly.clear();
+      assembly=null;
+      if (bc.hasAttribute("popover")) {
+        if (bc.matches(":popover-open")) bc.hidePopover();
+        bc.removeAttribute("popover");
+      }
+    }
+    function assemble(job) {
+      if (!bg || !job.node.open) return;
+      if (assembly && assembly.node===job.node && job.quick) return;
+      finishAssembly();
+      assembly=job;
+      job.node.classList.add("assembling");
+      // Maske parçacıkları da kesmesin. Tuvali pencerenin üstünde, ayrı ve tıklanamaz tut.
+      if (bc.parentNode!==document.body) document.body.appendChild(bc);
+      if (bc.showPopover) {
+        bc.setAttribute("popover","manual");
+        try { bc.showPopover(); } catch (_) { bc.removeAttribute("popover"); }
+      }
+      runBeams();
+    }
     function beamFrame(now) {
-      // showModal tarayıcının en üst katmanına çıkar. Aynı tuvali açık pencereye taşı.
-      // İçerik değişiminde textContent tuvali de kaldırabilir, sonraki karede yeniden bağla.
-      var layer = document.querySelector && document.querySelector("dialog[open]") || document.body;
+      var layer = assembly ? document.body : document.querySelector && document.querySelector("dialog[open]") || document.body;
       if (bc.parentNode !== layer && layer.appendChild) layer.appendChild(bc);
       var dt = bLast ? Math.min(50, now - bLast) : 16, w = window.innerWidth, h = window.innerHeight, d = Math.min(2, window.devicePixelRatio || 1);
       bLast = now;
@@ -1307,10 +1336,15 @@ ${GUN_STYLE}
       });
       drawDust(dt);
       drawFlight(now);
+      if (assembly) {
+        var keep=false;
+        try { keep=assembly.draw(bg,dt); }
+        finally { if (!keep) finishAssembly(); }
+      }
       bg.globalAlpha = 1;
       beams = beams.filter(function (b) { return !b.gone; });
       dust = dust.filter(function (f) { return !f.gone; });
-      if (beams.length || dust.length || fB && now < fEnd) window.requestAnimationFrame(beamFrame);
+      if (assembly || beams.length || dust.length || fB && now < fEnd) window.requestAnimationFrame(beamFrame);
       else {
         bRun = false;
         bg.setTransform(1, 0, 0, 1, 0, 0);
@@ -1399,7 +1433,7 @@ ${GUN_STYLE}
       }
     }
     return {
-      text: text, wake: wake, shown: visible,
+      assemble: assemble, text: text, wake: wake, shown: visible,
       // İmlece ya da üzerine gelinen kutuya bakar; away: yeniden kendi başına gezinir
       look: function (cx, cy, strong) { if (strong) over = true; if (strong || look !== 2) lookAt(cx, cy, strong); },
       away: function () { over = false; look = 0; },
