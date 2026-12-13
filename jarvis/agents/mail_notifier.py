@@ -1,6 +1,6 @@
 """Okul maili ajanı.
 
-Zimbra gelen kutusuna IMAP ile bakar, yeni mailleri Telegram'a bildirir.
+Zimbra gelen kutusuna IMAP ile bakar, yeni mailleri Jarvis'e bildirir.
 Mailler okunmuş olarak işaretlenmez. Çalıştırma: python -m jarvis.agents.mail_notifier
 
 Repo herkese açık olduğu için kayıtlara gönderen, konu ya da adres yazılmaz; sadece sayılar yazılır.
@@ -17,9 +17,9 @@ from email.header import decode_header, make_header
 from email.utils import parseaddr
 from urllib.parse import urlparse
 
-from jarvis import recent_mail
+from jarvis import menu as menu_mod
+from jarvis import panel_inbox, recent_mail
 from jarvis.agents.canvas_notifier import LOCAL_TZ, esc, skip_for_quiet_hours, strip_html
-from jarvis.channels import telegram
 from jarvis.state import State
 
 DEFAULT_HOST = "posta.agu.edu.tr"
@@ -203,6 +203,30 @@ def save_menu_image(msg, out_dir):
     return path
 
 
+MENU_MAIL_KEY = "menu_mail"   # yedek aramada en son okunmaya gönderilen yemek listesi mailinin kimliği
+
+
+def menu_ran_out(menu, today):
+    """Menüde bugün ve sonrası kalmadı mı? (yeni ay geldi ama listesi işlenmedi)"""
+    return not any(day >= today.isoformat() for day in (menu.get("days") or {}))
+
+
+def fetch_latest_menu(mailbox, state, out_dir, force=False):
+    """Gelen kutusundaki son yemek listesi mailinin resmini out_dir'e kaydeder ve yolunu döndürür.
+
+    force olmadan aynı mail ikinci kez okunmaz: yeni ayın listesi henüz gelmediyse her tur eski listeyi okumasın.
+    """
+    msg = mailbox.latest_with("yemek", lambda m: menu_image(m) is not None)
+    if msg is None:
+        print("Gelen kutusunda resimli bir yemek listesi maili bulunamadı.")
+        return None
+    key = mail_key(msg)
+    if not force and state.data.get(MENU_MAIL_KEY) == key:
+        return None
+    state.data[MENU_MAIL_KEY] = key
+    return save_menu_image(msg, out_dir)
+
+
 class Mailbox:
     """Gelen kutusuna salt okunur IMAP erişimi."""
 
@@ -329,6 +353,7 @@ def run(mailbox, send, state, on_message=None, canvas_host="", store=None):
     first_run = "mail_last_uid" not in data or data.get("mail_uidvalidity") != mailbox.uidvalidity
     if first_run:
         # İlk bağlantıda eski mailleri bildirme, sadece nerede kaldığımızı kaydet.
+        data[recent_mail.READY_FLAG] = False  # Önceki kutunun UID’leri yeni listeyle birleştirilemez.
         data["mail_uidvalidity"] = mailbox.uidvalidity
         data["mail_last_uid"] = mailbox.max_uid()
         data["mail_seen"] = list(mailbox.keys(mailbox.uids_since(RECOVER_DAYS)).values())[-SEEN_MAX:]
@@ -369,15 +394,17 @@ def run(mailbox, send, state, on_message=None, canvas_host="", store=None):
             data["mail_last_uid"] = uids[skipped - 1]
         for uid in uids[skipped:]:
             msg = mailbox.fetch(uid)
-            key = mail_key(msg) if msg is not None else None
-            if msg is not None:
-                records.append(mail_record(uid, msg))   # Canvas kopyaları da "gelen mail"dir, bota aktarılır
-            if msg is not None and key in seen:
-                pass   # daha önce bildirildi (ör. kutuya geri taşınınca yeni numara aldı)
-            elif msg is not None and canvas_duplicate(msg, canvas_host):
+            if msg is None:
+                # Son başarılı UID korunur. Sonraki SEARCH silinen maili zaten listelemez.
+                raise RuntimeError("Mail okunamadı, sonraki kontrolde yeniden denenecek.")
+            key = mail_key(msg)
+            records.append(mail_record(uid, msg))   # Canvas kopyaları da bota aktarılır
+            if key in seen:
+                pass   # bu turda ya da daha önce bildirildi
+            elif canvas_duplicate(msg, canvas_host):
                 duplicates += 1
                 remember(data, key)
-            elif msg is not None:
+            else:
                 send(notification(msg))
                 sent += 1
                 remember(data, key)
@@ -386,6 +413,7 @@ def run(mailbox, send, state, on_message=None, canvas_host="", store=None):
                         on_message(msg)
                     except Exception as e:  # ek iş bozulsa da bildirimler sürsün
                         print(f"Ek işlem hatası: {type(e).__name__}")
+            seen.add(key)
             if not recovering:
                 data["mail_last_uid"] = uid
         if recovering:
@@ -422,14 +450,18 @@ def main():
     menu_dir = os.environ.get("MENU_IMAGE_DIR")
     try:
         canvas_host = urlparse(os.environ.get("CANVAS_BASE_URL") or "").hostname or ""
-        token = os.environ.get("CLOUDFLARE_API_TOKEN")
-        sent = run(mailbox, telegram.send, State("mail"), on_message=lambda m: save_menu_image(m, menu_dir),
-                   canvas_host=canvas_host, store=recent_mail.BotStore(token) if token else None)
-        if os.environ.get("MENU_REIMPORT") == "true":
-            # Elle tetikleme: gelen kutusundaki en son yemek listesini yeniden oku.
-            msg = mailbox.latest_with("yemek", lambda m: menu_image(m) is not None)
-            if msg is None or not save_menu_image(msg, menu_dir):
-                print("Gelen kutusunda resimli bir yemek listesi maili bulunamadı.")
+        store = recent_mail.BotStore(os.environ["CLOUDFLARE_API_TOKEN"])
+        state = State.for_agent("mail", store)
+        sent = run(mailbox, panel_inbox.sender(store, "mail"), state,
+                   on_message=lambda m: save_menu_image(m, menu_dir),
+                   canvas_host=canvas_host, store=store)
+        # Elle tetiklenince ya da menüde bugünden sonrası kalmadıysa (yeni ayın listesi maille gelip işlenmedi)
+        # gelen kutusundaki son yemek listesi okunur. Kendiliğinden olan arama saatte bir yapılır.
+        reimport = os.environ.get("MENU_REIMPORT") == "true"
+        now = datetime.now(LOCAL_TZ)
+        if menu_dir and (reimport or (now.minute < 10 and menu_ran_out(menu_mod.load(), now.date()))):
+            fetch_latest_menu(mailbox, state, menu_dir, force=reimport)
+            state.save()
     finally:
         mailbox.close()
     print(f"{sent} mail bildirildi")

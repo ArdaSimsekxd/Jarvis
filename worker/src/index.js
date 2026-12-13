@@ -1,10 +1,12 @@
+import { pickerIntent, pickerPrompt } from "./fitness_picker.js";
 // Jarvis botu: Telegram'dan gelen komutlara ve normal cümlelere cevap verir, hatırlatmaları zamanında gönderir.
 import {
-  HELP, MAIL_KEY, dateKey, dueJobs, esc, firstWord, fmtDateTime, formatGrades, formatMails, formatMenu, formatPending,
-  formatSchedule, fmtDate, isQuiet, parseCommand, parseDay, parseReminder, parseSchedule,
+  HELP, INBOX_KEY, MAIL_KEY, dateKey, dueJobs, esc, firstWord, fmtDateTime, formatGrades, formatMails, formatMenu, formatPending,
+  formatSchedule, fmtDate, isQuiet, parseCommand, parseDay, parseReminder, parseSchedule, plain,
 } from "./logic.js";
-import { cmdFitness, runFitness } from "./fitness.js";
-import { MODEL, SPEECH_MODEL, VISION_FALLBACK, VISION_MODEL, cmdKisilik, cmdYeni, converse, parseSeen, personaOn, rememberOwn } from "./brain.js";
+import { cmdFitness, moveRequest, previewMove, runFitness } from "./fitness.js";
+import { decisionRequest } from "./karar.js";
+import { advise, PENDING_KEY, resolvePending, MODEL, SPEECH_MODEL, VISION_FALLBACK, VISION_MODEL, cmdKisilik, cmdYeni, converse, parseSeen, personaOn, rememberOwn } from "./brain.js";
 import { aiText } from "./ai.js";
 import { callNeurons, cmdKota, isQuotaError, quotaDay, quotaWarning } from "./kota.js";
 import { MAX_NOTES, addNote, cmdHafiza, cmdNot, makeNote, noteData } from "./memory.js";
@@ -13,19 +15,30 @@ import { cmdAra, cmdOzetle } from "./web.js";
 import { PC_FILE, WHERE_HEADER, cmdPc, placeOf } from "./pc.js";
 import { closedPanel, cmdBul, cmdPanel, handlePanel, homeworkItems, panelClosed, plainText } from "./panel.js";
 import { checkQuakes, cmdDeprem } from "./quake.js";
+import { cmdIslemler, historyQuestion, withJournal } from "./islemler.js";
+import { cmdGunum, cmdSimdi, nowQuestion } from "./gunum.js";
+import { cmdGoal, goalRequest } from "./hedef.js";
+import { cmdResume, resumeRequest } from "./resume.js";
+import { cmdWeek, weekRequest } from "./hafta.js";
+import { cmdDayEnd, dayEndRequest } from "./gunsonu.js";
+import { cmdCalisma } from "./study_review.js";
 import { checkCargo, cmdKargo } from "./cargo.js";
 import { cmdEczane } from "./pharmacy.js";
-import { busLocation, cmdOtobus, crawlBus } from "./bus.js";
+import { busIntent, busLocation, cmdOtobus, crawlBus } from "./bus.js";
 import { cmdTramvay, crawlTram } from "./tram.js";
+import { selfCheck } from "./saglik.js";
+import { cmdHatalar } from "./hatalar.js";
 import { cmdAklimda } from "./aklimda.js";
 import { MAX_ANI_BYTES, aniCaption, cmdAni, loadAni, saveAni, savedText } from "./ani.js";
-import { cmdDurum, lastRun } from "./durum.js";
+import { checkNotifications, cmdDurum, lastRun } from "./durum.js";
 import { checkWeather, cmdHava } from "./hava.js";
 import { cmdKestirme, cmdSiri, handleAsk, handleKestirme } from "./kestirme.js";
-import { cleanTranscript, goodbyeReply, isGoodbye, speechHint, spoken } from "./ses.js";
+import { cleanTranscript, cloudSpeech, goodbyeReply, isGoodbye, sayText, speechHint } from "./ses.js";
+import { muteRequest, muteToday } from "./rehber.js";
 import { cmdInisiyatif, think } from "./inisiyatif.js";
 import { cmdTakip, sendFollowups } from "./takip.js";
 import { HOMEWORK_CACHE } from "./sohbet.js";
+import { cmdTanima, learnUser, profileRequest } from "./tanima.js";
 
 export { PcHub } from "./pc.js";   // Durable Object: bilgisayar bağlantısı
 
@@ -44,7 +57,7 @@ const MAX_VOICE_SECONDS = 120;
 const MAX_VOICE_BYTES = 2 * 1024 * 1024;
 const MAX_PHOTO_BYTES = 350 * 1024;    // fotoğrafın okunacak boyu; büyüğü ücretsiz plandaki 10 ms işlem süresini zorlar
 const VISION_TIMEOUT_MS = 14000;
-const MAX_APP_PUSHES = 3;              // bir turda uygulamaya giden en fazla bildirim (alt istek sınırı); fazlası Telegram'dan bildirir
+const MAX_APP_PUSHES = 3;              // bir turda uygulamaya giden en fazla bildirim (alt istek sınırı); fazlası gruplanır
 const PAGE_TIMEOUT_MS = 5000;
 const PAGE_MAX_BYTES = 64 * 1024;
 
@@ -86,9 +99,29 @@ function sender(env) {
   });
 }
 
-async function fetchMenu(env) {
+// Bu okuyucu yalnızca menü ve Canvas GET isteklerine verilir.
+// Çok sayıda ders aynı anda hata verirse yalnız bir ek istek harca.
+function schoolReader() {
+  let available = true;
+  return async (url, options) => {
+    const get = () => fetch(url, { ...options, method: "GET" });
+    let response;
+    try {
+      response = await get();
+      if (!available || ![502, 503, 504].includes(response.status) || response.headers.has("Retry-After")) return response;
+    } catch (error) {
+      if (!available || error.name === "AbortError") throw error;
+    }
+    available = false;
+    await response?.body?.cancel().catch(() => {});
+    await new Promise(resolve => setTimeout(resolve, 200));
+    return get();
+  };
+}
+
+async function fetchMenu(env, read) {
   try {
-    const res = await fetch(env.MENU_URL, { cf: { cacheTtl: 300 } });
+    const res = await read(env.MENU_URL, { cf: { cacheTtl: 300 } });
     if (!res.ok) return null;
     return await res.json();
   } catch {
@@ -116,8 +149,19 @@ async function dispatchWorkflow(env, job) {
   }
 }
 
-async function canvasGet(env, path) {
-  const res = await fetch(`${env.CANVAS_BASE_URL.replace(/\/+$/, "")}/api/v1/${path}`, {
+const ACTIVE_COURSES = "courses?enrollment_state=active&per_page=100&include[]=total_scores";
+
+// Aynı mesajdaki ödev ve not sorguları hem sonucu hem de deneme sınırını paylaşır.
+function canvasReader(env, read) {
+  const reads = new Map();
+  return (path) => {
+    if (!reads.has(path)) reads.set(path, canvasGet(env, path, read));
+    return reads.get(path);
+  };
+}
+
+async function canvasGet(env, path, read) {
+  const res = await read(`${env.CANVAS_BASE_URL.replace(/\/+$/, "")}/api/v1/${path}`, {
     headers: { Authorization: `Bearer ${env.CANVAS_TOKEN}` },
   });
   if (!res.ok) throw new Error(`canvas ${res.status}`);
@@ -126,13 +170,16 @@ async function canvasGet(env, path) {
 
 // Aktif dersleri ve her dersin ödevlerini (teslim bilgisiyle) getirir.
 async function canvasData(ctx) {
-  const all = await ctx.canvas("courses?enrollment_state=active&per_page=100&include[]=total_scores");
-  const courses = (Array.isArray(all) ? all : []).filter((c) => c?.id && !c.access_restricted_by_date).slice(0, MAX_COURSES);
+  const all = await ctx.canvas(ACTIVE_COURSES);
+  if (!Array.isArray(all)) throw new Error("Canvas ders listesi okunamadı");
+  const active = all.filter(c => c?.id && !c.access_restricted_by_date);
+  const courses = active.slice(0, MAX_COURSES);
   const lists = await Promise.all(courses.map((c) =>
     ctx.canvas(`courses/${c.id}/assignments?per_page=100&include[]=submission&order_by=due_at`)
-      .then((list) => (Array.isArray(list) ? list : []))
-      .catch(() => [])));   // tek bir derse erişilemese de diğerleri gösterilsin
-  return { courses, assignments: new Map(courses.map((c, i) => [c.id, lists[i]])) };
+      .then(list => Array.isArray(list) ? list : null)
+      .catch(() => null)));
+  const missing = active.length - lists.filter(Array.isArray).length;
+  return { courses, missing, assignments: new Map(courses.map((c, i) => [c.id, lists[i] ?? []])) };
 }
 
 function withTimeout(promise, ms) {
@@ -159,7 +206,7 @@ async function countUse(env, use) {
   try {
     const now = Date.now();
     const r = await pcCall(env, "aiuse", { day: quotaDay(now), ...use });
-    if (r?.warn) await sender(env)(quotaWarning(r.state), { silent: isQuiet(now) });
+    if (r?.warn) await panelSender(env)(quotaWarning(r.state), { silent: isQuiet(now) });
   } catch (err) {
     console.error("yapay zekâ kotası sayılamadı", err?.message);
   }
@@ -190,7 +237,7 @@ export async function aiTalk(env, messages, { maxTokens = 1500, timeoutMs = AI_T
     if (text || first === backup) return text;
     console.error("sohbet modeli boş cevap verdi");
   } catch (err) {
-    if (first === backup || err?.message === "zaman aşımı") throw err;
+    if (first === backup || isQuotaError(err) || err?.message === "zaman aşımı") throw err;
     console.error("sohbet modeli cevap vermedi", err?.message);
   }
   return until - Date.now() < 4000 ? "" : run(backup);
@@ -230,18 +277,18 @@ export async function transcribeAudio(env, bytes, hint = "") {
 
 // Paneldeki sesli komut: yazıya çevrilir, sohbet gibi cevaplanır. say: cevabın sesli okunacak hâli.
 // "Teşekkürler", "iyi geceler" gibi bitiş sözleri yapay zekâya gitmez; end: true konuşma modunu kapatır.
-async function appVoice(env, c, bytes, ctx) {
+// ms: yazıya çevirme ve düşünme süreleri (panel seslendirme süresini ekleyip kayda yazar; konuşma modunu hızlandırmak için)
+async function appVoice(env, c, bytes) {
+  const started = Date.now();
   const text = await transcribeAudio(env, bytes, speechHint(c.schedule));
+  const heard = Date.now();
   if (!text) return { text: "", replies: [] };
   if (isGoodbye(text)) {
     const bye = goodbyeReply(text, await personaOn(c.kv).catch(() => true));
-    await appLog(env, [{ w: "me", t: `🎙 ${text}` }, { w: "bot", t: esc(bye) }]);
     return { text, replies: [esc(bye)], say: bye, end: true };
   }
-  const replies = await appChat(env, c, text, ctx, null, `🎙 ${text}`);
-  const { text: say, cut } = spoken(replies);
-  return { text, replies, say: cut ? `${say}
-Ayrıntısı ekranda.` : say };
+  const replies = await collectReplies({ ...c, voice: true }, text);
+  return { text, replies, ...(c.panelChat && (pickerIntent(text) || busIntent(text)) ? { end: true } : {}), say: sayText(replies), ms: { yazi: heard - started, dusunme: Date.now() - heard } };
 }
 
 // Fotoğrafı yapay zekâya okutur: { desc, text }. Asıl model hata verirse yedek modelle bir kez daha dener.
@@ -257,7 +304,7 @@ async function see(env, fileId) {
   try {
     return await ask(env.VISION_MODEL || VISION_MODEL);
   } catch (err) {
-    if (Date.now() - started > VISION_TIMEOUT_MS / 2) throw err;   // vakit kalmadı: 30 saniyelik sınırı aşmayalım
+    if (isQuotaError(err) || Date.now() - started > VISION_TIMEOUT_MS / 2) throw err;   // vakit kalmadı: 30 saniyelik sınırı aşmayalım
     console.error("fotoğraf asıl modelle okunamadı", err?.message);
     try {
       return await ask(VISION_FALLBACK);
@@ -300,13 +347,30 @@ function reminderKey(at, id) {
   return `${REMINDER_PREFIX}${String(at).padStart(15, "0")}:${id}`;
 }
 
-async function listReminders(kv) {
+// KV metadata sınırı karakter sayısıyla değil, JSON'un UTF-8 boyutuyla ölçülür.
+async function saveReminder(kv, at, id, input, ev) {
+  const text = Array.from(input).slice(0, MAX_TEXT).join("");
+  const metadata = ev == null ? { text } : { text, ev };
+  const key = reminderKey(at, id);
+  if (new TextEncoder().encode(JSON.stringify(metadata)).byteLength <= 1024) {
+    await kv.put(key, "1", { metadata });
+  } else {
+    await kv.put(key, text, { metadata: { inValue: true, ev } });
+  }
+  return text;
+}
+
+async function listReminders(kv, until = Infinity) {
   const out = [];
   let cursor;
   do {
     const page = await kv.list({ prefix: REMINDER_PREFIX, cursor });
     for (const k of page.keys) {
-      out.push({ key: k.name, at: Number(k.name.split(":")[1]), text: k.metadata?.text ?? "", ev: k.metadata?.ev ?? null });
+      const at = Number(k.name.split(":")[1]);
+      if (at > until) return out; // Zaman sıralı anahtarlar. İlerideki uzun metinleri okumaya gerek yok.
+      const text = k.metadata?.inValue ? await kv.get(k.name) : k.metadata?.text;
+      if (text == null) continue; // Silinmiş veya henüz okunamayan kaydı boş mesaj olarak gönderme.
+      out.push({ key: k.name, at, text, ev: k.metadata?.ev ?? null });
     }
     cursor = page.list_complete ? undefined : page.cursor;
   } while (cursor);
@@ -326,9 +390,11 @@ async function cmdYemek(args, ctx) {
 async function cmdCanvas(ctx, format) {
   if (!ctx.canvas) return "Canvas bağlantısı henüz kurulmamış. <b>Botu kur</b> iş akışını bir kez çalıştırmak gerekiyor.";
   try {
-    const { courses, assignments } = await canvasData(ctx);
+    const { courses, assignments, missing } = await canvasData(ctx);
     await keepHomework(ctx, homeworkItems(courses, assignments, ctx.now));
-    return format(courses, assignments, ctx.now);
+    const warning = missing ? `⚠️ ${missing} dersin ödev listesi okunamadı. Sonuçlar eksik olabilir.` : "";
+    const result = format(courses, assignments, ctx.now, missing);
+    return [warning, result].filter(Boolean).join("\n");
   } catch (err) {
     console.error("canvas okunamadı", err?.message);
     return "Canvas'a şu an ulaşamadım, birazdan tekrar dener misin?";
@@ -343,14 +409,18 @@ async function keepHomework(c, homework) {
 }
 
 // Bekleyen ödevler: panelin önbelleği tazeyse oradan (Canvas'a gidilmez), değilse Canvas'tan okunur.
-async function pendingHomework(c) {
+async function homeworkSnapshot(c) {
   const hit = await c.cache?.get("canvas").catch(() => null);
-  if (hit?.ok && Array.isArray(hit.homework)) return hit.homework;
-  if (!c.canvas) return [];
-  const { courses, assignments } = await canvasData(c);
-  const homework = homeworkItems(courses, assignments, c.now);
-  await keepHomework(c, homework);
-  return homework;
+  if (hit?.ok && Array.isArray(hit.homework)) return { items: hit.homework, missing: 0 };
+  if (!c.canvas) return { items: [], missing: 0 };
+  const { courses, assignments, missing } = await canvasData(c);
+  const items = homeworkItems(courses, assignments, c.now);
+  await keepHomework(c, items);
+  return { items, missing };
+}
+
+async function pendingHomework(c) {
+  return (await homeworkSnapshot(c)).items;
 }
 
 // Programdaki ders kodlarının Canvas'taki adlarını bulur. Canvas'a ulaşılamazsa boş döner (sadece kod gösterilir).
@@ -361,7 +431,7 @@ async function courseNames(ctx) {
   } catch { /* bozuk önbellek: yeniden oku */ }
   if (!ctx.canvas) return {};
   try {
-    const courses = await ctx.canvas("courses?enrollment_state=active&per_page=100");
+    const courses = await ctx.canvas(ACTIVE_COURSES);
     const names = {};
     for (const x of Object.values(ctx.schedule ?? {}).flat()) names[x.code] ??= firstWord(x.code, courses);
     await ctx.kv.put(NAMES_KEY, JSON.stringify(names), { expirationTtl: NAMES_TTL });
@@ -396,8 +466,8 @@ async function cmdHatirlat(args, ctx) {
   }
   const existing = await listReminders(ctx.kv);
   if (existing.length >= MAX_REMINDERS) return `En fazla ${MAX_REMINDERS} bekleyen hatırlatma olabilir. Önce /hatirlatmalar ile bakıp birkaçını sil.`;
-  const text = r.text.slice(0, MAX_TEXT);
-  await ctx.kv.put(reminderKey(r.at, ctx.id()), "1", { metadata: { text } });
+  const text = await saveReminder(ctx.kv, r.at, ctx.id(), r.text);
+  ctx.record?.("remind", "ok");
   return `✅ Tamam, <b>${esc(fmtDateTime(r.at))}</b> için hatırlatacağım:\n${esc(text)}`;
 }
 
@@ -416,6 +486,7 @@ async function cmdSil(args, ctx) {
   }
   const r = items[n - 1];
   await ctx.kv.delete(r.key);
+  ctx.record?.("unremind", "ok");
   return `🗑 Silindi: <b>${esc(fmtDateTime(r.at))}</b> ${esc(r.text)}`;
 }
 
@@ -428,6 +499,31 @@ async function dropReminders(kv, noteId) {
 
 // Tek bir komutu çalıştırır, cevap metnini döndürür. Yapay zekâ da işlerini bu komutlarla yapar.
 async function runCommand(cmd, ctx) {
+  const { command, args } = cmd;
+  let action = null;
+  if (command === "hatirlat") action = "remind";
+  if (command === "sil") action = "unremind";
+  if (["not", "kaydet"].includes(command) && args) action = "note";
+  if (["hafiza", "hatiralar"].includes(command) && /^sil\s/i.test(args)) action = "forget";
+  if (["aklimda", "todo", "yapilacak", "yapilacaklar"].includes(command) && args && !/^(yardim|help)$/.test(plain(args))) {
+    action = /^(bitti|yaptim|tamam|sil|cikar|kaldir)\b/.test(plain(args)) ? "done" : "todo";
+  }
+  if (!action) return executeCommand(cmd, ctx);
+  let reported = false;
+  try {
+    const result = await executeCommand(cmd, { ...ctx, record: (key, status) => {
+      reported = true;
+      ctx.record?.(key, status);
+    } });
+    if (!reported) ctx.record?.(action, "rejected");
+    return result;
+  } catch (err) {
+    if (!reported) ctx.record?.(action, "unknown");
+    throw err;
+  }
+}
+
+async function executeCommand(cmd, ctx) {
   if (cmd.command === "yemek") return cmdYemek(cmd.args, ctx);
   if (["odevler", "odev"].includes(cmd.command)) return cmdCanvas(ctx, formatPending);
   if (cmd.command === "notlar") return cmdCanvas(ctx, formatGrades);
@@ -454,7 +550,12 @@ async function runCommand(cmd, ctx) {
   if (["ani", "anı", "anilar", "anılar", "anidefteri"].includes(cmd.command)) return cmdAni(cmd.args, ctx);
   if (["kisilik", "kişilik", "jarvis"].includes(cmd.command)) return cmdKisilik(cmd.args, ctx);
   if (["yeni", "yenisohbet"].includes(cmd.command)) return cmdYeni(cmd.args, ctx);
+  if (["tanima", "tanıma", "tanimak"].includes(cmd.command)) return cmdTanima(cmd.args, ctx);
+  if (["hatalar", "yanlis"].includes(cmd.command)) return cmdHatalar(cmd.args, ctx);
   if (["durum", "sistem", "saglik"].includes(cmd.command)) return cmdDurum(cmd.args, ctx);
+  if (cmd.command === "simdi") return cmdSimdi(cmd.args, ctx);
+  if (cmd.command === "gunum") return cmdGunum(cmd.args, ctx);
+  if (cmd.command === "calisma") return cmdCalisma(cmd.args, ctx);
   if (["kota", "kotam"].includes(cmd.command)) return cmdKota(cmd.args, ctx);
   if (["hava", "havadurumu"].includes(cmd.command)) return cmdHava(cmd.args, ctx);
   if (["kestirme", "kestirmeler", "tetik", "iphone"].includes(cmd.command)) return cmdKestirme(cmd.args, ctx);
@@ -504,11 +605,12 @@ async function handlePhoto(message, ctx) {
   const ani = aniCaption(message.caption, ctx.now);
   if (ani && ctx.tgFile) return void await saveAniPhoto(message.photo, ani, ctx);
   await ctx.typing?.();
-  let seen = null;
+  let seen = null, quotaFull = false;
   if (ctx.ai) {
     try {
       seen = await ctx.ai.see(size.file_id);
     } catch (err) {
+      quotaFull = isQuotaError(err);
       console.error("fotoğraf okunamadı", err?.message);
     }
   }
@@ -520,9 +622,10 @@ async function handlePhoto(message, ctx) {
     return;
   }
   const lines = [`📸 Hafızaya kaydettim (<b>#${note.id}</b>)${note.desc ? `: ${esc(note.desc)}` : ""}`];
-  if (ctx.ai && !seen) lines.push("İçini okuyamadım; sonra kolay bulabilmem için fotoğrafın altına kısa bir açıklama yazman işe yarar.");
+  if (quotaFull) lines.push("Günlük yapay zekâ kotası dolduğu için fotoğrafı inceleyemedim.");
+  else if (ctx.ai && !seen) lines.push("İçini okuyamadım; sonra kolay bulabilmem için fotoğrafın altına kısa bir açıklama yazman işe yarar.");
   await ctx.send(lines.join("\n"));
-  if (caption && ctx.ai) {
+  if (caption && ctx.ai && !quotaFull) {
     const context = noteData(note).split("\n").slice(1).join("\n");
     await deliver(ctx, await converse(caption, { ...ctx, reminders: () => listReminders(ctx.kv) }, (c) => runCommand(c, ctx),
       { context, quiet: true }));
@@ -546,6 +649,10 @@ async function saveAniPhoto(sizes, ani, ctx) {
 // Tek bir Telegram mesajını işler; cevabı ctx.send ile yollar.
 export async function handleMessage(message, ctx) {
   if (String(message?.chat?.id) !== String(ctx.chatId)) return; // sadece sahibine cevap ver
+  return withJournal(ctx, tracked => processMessage(message, tracked));
+}
+
+async function processMessage(message, ctx) {
   if (message.photo?.length) return void await handlePhoto(message, ctx);
   // Konum: en yakın kayıtlı durağa yaklaşan otobüsler (ya da beklenen durağın yeri)
   // only: panelin 🚌 (yalnız otobüs) ve 🚋 (yalnız tramvay) düğmeleri; Telegram konumunda ikisi birlikte
@@ -564,8 +671,61 @@ export async function handleMessage(message, ctx) {
     text = heard.text;
     await ctx.send(`🎙 <i>${esc(text.slice(0, 500))}</i>`);   // ne duyduğunu göster: yanlış anlaşıldıysa hemen görülür
   }
+  const bus = (ctx.panelChat || ctx.telegram) && !ctx.panelOff && busIntent(text);
+  if (bus) {
+    const prompt = "🚌 Durak seç" + (bus.query ? " · " + bus.query : "");
+    if (ctx.panelChat) return deliver(ctx, [prompt]);
+    const url = ctx.origin + "/panel?bus=" + encodeURIComponent(bus.query);
+    return deliver(ctx, [prompt + '\n<a href="' + esc(url) + '">Durak kartını aç</a> · Giriş gerekirse /panel']);
+  }
+  const picker = (ctx.panelChat || ctx.telegram) && !ctx.panelOff && pickerIntent(text);
+  if (picker) {
+    await ctx.kv.delete(PENDING_KEY);
+    const prompt = pickerPrompt(picker);
+    if (ctx.panelChat) return deliver(ctx, [prompt]);
+    const url = ctx.origin + "/panel?fitness=" + picker.mode + (picker.day >= 0 ? "&day=" + picker.day : "");
+    return deliver(ctx, [prompt + '\n<a href="' + esc(url) + '">Randevu kartını aç</a> · Giriş gerekirse /panel']);
+  }
   const cmd = parseCommand(text);
+  if (cmd ? cmd.command === "hafta" : weekRequest(text)) {
+    return void await deliver(ctx, [await cmdWeek(ctx)]);
+  }
+  if (cmd ? cmd.command === "gunsonu" : dayEndRequest(text)) {
+    const canvas = ctx.canvas ? path => withTimeout(ctx.canvas(path), 4000) : null;
+    return void await deliver(ctx, [await cmdDayEnd({ ...ctx, canvas })]);
+  }
+  if (!cmd && muteRequest(text)) return void await deliver(ctx, [await muteToday(ctx)]);
+  const decision = decisionRequest(text, cmd);
+  if (decision) {
+    const replies = await advise(ctx, decision);
+    if (replies) return void await deliver(ctx, replies);
+  }
+  const goal = cmd ? (cmd.command === "hedef" ? cmd.args : null) : goalRequest(text);
+  if (goal !== null) return void await deliver(ctx, [await cmdGoal(goal, ctx)]);
+  const resume = cmd ? (cmd.command === "devam" ? cmd.args : null) : resumeRequest(text);
+  if (resume !== null) return void await deliver(ctx, [await cmdResume(resume, ctx)]);
+  const move = moveRequest(text, cmd);
+  if (move !== null) return void await deliver(ctx, [await previewMove(move, ctx, PENDING_KEY)]);
+  if (!ctx.ai && !cmd && /^(?:evet|onayla|onayliyorum|hayir|vazgec|vazgectim|iptal)\b/.test(plain(text))) {
+    const reply = await resolvePending(text, ctx, c => runCommand(c, ctx), true);
+    if (reply !== null) return void await deliver(ctx, [reply]);
+  }
+  const history = cmd ? (cmd.command === "islemler" ? cmd.args : null) : historyQuestion(text);
+  if (history !== null) return void await deliver(ctx, [await cmdIslemler(history, ctx)]);
   if (cmd) return void await deliver(ctx, [await runCommand(cmd, ctx)]);
+  if (/^(?:fitness (?:randevum|randevularim) (?:dersimle|derslerimle) cakisiyor mu|fitness icin alternatif saat oner|fitness cakismalarini goster)[.!?]*$/.test(plain(text))) {
+    return void await deliver(ctx, [await cmdFitness("öneri", ctx)]);
+  }
+  const minutes = nowQuestion(text);
+  if (minutes !== null) return void await deliver(ctx, [await cmdSimdi(minutes, ctx)]);
+  const agenda = /^(bugun|yarin) (?:programim nasil|planim ne|beni ne bekliyor)[?.!]*$/.exec(plain(text));
+  if (agenda) return void await deliver(ctx, [await cmdGunum(agenda[1], ctx)]);
+  const profile = profileRequest(text);
+  if (profile) return void await deliver(ctx, [await cmdTanima(profile, ctx)]);
+  // Profil sorusunda model tahmin yürütmesin. Gösterim tanıma günlüğüne tekrar girmez.
+  if (typeof text === "string" && /^(?:beni nasil taniyorsun|benim hakkimda ne(?:ler)? biliyorsun)[?.!]*$/.test(plain(text))) {
+    return void await deliver(ctx, [await cmdTanima("", ctx)]);
+  }
   if (!ctx.ai || !String(text ?? "").trim()) return void await ctx.send("Komutları görmek için /yardim yaz.");
   await ctx.typing?.();
   await deliver(ctx, await converse(text, { ...ctx, reminders: () => listReminders(ctx.kv) }, (c) => runCommand(c, ctx)));
@@ -574,8 +734,7 @@ export async function handleMessage(message, ctx) {
 // Zamanı gelen hatırlatmaları gönderir. Gönderilemeyen silinmez, sonraki turda yeniden denenir.
 export async function sendDueReminders(ctx) {
   let sent = 0;
-  for (const r of await listReminders(ctx.kv)) {
-    if (r.at > ctx.now) break; // sıralı: gerisi daha ileride
+  for (const r of await listReminders(ctx.kv, ctx.now)) {
     const ok = await ctx.send(`⏰ <b>Hatırlatma</b>\n${esc(r.text)}`);
     if (ok === false) continue;
     await ctx.kv.delete(r.key);
@@ -606,14 +765,47 @@ export async function runSchedule(ctx) {
   return started;
 }
 
-// Açık Jarvis uygulamalarına "bir şey değişti" der (ekran hemen yenilenir).
+// Ajanlar birbirinin kuyruğunu ezmez. Eski ortak kuyruk geçişte de okunur.
+const FEEDS = ["", "canvas", "mail", "morning", "evening", "menu"];
+export async function relayInbox(env, push, now = Date.now()) {
+  if (!env.PC || panelClosed(env)) return 0;
+  const batches = await Promise.all(FEEDS.map(async source => {
+    try {
+      const key = source ? INBOX_KEY + ":" + source : INBOX_KEY;
+      const items = JSON.parse((await env.KV.get(key)) ?? "[]");
+      const ttl = source ? 86400000 : 900000;
+      return (Array.isArray(items) ? items : [])
+        .filter(x => Number.isSafeInteger(x?.at) && x.at>now-ttl && x.at<=now+60000 && typeof x.t==="string" && x.t)
+        .map(({at,t})=>({at,t,source}));
+    } catch { return []; }
+  }));
+  const items = batches.flat();
+  if (!items.length) return 0;
+  const { added = [] } = await pcCall(env, "inbox", { items });
+  for (const text of added) await push(text.replace(/<a\b[^>]*>[\s\S]*?<\/a>/gi, "").trim() || plainText(text));
+  return added.length;
+}
+
+// Sohbet ve bildirim merkezi kaydı asıldır. Push izni olmaması aynı hatırlatmayı yeniden üretmez.
+export async function appFeed(env, texts) {
+  if (!texts.length || !env.PC || panelClosed(env)) return false;
+  const result = await pcCall(env, "feed", { texts }).catch(()=>null);
+  return result?.added?.length === texts.length;
+}
+
+export function panelSender(env, push = appPusher(env)) {
+  return async (text, {silent=false}={}) => {
+    if (!await appFeed(env,[text])) return false;
+    if (!silent) await push(text).catch(()=>false);
+    return true;
+  };
+}
+
 async function notifyApp(env) {
   if (env.PC && !panelClosed(env)) await pcCall(env, "notify").catch(() => {});
 }
 
 // Kendiliğinden gönderilen bir mesajı telefondaki uygulamaya bildirim olarak yollar (bir turda en fazla max tane).
-// Bildirim en az bir cihaza ulaştıysa true döner: o zaman aynı mesaj Telegram'a sessiz gider, iki uygulama birden çalmaz.
-// Panel kapalıyken bildirim gönderilmez, Telegram normal sesle bildirir.
 export function appPusher(env, max = MAX_APP_PUSHES) {
   let left = max;
   return async (text) => {
@@ -628,7 +820,7 @@ export function appPusher(env, max = MAX_APP_PUSHES) {
 }
 
 // Uygulamanın içinden yazılan mesaj: Telegram'daki gibi işlenir, cevaplar uygulamaya döner.
-async function appChat(env, c, text, ctx, location = null, label = null, only = null) {
+async function collectReplies(c, text, location = null, only = null) {
   const out = [];
   const chatCtx = {
     ...c,
@@ -637,10 +829,19 @@ async function appChat(env, c, text, ctx, location = null, label = null, only = 
     typing: async () => {},
   };
   await handleMessage(location ? { chat: { id: c.chatId }, location, only } : { chat: { id: c.chatId }, text }, chatCtx);
-  // Ortak sohbet geçmişi: diğer cihazdaki panel de aynı konuşmayı görür (yenile haberinden önce yazılır)
-  const mine = label ?? (location ? (only === "tram" ? "🚋 Yakınımdaki tramvay" : "🚌 Yakınımdaki otobüsler") : text);
+  return out;
+}
+
+async function saveExchange(env, ctx, mine, out) {
+  // Diğer cihazlara yenile haberi geçmiş yazıldıktan sonra gider.
   await appLog(env, [{ w: "me", t: mine }, ...(out.length ? out : ["Tamam."]).map((t) => ({ w: "bot", t }))]);
   ctx?.waitUntil?.(notifyApp(env));
+}
+
+async function appChat(env, c, text, ctx, location = null, label = null, only = null) {
+  const out = await collectReplies(c, text, location, only);
+  const mine = label ?? (location ? (only === "tram" ? "🚋 Yakınımdaki tramvay" : "🚌 Yakınımdaki otobüsler") : text);
+  await saveExchange(env, ctx, mine, out);
   return out;
 }
 
@@ -672,6 +873,7 @@ async function sendDocument(env, name, text, caption) {
 }
 
 function context(env, now = Date.now(), origin = null) {
+  const read = schoolReader();
   const ctx = {
     now,
     origin,
@@ -696,12 +898,12 @@ function context(env, now = Date.now(), origin = null) {
     } : null,
     quota: env.AI && env.PC ? async () => (await pcCall(env, "aiget")).state ?? null : null,
     tgFile: (fileId, maxBytes) => telegramFile(env, fileId, maxBytes),
-    fetchMenu: () => fetchMenu(env),
+    fetchMenu: () => fetchMenu(env, read),
     dispatch: env.GH_TOKEN && env.GITHUB_REPO ? (job) => dispatchWorkflow(env, job) : null,
     // /durum: GitHub'daki işlerin son çalışması ve çalışan sürümün kurulduğu an
     runs: env.GH_TOKEN && env.GITHUB_REPO ? (file) => lastRun((url, init) => fetch(url, init), env.GITHUB_REPO, env.GH_TOKEN, file) : null,
     version: Date.parse(env.CF_VERSION_METADATA?.timestamp ?? "") || null,
-    canvas: env.CANVAS_TOKEN && env.CANVAS_BASE_URL ? (path) => canvasGet(env, path) : null,
+    canvas: env.CANVAS_TOKEN && env.CANVAS_BASE_URL ? canvasReader(env, read) : null,
     schedule: parseSchedule(env.SCHEDULE),
     // Okulun rezervasyon sitesi (resmi API). Kullanıcı adı ve şifre yalnızca Cloudflare'deki gizli alanda durur.
     booked: env.BOOKED_URL && env.BOOKED_USERNAME && env.BOOKED_PASSWORD ? {
@@ -714,7 +916,7 @@ function context(env, now = Date.now(), origin = null) {
     id: () => crypto.randomUUID().slice(0, 8),
     // Mail ve duyurulardan bulunan tarihlerin hatırlatmaları (ev: bağlı olduğu hafıza notu)
     reminders: {
-      add: (at, text, ev) => env.KV.put(reminderKey(at, crypto.randomUUID().slice(0, 8)), "1", { metadata: { text: text.slice(0, MAX_TEXT), ev } }),
+      add: (at, text, ev) => saveReminder(env.KV, at, crypto.randomUUID().slice(0, 8), text, ev),
       room: async () => MAX_REMINDERS - (await listReminders(env.KV)).length,
       pending: () => listReminders(env.KV),
     },
@@ -724,6 +926,8 @@ function context(env, now = Date.now(), origin = null) {
     webFetch: (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(10000) }),
     // Kargo takibi (17TRACK). Anahtar yalnızca Cloudflare'deki gizli alanda durur.
     cargoKey: env.TRACK17_KEY || null,
+    // Panelin sesi (Google Chirp 3 HD Türkçe). Anahtar yoksa panel telefonun kendi sesiyle okur.
+    tts: env.GOOGLE_TTS_KEY ? (text, voice) => cloudSpeech(fetch, env.GOOGLE_TTS_KEY, text, voice) : null,
     // Bilgisayar bağlantısı (Windows'taki Jarvis programı)
     pc: env.PC ? {
       call: (op, body) => pcCall(env, op, body),
@@ -739,6 +943,7 @@ function context(env, now = Date.now(), origin = null) {
       put: (name, value, ttl) => pcCall(env, "cput", { name, value, ttl }),
     } : null,
   };
+  ctx.homeworkSnapshot = () => homeworkSnapshot(ctx);
   ctx.homework = () => pendingHomework(ctx);   // bekleyen ödevler (inisiyatif): panelin önbelleğinden ya da Canvas'tan
   return ctx;
 }
@@ -764,14 +969,19 @@ export default {
     }
     if (url.pathname === "/panel" || url.pathname.startsWith("/panel/")) {
       const c = context(env, Date.now(), url.origin);
+      c.panelChat = true;
       const src = {
+        fitnessLog: lines => appLog(env, [{ w: "bot", t: lines.join("\n") }]),
         canvas: () => canvasData(c),
         stream: () => c.canvas("users/self/activity_stream?only_active_courses=true&per_page=30"),   // Son mailler kartındaki duyurular
         reminders: () => listReminders(env.KV),
         names: () => courseNames(c),
         menu: () => c.fetchMenu(),
         chat: (text, location, only) => appChat(env, c, text, ctx, location, null, only),
-        voice: env.AI ? (bytes) => appVoice(env, c, bytes, ctx) : null,
+        voice: env.AI ? (bytes) => appVoice(env, c, bytes) : null,
+        logVoice: ({ text, replies }) => saveExchange(env, ctx, `🎙 ${text}`, replies),
+        // Mikrofon düğmesi: yalnızca yazıya çevirir; yazı gönderilmeden önce kullanıcı görür ve düzeltir
+        transcribe: env.AI ? (bytes) => transcribeAudio(env, bytes, speechHint(c.schedule)) : null,
         chatLog: env.PC ? async () => (await pcCall(env, "chatget")).log ?? [] : null,
         chatClear: env.PC ? () => pcCall(env, "chatclear") : null,
         dropReminder: async (key) => {
@@ -786,8 +996,9 @@ export default {
     // iPhone'daki Kestirmeler otomasyonu: alarm kapanınca, okula ya da eve varınca (anahtar kontrolünü kestirme.js yapar)
     if (url.pathname.startsWith("/kestirme/")) {
       const c = context(env, Date.now(), url.origin);
+      c.send = panelSender(env);
       // "Hey Siri, Jarvis": Siri'nin yazıya çevirdiği soru panel sohbeti gibi cevaplanır, cevabı Siri okur
-      if (/^\/kestirme\/sor\/?$/.test(url.pathname)) return handleAsk(request, c, (text) => appChat(env, c, text, ctx, null, `🗣 ${text}`));
+      if (/^\/kestirme\/sor\/?$/.test(url.pathname)) return handleAsk(request, c, (text) => appChat(env, { ...c, voice: true }, text, ctx, null, `🗣 ${text}`));
       return handleKestirme(request, c, {
         reminders: () => listReminders(env.KV),
         homework: () => pendingHomework(c),
@@ -805,7 +1016,7 @@ export default {
     } catch { /* bozuk istek: aşağıda yine "ok" denir */ }
     // Cevap arka planda hazırlanır; Telegram'a hemen "ok" denir ki yapay zekâ düşünürken aynı mesajı yeniden yollamasın.
     if (update?.message) {
-      ctx.waitUntil(handleMessage(update.message, context(env, Date.now(), url.origin))
+      ctx.waitUntil(handleMessage(update.message, { ...context(env, Date.now(), url.origin), telegram: true })
         .catch((err) => console.error("update işlenemedi", err?.message))
         .then(() => notifyApp(env)));
     }
@@ -814,17 +1025,10 @@ export default {
 
   async scheduled(event, env, ctx) {
     const c = context(env, event?.scheduledTime ?? Date.now());
-    // Jarvis'in kendiliğinden gönderdiği mesajlar (hatırlatma, bulunan tarih, deprem...) önce telefondaki uygulamaya bildirim
-    // olarak gider. Bildirim ulaştıysa Telegram'a sessiz düşer; uygulamaya ulaşılamadıysa Telegram normal bildirir.
-    const push = appPusher(env);
-    const send = c.send;
-    let said = 0;
-    c.send = async (text, opts = {}) => {
-      said += 1;
-      const pushed = await push(text);
-      return send(text, { silent: Boolean(opts.silent) || pushed });   // opts.silent: gece uyandırmasın (ör. uzak deprem)
-    };
-    ctx.waitUntil(Promise.all([
+    const alerts = [];
+    const collect = async text => { alerts.push(text); };
+    c.send = panelSender(env, collect);
+    ctx.waitUntil(Promise.allSettled([
       sendDueReminders(c),
       runSchedule(c),
       runFitness(c).catch((err) => console.error("fitness çalışmadı", err?.message)),
@@ -833,9 +1037,21 @@ export default {
       checkCargo(c).catch((err) => console.error("kargo kontrolü çalışmadı", err?.message)),
       crawlBus(c).catch((err) => console.error("durak taraması çalışmadı", err?.message)),
       crawlTram(c).catch((err) => console.error("tramvay taraması çalışmadı", err?.message)),
+      checkNotifications(c).catch(() => console.error("Bildirim iş akışı kontrol edilemedi.")),
+      selfCheck(c).catch((err) => console.error("kendini deneme çalışmadı", err?.message)),
       checkWeather(c).catch((err) => console.error("hava uyarısı çalışmadı", err?.message)),
       think(c, (text) => rememberOwn(c, text)).catch((err) => console.error("inisiyatif çalışmadı", err?.message)),
       sendFollowups(c, (text) => rememberOwn(c, text)).catch((err) => console.error("takip çalışmadı", err?.message)),
-    ]).then(() => (said ? notifyApp(env) : undefined)));
+      learnUser(c).catch((err) => console.error("tanıma notu güncellenemedi", err?.message)),
+      relayInbox(env, collect, c.now).catch((err) => console.error("bildirimler panele geçmedi", err?.message)),
+    ]).then(async results => {
+      if (results.some(r=>r.status==="rejected")) console.error("Bazı zamanlanmış işler tamamlanamadı.");
+      const push = appPusher(env);
+      if (alerts.length>MAX_APP_PUSHES) {
+        const rest = alerts.splice(MAX_APP_PUSHES-1);
+        alerts.push("Jarvis · " + rest.length + " bildirim\n" + rest.map(t=>plainText(t).slice(0,90)).join("\n"));
+      }
+      for (const text of alerts) await push(text);
+    }));
   },
 };

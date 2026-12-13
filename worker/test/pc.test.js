@@ -14,6 +14,7 @@ function fakeState() {
   return {
     data, sockets,
     storage: {
+      async transaction(fn) {return fn(this);},
       async get(k) { return data.get(k); },
       async put(k, v) { data.set(k, structuredClone(v)); },
       async delete(k) { return data.delete(k); },
@@ -244,8 +245,8 @@ test("kayıp modu: bilgisayar bağlanınca fotoğraf, konum, kilit; 15 dakikada 
   await hub.alarm();
   assert.deepEqual(ws.jobs.map((j) => j.is), ["ekran", "kamera", "konum", "kilitle"], "önce fotoğraflar, en son kilit");
   assert.match(ws.jobs[1].arg, /Kayıp modu/);
-  assert.equal(sent.length, 1);
-  const text = sent[0].text;
+  assert.equal(sent.length, 0);
+  const text = (await internal(hub, "notices")).items[0].t;
   assert.match(text, /^🚨 <b>Kayıp modu<\/b> · 1\. rapor/);
   assert.match(text, /maps\.google\.com\/\?q=38\.73,35\.48/);
   assert.match(text, /Wi-Fi: &lt;Kafe&gt;/, "bilgisayardan gelen yazı kaçışlanır");
@@ -261,7 +262,8 @@ test("kayıp modu: bilgisayar bağlanınca fotoğraf, konum, kilit; 15 dakikada 
   state.sockets.length = 0;
   state.data.get("lost").next = 0;
   await hub.alarm();
-  assert.equal(sent.length, 1);
+  assert.equal(sent.length, 0);
+  assert.equal((await internal(hub,"notices")).items.length,1);
   assert.equal(state.data.get("lost").next, null);
   assert.equal(state.alarm, null);
 
@@ -282,9 +284,10 @@ test("kayıp modu: eski program kamera ve konumu bilmiyorsa söylenir", async ()
   assert.deepEqual(await internal(hub, "lost", { on: true }), { paired: true, online: true });
   state.data.get("lost").next = 0;
   await hub.alarm();
-  assert.equal(sent.length, 1);
-  assert.equal(sent[0].text.split("yeni sürümü").length, 2, "aynı uyarı bir kez");
-  assert.match(sent[0].text, /Bilgisayarı kilitledim/);
+  assert.equal(sent.length, 0);
+  const report = (await internal(hub,"notices")).items[0].t;
+  assert.equal(report.split("yeni sürümü").length, 2, "aynı uyarı bir kez");
+  assert.match(report, /Bilgisayarı kilitledim/);
 });
 
 test("kayıp modu: /pc komutları ve bağlantı yeri", async () => {
@@ -383,4 +386,37 @@ test("panel sohbetinin ortak geçmişi saklanır, sınırlıdır ve silinir", as
   assert.equal(big.at(-1).t.length, 4000);
   await internal(hub, "chatclear");
   assert.deepEqual(await internal(hub, "chatget"), { log: [] });
+});
+
+test("karşılama: eşzamanlı paneller, yeniden bağlanma ve Türkiye gece yarısı", async t => {
+  const { hub, state } = await pairedHub();
+  state.data.delete("announce");
+  state.sockets.push(fakeSocket(hub, () => null));
+  let queue = Promise.resolve();
+  state.storage.transaction = fn => queue = queue.then(() => fn(state.storage));
+  let now = trToMs(2026, 12, 31, 23, 59);
+  t.mock.method(Date, "now", () => now);
+  const connect = flag => hub.connected(new Request("https://pc/pc/connect", {
+    headers: flag == null ? {} : { "X-Jarvis-Start": flag },
+  }));
+  const claim = () => internal(hub, "welcome");
+  await connect("1");
+  assert.equal((await internal(hub, "status")).welcome, true);
+  assert.equal((await Promise.all([claim(), claim()])).filter(x => x.show).length, 1);
+  await connect("0");
+  await connect("1");
+  assert.equal((await claim()).show, false);
+  now += 60000;
+  await connect("0");
+  assert.equal((await claim()).show, false, "ağ kesintisi yeni gün başlatmaz");
+  await connect("1");
+  const ws = state.sockets.pop();
+  assert.equal((await claim()).show, false, "bilgisayar kapalıyken tüketilmez");
+  state.sockets.push(ws);
+  assert.equal((await claim()).show, true);
+  now += 86400000;
+  await connect(null);
+  assert.equal((await claim()).show, true, "eski ajan");
+  await connect(null);
+  assert.equal((await claim()).show, false);
 });

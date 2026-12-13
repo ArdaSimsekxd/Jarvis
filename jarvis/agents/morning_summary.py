@@ -11,7 +11,10 @@ from jarvis.agents.canvas_notifier import LOCAL_TZ, Canvas, esc, is_submitted
 from jarvis.agents.canvas_notifier import parse_time as parse
 from jarvis import menu as menu_mod
 from jarvis import schedule as schedule_mod
-from jarvis.channels import telegram
+from jarvis import panel_inbox
+from jarvis.recent_mail import BotStore
+from jarvis.study_plan import daily_plan
+from jarvis import study_review
 
 DAYS = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"]
 WEEK_DAYS = 7
@@ -27,7 +30,7 @@ def is_missing(assignment):
     return bool(missing)
 
 
-def build(courses, course_assignments, stream, now, menu=None, schedule=None):
+def build(courses, course_assignments, stream, now, menu=None, schedule=None, store=None, planned=None):
     """Özet mesajını üretir. now: saat dilimi bilgili datetime."""
     today = now.astimezone(LOCAL_TZ).date()
     due_today, due_week, overdue = [], [], []
@@ -37,7 +40,7 @@ def build(courses, course_assignments, stream, now, menu=None, schedule=None):
                 continue
             due = parse(a["due_at"])
             local = due.astimezone(LOCAL_TZ)
-            item = (due, local, courses.get(cid, ""), a.get("name"), a.get("html_url"))
+            item = (due, local, courses.get(cid, ""), a.get("name"), a.get("html_url"), study_review.task_id(cid, a))
             if due < now:
                 if now - due <= timedelta(days=OVERDUE_DAYS) and is_missing(a):
                     overdue.append(item)
@@ -49,7 +52,7 @@ def build(courses, course_assignments, stream, now, menu=None, schedule=None):
                 due_week.append(item)
 
     def line(item, with_day):
-        _, local, course, name, url = item
+        _, local, course, name, url, _ = item
         when = f"{DAYS[local.weekday()]} {local:%d.%m} {local:%H:%M}" if with_day else f"{local:%H:%M}"
         title = f'<a href="{esc(url)}">{esc(name)}</a>' if url else esc(name)
         return f"• <b>{when}</b> {esc(course)}: {title}"
@@ -66,6 +69,13 @@ def build(courses, course_assignments, stream, now, menu=None, schedule=None):
     lessons = schedule_mod.lines_for(schedule, today)
     if lessons:
         parts.append("📚 <b>Bugünün dersleri</b>\n" + "\n".join(lessons))
+
+    if (due_today or due_week) and not study_review.muted(store, today):
+        done, left = study_review.feedback(store, today) if store else (set(), set())
+        tasks = [(local, course, name, key) for _, local, course, name, _, key in due_today + due_week
+                 if key not in done]
+        if tasks:
+            parts.append(daily_plan(local_now, tasks, schedule, store, planned, left))
 
     if overdue:
         parts.append("⚠️ <b>Gecikenler</b> (teslim edilmemiş)\n"
@@ -93,7 +103,7 @@ def build(courses, course_assignments, stream, now, menu=None, schedule=None):
     return "\n\n".join(parts)
 
 
-def run(canvas, send, now=None):
+def run(canvas, send, now=None, store=None):
     now = now or datetime.now(timezone.utc)
     raw_courses = canvas.get("courses", {"enrollment_state": "active", "per_page": 100})
     courses = {
@@ -107,12 +117,15 @@ def run(canvas, send, now=None):
         for cid in courses
     }
     stream = canvas.get("users/self/activity_stream", {"per_page": 50})
-    send(build(courses, course_assignments, stream, now, menu_mod.load(), schedule))
+    planned = []
+    send(build(courses, course_assignments, stream, now, menu_mod.load(), schedule, store, planned))
+    study_review.save(store, "plan", now.astimezone(LOCAL_TZ).date(), planned)
 
 
 def main():
     canvas = Canvas(os.environ["CANVAS_BASE_URL"], os.environ["CANVAS_TOKEN"])
-    run(canvas, telegram.send)
+    store = BotStore(os.environ["CLOUDFLARE_API_TOKEN"], timeout=10)
+    run(canvas, panel_inbox.sender(store, "morning"), store=store)
     print("Sabah özeti gönderildi")
 
 

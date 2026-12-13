@@ -97,6 +97,18 @@ test("sohbet: planlayıcı sohbet demese de cevabı sohbet modeli yazar, kısa c
   assert.doesNotMatch(talk.talked[0].messages[0].content, /taslak/);
 });
 
+test("sohbet: sesli konuşmada (konuşma modu, Siri) cevap kısa ve işaretsiz istenir", async () => {
+  for (const prompt of [chatPrompt(NOW, "", "", "", true), resultPrompt(NOW, "", true)]) {
+    assert.match(prompt, /Bu konuşma sesli: cevabın yüksek sesle okunacak\. Kısa tut/);
+    assert.doesNotMatch(prompt, /Telegram'da gösterilir/);
+  }
+  assert.doesNotMatch(chatPrompt(NOW, "", ""), /Bu konuşma sesli/);
+  assert.doesNotMatch(resultPrompt(NOW, ""), /Bu konuşma sesli/);
+  const ctx = { ...fakeCtx([chat("Kısa.")]), voice: true };
+  await handleMessage(msg("canım sıkılıyor"), ctx);
+  assert.match(ctx.talked[0].messages[0].content, /Bu konuşma sesli/);
+});
+
 test("sohbet: planlayıcı işi yapmadan söz verirse 'anlayamadım' yerine Jarvis kendisi konuşur", async () => {
   const ctx = fakeCtx([
     { islemler: [], yorum: "", cevap: "Hemen kontrol edeyim." },
@@ -110,6 +122,10 @@ test("sohbet: planlayıcı işi yapmadan söz verirse 'anlayamadım' yerine Jarv
 test("sohbet: Jarvis fikrini söyleyen bir konuşma arkadaşı gibi konuşur, sonuçlara da yorum katar", () => {
   const prompt = chatPrompt(NOW, "", "");
   assert.match(prompt, /konuşma arkadaşısın/);
+  // Yapabildiklerinin hepsini bilir: "sistemimde yüklü değil" gibi bir uydurma yapmaz
+  for (const what of ["otobüsleri ve tramvayı", "nöbetçi eczane", "son depremlere", "kargolara", "bilgisayarı kilitlemek", "telefonu çaldırmak",
+    "hafızaya not", "son başvuru tarihlerine", "anı defterini", "\"9. durak\" 9 numaralı duraktır"]) assert.ok(prompt.includes(what), what);
+  assert.match(prompt, /"sistemimde yüklü değil" ya da "bunu yapamam" deme/);
   assert.match(prompt, /Bir komut botu değilsin/);
   assert.match(prompt, /mesajın altındaki duyguya ve ihtiyaca da karşılık ver/);
   assert.match(prompt, /kendi görüşünü açıkça söyle/);

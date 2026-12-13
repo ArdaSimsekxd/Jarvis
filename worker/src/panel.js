@@ -1,13 +1,20 @@
+import { weekEvents } from "./plan.js";
+import { panelActivity } from "./islemler.js";
+import { busCard } from "./bus.js";
+import { fitnessPicker } from "./fitness_picker.js";
 // Jarvis paneli: Jarvis'in bildiği her şeyi tek ekranda gösteren, Iron Man tarzı sayfa.
 // Sayfanın kendisi veri içermez; veriler yalnızca gizli anahtarla (/panel komutunun verdiği bağlantı) okunur.
+import { muted } from "./rehber.js";
 import { addItem, doneById, loadItems } from "./aklimda.js";
 import { MAX_ANI_BYTES, aniImage, aniList, aniSummary, dropAni, isJpeg, loadAni, saveAni, setCaption, validDay } from "./ani.js";
-import { MAIL_KEY, WEEKDAYS, dateKey, esc, isMissing, isSubmitted, oneLine, plain, trParts, trToMs } from "./logic.js";
-import { loadMemory } from "./memory.js";
+import { lessonsFor, MAIL_KEY, WEEKDAYS, dateKey, esc, gradeData, isMissing, isSubmitted, oneLine, plain, trParts, trToMs } from "./logic.js";
+import { panelProfile } from "./tanima.js";
+import { loadMemory, removeNote } from "./memory.js";
 import { dateSuggestions, htmlText, remindNote } from "./dates.js";
-import { fitnessBookings, loadState } from "./fitness.js";
+import { cmdFitness, fitnessBookings, loadState } from "./fitness.js";
 import { PANEL_HTML, PANEL_VERSION } from "./panel_page.js";
 import { ICON_180, ICON_512 } from "./app_icons.js";
+import { CLOUD_VOICES, MAX_SPOKEN, sayText } from "./ses.js";
 
 export const PANEL_KEY = "panel:key";
 // Panel (telefondaki uygulama ve bilgisayardaki sayfa) wrangler.toml'daki PANEL = "kapali" satırıyla kapatılır;
@@ -30,17 +37,7 @@ export function newKey() {
 
 // ---------- veriyi panel için sadeleştiren saf fonksiyonlar (test edilir) ----------
 
-export function lessonsFor(schedule, dayMs, names = {}) {
-  return (schedule?.[trParts(dayMs).wd] ?? []).map((x) => {
-    const [sh, sm] = x.start.split(":").map(Number);
-    const [eh, em] = x.end.split(":").map(Number);
-    const p = trParts(dayMs);
-    return {
-      start: x.start, end: x.end, code: x.code, name: names?.[x.code] ?? "", room: x.room ?? "",
-      startMs: trToMs(p.y, p.m, p.d, sh, sm), endMs: trToMs(p.y, p.m, p.d, eh, em),
-    };
-  });
-}
+export { lessonsFor };
 
 // Bugünün dersleri; bugün ders kalmadıysa sıradaki dersli gün de verilir.
 export function lessonDays(schedule, nowMs, names = {}) {
@@ -75,18 +72,24 @@ export function homeworkItems(courses, assignmentsByCourse, nowMs) {
   return out.sort((x, y) => x.due - y.due).slice(0, 12);
 }
 
+// Panelin Notlar kutusu: bağlantı yalnızca Canvas'ın https adresiyse gösterilir
+export function panelGrades(courses, assignmentsByCourse) {
+  const { graded, totals } = gradeData(courses, assignmentsByCourse);
+  return { graded: graded.map((g) => ({ ...g, name: g.name.slice(0, 120), url: /^https:\/\//.test(g.url) ? g.url : "" })), totals };
+}
+
 export function upcomingItems({ notes = [], reminders = [], fitness = [] }, nowMs) {
   const today = dateKey(nowMs);
   const items = [];
   for (const n of notes) {
     if (n.kind !== "tarih" || !n.day || n.day < today) continue;
     const [y, m, d] = n.day.split("-").map(Number);
-    items.push({ kind: "tarih", at: trToMs(y, m, d, 12, 0), allDay: true, text: String(n.text ?? "").replace(/\. Kaynak: [\s\S]*$/, "").slice(0, 160) });
+    items.push({ kind: "tarih", id: n.id, at: trToMs(y, m, d, 12, 0), allDay: true, text: String(n.text ?? "").replace(/\. Kaynak: [\s\S]*$/, "").slice(0, 160) });
   }
   for (const r of reminders) {
-    if (r.at >= nowMs && !r.ev) items.push({ kind: "hatirlatma", at: r.at, text: String(r.text ?? "").slice(0, 160) });
+    if (r.at >= nowMs && !r.ev) items.push({ kind: "hatirlatma", key: r.key, at: r.at, text: String(r.text ?? "").slice(0, 160) });
   }
-  for (const s of fitness) items.push({ kind: "fitness", at: s.startMs, text: `Fitness ${s.start}–${s.end}` });
+  for (const s of fitness) items.push({ kind: "fitness", date: s.date, at: s.startMs, text: `Fitness ${s.start}–${s.end}` });
   return items.sort((a, b) => a.at - b.at).slice(0, 10);
 }
 
@@ -181,13 +184,29 @@ export function greeting(nowMs) {
   return "İyi geceler efendim";
 }
 
+// Hatırlatma ve teslim tek bir anı gösterir, zaman aralığını doldurmaz.
+export function dayFlow(lessons, fitness, reminders, homework, now) {
+  const today = dateKey(now);
+  const rows = [
+    ...lessons.map(x => ({ at: x.startMs, end: x.endMs, title: x.name || x.code, detail: ["Ders", x.room].filter(Boolean).join(" · ") })),
+    ...fitness.map(x => ({ at: x.startMs, end: x.endMs, title: "Fitness", detail: "Randevu" })),
+    ...reminders.map(x => ({ at: x.at, title: x.text, detail: "Hatırlatma" })),
+    ...homework.map(x => ({ at: x.due, title: x.name, detail: ["Teslim", x.course].filter(Boolean).join(" · ") })),
+  ].filter(x => Number.isFinite(x.at) && dateKey(x.at) === today).sort((a, b) => a.at - b.at);
+  const blocks = rows.filter(x => x.end > x.at);
+  for (const x of blocks) {
+    x.conflict = blocks.some(y => x !== y && x.at < y.end && y.at < x.end);
+  }
+  return rows;
+}
+
 // ---------- veriyi toplama ----------
 
 async function cached(ctx, name, ttl, make) {
   const hit = await ctx.cache?.get(name).catch(() => null);
-  if (hit) return hit;
+  if (hit && (name !== "data" || hit.weekDay === dateKey(ctx.now))) return hit;
   const value = await make();
-  if (value !== undefined) await ctx.cache?.put(name, value, ttl).catch(() => {});
+  if (value !== undefined && value?.ok !== false) await ctx.cache?.put(name, value, ttl).catch(() => {});
   return value;
 }
 
@@ -206,8 +225,8 @@ export async function buildPanel(ctx, src) {
     ? cached(ctx, "canvas", CANVAS_TTL, async () => {
       try {
         // Duyurular okunamasa da ödevler gösterilsin
-        const [{ courses, assignments }, stream] = await Promise.all([src.canvas(), src.stream ? src.stream().catch(() => []) : []]);
-        return { ok: true, homework: homeworkItems(courses, assignments, now), ann: announcementCards(stream, courses) };
+        const [{ courses, assignments, missing }, stream] = await Promise.all([src.canvas(), src.stream ? src.stream().catch(() => []) : []]);
+        return { ok: !missing, homework: homeworkItems(courses, assignments, now), grades: panelGrades(courses, assignments), ann: announcementCards(stream, courses) };
       } catch (err) {
         console.error("panel: canvas okunamadı", err?.message);
         return undefined;   // saklama, bir dahakine yeniden dene
@@ -223,8 +242,12 @@ export async function buildPanel(ctx, src) {
     const ani = aniSummary(await loadAni(ctx.kv), now);
     const fitness = fitnessBookings(fit, now);   // siteden elle alınanlar dahil
     const p = trParts(now);
+    const week = weekEvents({schedule:ctx.schedule,names,fitness:fitnessBookings(fit,trToMs(p.y,p.m,p.d)-1,7),
+      reminders,notes:mem.notes}, now);
     return {
+      week, weekDay:dateKey(now),
       lessons: lessonDays(ctx.schedule, now, names),
+      dayFitness: fitnessBookings(fit, trToMs(p.y, p.m, p.d) - 1, 1).map(({ startMs, endMs }) => ({ startMs, endMs })),
       upcoming: upcomingItems({ notes: mem.notes, reminders, fitness }, now),
       reminders: reminderItems(reminders, now),
       dates: dateSuggestions(mem.notes, reminders, now),
@@ -236,18 +259,48 @@ export async function buildPanel(ctx, src) {
     };
   });
 
-  const pcPart = ctx.pc ? ctx.pc.call("status").catch(() => null) : Promise.resolve(null);
-  const [canvas, data, pc] = await Promise.all([canvasPart, dataPart, pcPart]);
+  const pcPart = ctx.pc ? ctx.pc.call("status", { resume: true, plans:true }).catch(() => null) : Promise.resolve(null);
+  const [canvas, { dayFitness = [], weekDay, ...data }, pc] = await Promise.all([canvasPart, dataPart, pcPart]);
   return {
     now, greeting: greeting(now), v: PANEL_VERSION,
-    homework: canvas.homework, canvas: canvas.ok,
+    homework: canvas.homework, canvas: canvas.ok, grades: canvas.grades ?? { graded: [], totals: [] },
     ...data,
+    planner:pc?.planner ?? null, noticeAt:pc?.noticeAt ?? 0,
+    week:[...(data.week ?? []),...weekEvents({homework:canvas.homework},now)].sort((a,b)=>a.at-b.at),
+    ...(pc && Object.hasOwn(pc, "resume") ? { resume: pc.resume } : {}),
+    dayFlow: dayFlow(data.lessons.today, dayFitness, data.reminders, canvas.homework, now),
     mails: mergeMailCards(data.mails, canvas.ann),
-    pc: pc ? { paired: Boolean(pc.paired), online: Boolean(pc.online) } : null,
+    pc: pc ? { paired: Boolean(pc.paired), online: Boolean(pc.online), ...(pc.welcome ? { welcome: true } : {}) } : null,
+    voices: ctx.tts ? CLOUD_VOICES : [],   // Google sesleri (anahtar varsa); yoksa panel telefonun sesini kullanır
   };
 }
 
 // ---------- bağlantı ve istekler ----------
+
+// Giriş kodu bağlantının anahtarından türetilir: /panel yenile yazılana kadar aynı kalır, yenilenince kendiliğinden
+// değişir; eski kodla yeni anahtar alınamaz. Telefonda da bilgisayarda da aynı kod geçer. Karışan harfler (0/O, 1/I) yok.
+const CODE_LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+export async function loginCode(key) {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`jarvis-panel-giris:${key}`)));
+  const s = [...digest.slice(0, 8)].map((b) => CODE_LETTERS[b % CODE_LETTERS.length]).join("");
+  return `${s.slice(0, 4)}-${s.slice(4)}`;
+}
+
+// Giriş çerezi: cihazın girişi sayfanın hafızasının yanında bir de burada durur. Safari, bir hafta açılmayan sitenin
+// hafızasını silebiliyor; sunucunun koyduğu HttpOnly çerez bu silmeden etkilenmez ve sayfa anahtarı /panel/session'dan
+// geri alır. Çerez yalnızca bu siteden gönderilir (SameSite=Strict), sayfanın betiği okuyamaz (HttpOnly) ve her
+// açılışta süresi uzar. /panel yenile anahtarı değiştirince eski çerez işe yaramaz.
+export const SESSION_COOKIE = "jarvis_giris";
+const SESSION_AGE = 400 * 24 * 60 * 60;   // tarayıcıların izin verdiği en uzun süre (400 gün)
+function withSession(res, key) {
+  res.headers.append("Set-Cookie", `${SESSION_COOKIE}=${key}; Path=/panel; Max-Age=${SESSION_AGE}; HttpOnly; Secure; SameSite=Strict`);
+  return res;
+}
+function cookieKey(request) {
+  const m = new RegExp(`(?:^|;\\s*)${SESSION_COOKIE}=([\\w-]+)`).exec(request.headers.get("Cookie") ?? "");
+  return m?.[1] ?? null;
+}
+const bearerKey = (request) => /^Bearer (\S+)$/.exec(request.headers.get("Authorization") ?? "")?.[1] ?? null;
 
 export async function panelKey(kv, { renew = false } = {}) {
   let key = renew ? null : await kv.get(PANEL_KEY);
@@ -264,19 +317,29 @@ export async function cmdPanel(args, ctx) {
   if (!ctx.origin) return "Paneli şu an hazırlayamadım, biraz sonra yeniden dener misin?";
   const renew = ["yenile", "degistir", "sifirla"].includes(plain(args));
   const key = await panelKey(ctx.kv, { renew });
-  if (renew && ctx.pc) await ctx.pc.call("pushclear").catch(() => {});   // eski cihazlara bildirim gitmesin
+  if (renew && ctx.pc) {
+    await ctx.pc.call("pushclear").catch(() => {});   // eski cihazlara bildirim gitmesin
+    await ctx.pc.call("lreset").catch(() => {});      // yanlış deneme kilidi kalkar, yeni kod hemen girilir
+  }
   const link = `${ctx.origin}/panel#${key}`;
-  const login = ctx.pc ? await ctx.pc.call("lcode").catch(() => null) : null;
+  const code = ctx.pc ? await loginCode(key) : null;   // kodun yanlış denemelere karşı kilidi bilgisayar bağlantısında durur
   return [
-    renew ? "🛡 Panel bağlantısını yeniledim. Eski bağlantı ve uygulamadaki eski girişler artık açılmaz." : "🛡 <b>Jarvis paneli</b>",
+    renew ? "🛡 Panel bağlantısını ve giriş kodunu yeniledim. Eski bağlantı, eski kod ve cihazlardaki eski girişler artık açılmaz." : "🛡 <b>Jarvis paneli</b>",
     `<a href="${esc(link)}">Paneli aç</a>`,
+    ...(code ? [
+      "",
+      `🔑 Giriş kodu: <code>${code}</code>`,
+      "Telefonda da bilgisayarda da aynı kod. Her cihazda bir kez girersin; <code>/panel yenile</code> yazana kadar kod değişmez, giriş de yeniden sorulmaz.",
+    ] : []),
     "",
     "📱 <b>iPhone'a uygulama olarak kurmak için:</b>",
     "1. Bağlantıyı <b>Safari</b>'de aç (Telegram'ın içinde açılırsa sağ üstten \"Safari'de aç\").",
     "2. Alttaki paylaş düğmesine (kare ve yukarı ok) dokun, <b>Ana Ekrana Ekle</b>'yi seç.",
-    "3. Ana ekrandaki Jarvis simgesini aç." + (login ? ` Kod sorarsa: <code>${login.code}</code> (15 dakika geçerli)` : ""),
+    "3. Ana ekrandaki Jarvis simgesini aç." + (code ? " Kod sorarsa yukarıdaki kodu gir." : ""),
     "",
-    "Bu bağlantı sana özel, kimseyle paylaşma. Paylaştıysan: <code>/panel yenile</code>",
+    "💻 Bilgisayarda: bağlantıyı tarayıcıda aç" + (code ? "; kod sorarsa aynı kodu gir." : "."),
+    "",
+    "Bağlantı ve kod sana özel, kimseyle paylaşma. Paylaştıysan: <code>/panel yenile</code>",
   ].join("\n");
 }
 
@@ -284,14 +347,26 @@ const json = (data, status = 200) => new Response(JSON.stringify(data), {
   status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Robots-Tag": "noindex" },
 });
 
+// Cevabın Google sesi aynı yanıtta gelir (audio): panel ayrıca /panel/say'e gitmez, cevap bir gidiş-dönüş daha erken duyulur.
+// voice: panelin seçtiği Google sesi; sesli cevap kapalıysa ya da telefonun sesi seçiliyse gelmez. Ses çıkmazsa cevap sessiz gider.
+async function withAudio(r, voice, ctx) {
+  if (!voice || !r.say || !ctx.tts) return r;
+  try {
+    return { ...r, audio: await ctx.tts(r.say, String(voice)) };
+  } catch (err) {
+    console.error("panel sesi üretilemedi", err?.message);
+    return r;
+  }
+}
+
 // Panel kapalıyken /panel ile başlayan her adrese verilen cevap: veri okunmaz, giriş yapılmaz, bildirime abone olunmaz.
 // Açık kalmış sayfa /panel/api'den farklı bir sürüm görüp kendini yeniler ve bu notu açar; yeniden denemeye devam etmez.
 const CLOSED_HTML = `<!DOCTYPE html>
 <html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#07090b"><meta name="robots" content="noindex"><title>Jarvis</title>
-<style>html,body{margin:0;height:100%;background:#07090b;color:#cfe8f5;font:16px/1.5 -apple-system,system-ui,sans-serif}
+<meta name="theme-color" content="#080304"><meta name="robots" content="noindex"><title>Jarvis</title>
+<style>html,body{margin:0;height:100%;background:#07090b;color:#e4ebef;font:16px/1.5 -apple-system,system-ui,sans-serif}
 main{min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;box-sizing:border-box}
-h1{margin:0 0 8px;font-size:20px;font-weight:600;letter-spacing:.04em;color:#8fd3ff}p{margin:0;opacity:.75}</style></head>
+h1{margin:0 0 8px;font-size:20px;font-weight:600;color:#8ecdf0}p{margin:0;color:#9aa8b1}</style></head>
 <body><main><h1>Jarvis paneli şimdilik kapalı</h1><p>Her şeye Telegram'dan ulaşabilirsin.</p></main></body></html>`;
 
 export function closedPanel(path) {
@@ -306,7 +381,7 @@ export function closedPanel(path) {
 }
 
 async function authorized(request, kv) {
-  const key = /^Bearer (\S+)$/.exec(request.headers.get("Authorization") ?? "")?.[1];
+  const key = bearerKey(request);
   const real = await kv.get(PANEL_KEY);
   return Boolean(key && real && key === real);
 }
@@ -314,7 +389,7 @@ async function authorized(request, kv) {
 // /panel, /panel/api ve /panel/pc isteklerini karşılar. Bu yollardan biri değilse null.
 const MANIFEST = JSON.stringify({
   name: "Jarvis", short_name: "Jarvis", id: "/panel", start_url: "/panel", scope: "/panel", display: "standalone",
-  background_color: "#07090b", theme_color: "#07090b", lang: "tr",
+  background_color: "#080304", theme_color: "#080304", lang: "tr",
   icons: [
     { src: "/panel/icon-180.png", sizes: "180x180", type: "image/png" },
     { src: "/panel/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
@@ -374,6 +449,7 @@ self.addEventListener("notificationclick", function (e) {
     for (var i = 0; i < list.length; i++) {
       if ("focus" in list[i]) {
         if (data.bul) list[i].postMessage({ tip: "bulundu" });
+        else if (url === "/panel?bildirim=1") list[i].postMessage({ tip:"bildirim" });
         return list[i].focus();
       }
     }
@@ -416,9 +492,19 @@ export async function handlePanel(request, ctx, src) {
   if (path === "/panel/login" && request.method === "POST") {
     if (!ctx.pc) return json({ error: "Giriş kodu bu kurulumda yok." }, 400);
     const body = await request.json().catch(() => ({}));
-    const r = await ctx.pc.call("lcheck", { code: String(body.code ?? "").slice(0, 20) });
-    if (!r.ok) return json({ error: r.expired ? "Kodun süresi dolmuş. Telegram'da /panel yazıp yeni kodu gir." : "Kod yanlış. Telegram'da /panel yazınca gelen kodu gir." }, 403);
-    return json({ key: await panelKey(ctx.kv) });
+    const key = await ctx.kv.get(PANEL_KEY);
+    if (!key) return json({ error: "Önce Telegram'da Jarvis'e /panel yaz, gelen kodu gir." }, 403);
+    const r = await ctx.pc.call("lcheck", { code: String(body.code ?? "").slice(0, 20), expect: await loginCode(key) });
+    if (r.locked) return json({ error: "Çok fazla yanlış deneme. 15 dakika sonra yeniden dene." }, 429);
+    if (!r.ok) return json({ error: "Kod yanlış. Telegram'da /panel yazınca gelen kodu gir." }, 403);
+    return withSession(json({ key }), key);
+  }
+  // Sayfanın hafızası silinmişse giriş çerezinden anahtar geri verilir (kod yeniden sorulmasın)
+  if (path === "/panel/session" && request.method === "GET") {
+    const key = cookieKey(request);
+    const real = await ctx.kv.get(PANEL_KEY);
+    if (!key || !real || key !== real) return json({ error: "giriş yok" }, 401);
+    return withSession(json({ key }), key);
   }
   if ((path === "/panel" || path === "/panel/") && request.method === "GET") {
     return new Response(PANEL_HTML, {
@@ -430,7 +516,17 @@ export async function handlePanel(request, ctx, src) {
   }
   if (path === "/panel/api" && request.method === "GET") {
     if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
-    return json(await buildPanel(ctx, src));
+    return withSession(json(await buildPanel(ctx, src)), bearerKey(request));   // giriş çerezinin süresi uzar
+  }
+  if (path === "/panel/profile" && ["GET", "POST"].includes(request.method)) {
+    if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
+    const change = request.method === "POST" ? await request.json().catch(() => null) : undefined;
+    try {
+      const result = await panelProfile(ctx.kv, change);
+      return json(result, result.conflict ? 409 : result.error ? 400 : 200);
+    } catch {
+      return json({ error: "Hafızaya erişemedim. Listeyi yenileyip tekrar dene." }, 503);
+    }
   }
   // Ortak sohbet geçmişi: her cihazdaki panel açılınca ve bir şey değişince buradan okur
   if (path === "/panel/chat" && (request.method === "GET" || request.method === "DELETE")) {
@@ -516,11 +612,69 @@ export async function handlePanel(request, ctx, src) {
     await ctx.pc?.call("notify").catch(() => {});
     return json({ ok: true, times: r.times.map((t) => t.at) });
   }
+  // Yaklaşanlar'dan bir tarihi siler; o tarih için kurulmuş hatırlatmalar da gider. Yalnızca tarih notu silinir.
+  if (path === "/panel/date" && request.method === "DELETE") {
+    if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
+    const id = Number((await request.json().catch(() => ({}))).id);
+    if (!(await loadMemory(ctx.kv)).notes.some((n) => n.id === id && n.kind === "tarih")) return json({ ok: false }, 404);
+    await removeNote(ctx.kv, id);
+    if (ctx.dropReminders) await ctx.dropReminders(id);
+    await ctx.pc?.call("notify").catch(() => {});
+    return json({ ok: true });
+  }
+  // Yaklaşanlar'dan fitness randevusu: o günün randevusu sitede iptal edilir (Telegram'daki /fitness iptal ile aynı iş).
+  // Sonuç yazı olarak döner; iptal edilemediyse panel bunu gösterir.
+  if (path === "/panel/fitness" && request.method === "DELETE") {
+    if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
+    const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String((await request.json().catch(() => ({}))).date ?? ""));
+    if (!day) return json({ ok: false }, 400);
+    // Yıl da yazılır: aralıkta "05.01" geçen yılın ocağı sanılıyordu
+    const text = plainText(await cmdFitness(`iptal ${day[3]}.${day[2]}.${day[1]}`, ctx));
+    await ctx.pc?.call("notify").catch(() => {});
+    return json({ ok: true, text });
+  }
   if (path === "/panel/reminder" && request.method === "DELETE") {
     if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
     const body = await request.json().catch(() => ({}));
     const ok = src.dropReminder ? await src.dropReminder(String(body.key ?? "")) : false;
     return json({ ok }, ok ? 200 : 400);
+  }
+  if (path === "/panel/plans" && request.method === "POST") {
+    if (!(await authorized(request,ctx.kv))) return json({error:"yetkisiz"},401);
+    if (!ctx.pc) return json({error:"Plan kaydı kullanılamıyor."},503);
+    const body = await request.json().catch(()=>null);
+    if (!body || !Number.isSafeInteger(body.rev)) return json({error:"Geçersiz plan."},400);
+    const result = await ctx.pc.call("plans",body).catch(()=>({error:"Planın kaydedildiğini doğrulayamadım. Paneli yenile."}));
+    return json(result,result.conflict ? 409 : result.error ? 400 : 200);
+  }
+  if (path === "/panel/notices" && request.method === "GET") {
+    if (!(await authorized(request,ctx.kv))) return json({error:"yetkisiz"},401);
+    const result = await ctx.pc?.call("notices",{}).catch(()=>null);
+    return Array.isArray(result?.items) ? json(result) : json({error:"Bildirimler alınamadı."},503);
+  }
+  if (path === "/panel/activity" && request.method === "GET") {
+    if (!(await authorized(request,ctx.kv))) return json({error:"yetkisiz"},401);
+    try { return json({events:await cached(ctx,"panelActivity",60,()=>panelActivity(ctx))}); }
+    catch { return json({error:"İşlem geçmişi alınamadı."},503); }
+  }
+  if (path === "/panel/bus" && request.method === "POST") {
+    if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
+    try {
+      return json(await busCard(ctx, await request.json().catch(() => null)));
+    } catch {
+      return json({ error: "Kayseri Ulaşım verisi alınamadı. Biraz sonra tekrar dene." }, 502);
+    }
+  }
+  if (path === "/panel/fitness" && request.method === "POST") {
+    if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
+    const body = await request.json().catch(() => null);
+    try {
+      const result = await fitnessPicker(ctx, body);
+      if (result.lines && src.fitnessLog) await src.fitnessLog(result.lines).catch(() => {});
+      return json(result);
+    } catch {
+      return json({ error: "Sonucu doğrulayamadım. Tekrar denemeden önce siteyi kontrol et." });
+    }
   }
   if (path === "/panel/chat" && request.method === "POST") {
     if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
@@ -531,26 +685,61 @@ export async function handlePanel(request, ctx, src) {
     const location = Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { latitude: lat, longitude: lon } : null;
     if (!text && !location) return json({ replies: [] });
     try {
-      return json({ replies: await src.chat(text, location, ["bus", "tram"].includes(body.only) ? body.only : null) });
+      const replies = await src.chat(text, location, ["bus", "tram"].includes(body.only) ? body.only : null);
+      // Mikrofonla söylenip gönderilen mesaj: cevabın sesli okunacak hâli de döner
+      return json(body.sesli === true ? await withAudio({ replies, say: sayText(replies) }, body.ses, ctx) : { replies });
     } catch (err) {
       console.error("uygulama sohbeti cevaplanamadı", err?.message);
       return json({ replies: ["Şu an cevap veremedim, biraz sonra yeniden dener misin?"] });
     }
   }
   // Sesli komut: panel kaydı WAV olarak gönderir; yazıya çevrilir ve sohbet gibi cevaplanır. Kayıt saklanmaz, loglanmaz.
+  // ?yazi=1 (mikrofon düğmesi): yalnızca yazıya çevrilir, hiçbir şey çalıştırılmaz; yazıyı kullanıcı görüp kendisi gönderir.
   if (path === "/panel/voice" && request.method === "POST") {
     if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
-    if (!src.voice) return json({ text: "", replies: ["Sesli komut bu kurulumda açık değil."] });
+    const only = new URL(request.url).searchParams.get("yazi") === "1";
+    const off = "Sesli komut bu kurulumda açık değil.";
+    if (only ? !src.transcribe : !src.voice) return json(only ? { text: "", error: off } : { text: "", replies: [off] });
     if (Number(request.headers.get("Content-Length") ?? 0) > MAX_PANEL_AUDIO) return json({ error: "Kayıt çok uzun (en fazla 1 dakika)." }, 413);
     const bytes = new Uint8Array(await request.arrayBuffer());
     if (bytes.length > MAX_PANEL_AUDIO) return json({ error: "Kayıt çok uzun (en fazla 1 dakika)." }, 413);
     if (!isWav(bytes)) return json({ error: "Ses kaydı okunamadı." }, 400);
+    const deaf = "Ses kaydında bir şey duyamadım. Biraz daha yakından konuşup tekrar dener misin?";
+    const failed = "Sesi yazıya çeviremedim. Birazdan tekrar dener misin ya da yazarak gönderir misin?";
     try {
+      if (only) {
+        const text = await src.transcribe(bytes);
+        return json(text ? { text } : { text: "", error: deaf });
+      }
       const r = await src.voice(bytes);
-      return json(r.text ? r : { text: "", replies: ["Ses kaydında bir şey duyamadım. Biraz daha yakından konuşup tekrar dener misin?"] });
+      const spoke = Date.now();
+      if (!r.text) return json({ text: "", replies: [deaf] });
+      // İşlem sonucu kesinleştikten sonra seslendirme ve ortak geçmiş birbirini beklemez.
+      const audio = withAudio(r, new URL(request.url).searchParams.get("ses"), ctx);
+      const log = Promise.resolve().then(() => src.logVoice?.(r)).catch(() => console.error("Sesli tur kaydedilemedi"));
+      const out = await audio;
+      const ses = Date.now() - spoke;
+      await log;
+      // Son iki iş eşzamanlıdır. Yalnızca süreleri yaz, konuşma içeriğini kaydetme.
+      if (r.ms) console.log("sesli tur süreleri", JSON.stringify({ ...r.ms, ses, sesVeKayit: Date.now() - spoke }));
+      return json(out);
     } catch (err) {
       console.error("panel sesi çevrilemedi", err?.message);
-      return json({ text: "", replies: ["Sesi yazıya çeviremedim. Birazdan tekrar dener misin ya da yazarak gönderir misin?"] });
+      return json(only ? { text: "", error: failed } : { text: "", replies: [failed] });
+    }
+  }
+  // Cevabı Google'ın Türkçe sesiyle okutmak için MP3 (base64). Yazı ve ses saklanmaz, loglanmaz.
+  if (path === "/panel/say" && request.method === "POST") {
+    if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
+    if (!ctx.tts) return json({ error: "Google sesi bu kurulumda açık değil." }, 404);
+    const body = await request.json().catch(() => ({}));
+    const text = String(body.text ?? "").trim().slice(0, MAX_SPOKEN + 40);
+    if (!text) return json({ error: "Okunacak yazı yok." }, 400);
+    try {
+      return json({ audio: await ctx.tts(text, String(body.voice ?? "")) });
+    } catch (err) {
+      console.error("panel sesi üretilemedi", err?.message);
+      return json({ error: "Ses üretilemedi." }, 502);
     }
   }
   if (path === "/panel/push" && (request.method === "POST" || request.method === "DELETE")) {
@@ -558,9 +747,8 @@ export async function handlePanel(request, ctx, src) {
     if (!ctx.pc) return json({ error: "Bildirimler bu kurulumda yok." }, 400);
     const body = await request.json().catch(() => ({}));
     if (request.method === "DELETE") return json(await ctx.pc.call("pushunsub", { endpoint: String(body.endpoint ?? "") }));
-    const r = await ctx.pc.call("pushsub", { sub: body.sub });
-    if (r.ok) await ctx.pc.call("push", { title: "Jarvis", body: "Bildirimler açık. Hatırlatmalar ve önemli haberler buraya da gelecek." }).catch(() => {});
-    return json(r, r.ok ? 200 : 400);
+    const r = await ctx.pc.call("pushsub", { sub: body.sub, test: true });
+    return json(r, r.ok ? 200 : r.error ? 503 : 400);
   }
   if (path === "/panel/push-key" && request.method === "GET") {
     if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
@@ -573,6 +761,20 @@ export async function handlePanel(request, ctx, src) {
     if (!ctx.pc) return json({ text: "Bildirimler bu kurulumda yok." });
     if (path === "/panel/found") return json(await ctx.pc.call("findstop"));
     return json({ text: findText(await ctx.pc.call("find")) });
+  }
+  if (path === "/panel/resume" && request.method === "POST") {
+    if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
+    const body = await request.json().catch(() => null);
+    if (!["save", "done"].includes(body?.action)) return json({ error: "Geçersiz işlem." }, 400);
+    const result = await ctx.pc?.call("resume", body).catch(() => null);
+    if (!result || (!result.error && !Object.hasOwn(result, "item"))) return json({ error: "Kayıt doğrulanamadı." }, 503);
+    return json(result, result.conflict ? 409 : result.error ? 400 : 200);
+  }
+  if (path === "/panel/welcome" && request.method === "POST") {
+    if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
+    if (!ctx.pc || await muted(ctx).catch(() => true)) return json({ show: false });
+    const result = await ctx.pc.call("welcome").catch(() => null);
+    return json({ show: result?.show === true });
   }
   if (path === "/panel/pc" && request.method === "POST") {
     if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
