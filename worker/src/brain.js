@@ -6,7 +6,7 @@ import { learnedRead, noteMiss } from "./hatalar.js";
 import { noteTurn } from "./tanima.js";
 import { ask, askJson, looseJson } from "./ai.js";
 import { mentionedLine, mentionedStop, splitLine, stopCode } from "./bus.js";
-import { WEEKDAYS, WEEKDAY_KEYS, dateKey, esc, fmtDateTime, listNumber, plain, stems, trParts, trToMs } from "./logic.js";
+import { PENDING_KEY, WEEKDAYS, WEEKDAY_KEYS, dateKey, esc, fmtDateTime, listNumber, plain, stems, trParts, trToMs } from "./logic.js";
 import { confirmMove, cancelDays, fitnessRequest, loadState } from "./fitness.js";
 import { loadMemory, matchNotes, noteCaption, noteData, noteLine, pickNotes } from "./memory.js";
 import { DISTRICTS } from "./pharmacy.js";
@@ -17,7 +17,7 @@ export const MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 export const SPEECH_MODEL = "@cf/openai/whisper-large-v3-turbo";
 export const VISION_MODEL = "@cf/meta/llama-4-scout-17b-16e-instruct";
 export const VISION_FALLBACK = "@cf/meta/llama-3.2-11b-vision-instruct";
-export const PENDING_KEY = "ai:pending";   // onay bekleyen iş
+export { PENDING_KEY };   // onay bekleyen iş (logic.js)
 export const HISTORY_KEY = "ai:history";   // son mesajlar: "onu 4'e al" gibi devam cümleleri ve sohbetin akışı için
 const PENDING_TTL = 10 * 60;
 const HISTORY_TTL = 24 * 60 * 60;   // bir gün yazılmazsa konuşma kendiliğinden sıfırlanır (/yeni ile hemen)

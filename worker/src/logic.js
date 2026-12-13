@@ -383,6 +383,8 @@ export function formatGrades(courses, assignmentsByCourse) {
 
 // Son mailler: mail ajanı (GitHub'da çalışır) gördüğü mailleri kısa hâlleriyle bu anahtara yazar.
 // Aynı ad Python tarafında da var: jarvis/recent_mail.py (KEY).
+// Onay bekleyen iş (brain.js resolvePending): sıradaki "evet" onu yapar. Mail tarihlerinin hatırlatma teklifi de buraya yazılır.
+export const PENDING_KEY = "ai:pending";
 export const MAIL_KEY = "mail:recent";
 export const INBOX_KEY = "panel:inbox";   // Canvas bildirimlerinin panele kuyruğu (jarvis/panel_inbox.py KEY ile aynı)
 const MAIL_LIST = 8;           // liste görünümünde gösterilen mail sayısı
