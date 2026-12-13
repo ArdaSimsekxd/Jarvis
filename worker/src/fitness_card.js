@@ -59,6 +59,7 @@ export const FITNESS_CARD = String.raw`
       return r.json();
     }
     function done(result) {
+      revealPanel(box,true);
       busy = false;
       head("Fitness");
       if (result.error) note(result.error);
@@ -89,7 +90,7 @@ export const FITNESS_CARD = String.raw`
       Object.keys(fitnessModes).forEach(function(m){
         btn(tabs,fitnessModes[m],function(){
           if (m === mode) return;
-          mode = m; picks = []; index = -1; focusDay = -1; selectDate(); draw();
+          mode = m; picks = []; index = -1; focusDay = -1; selectDate(); draw(); revealPanel(box,true);
         },m === mode);
       });
       var book = mode === "book", move = mode === "move", rows = data.bookings;
@@ -101,7 +102,7 @@ export const FITNESS_CARD = String.raw`
         note("Gün seç · Diğer günler için yana kaydır");
         var days = add(box,"div","fitDays"), current;
         data.days.forEach(function(d){
-          var b = btn(days,d.label.replace(" ","\n")+(picks.some(function(p){return p.date === d.date;})?" ✓":""),function(){date=d.date;draw();},date===d.date);
+          var b = btn(days,d.label.replace(" ","\n")+(picks.some(function(p){return p.date === d.date;})?" ✓":""),function(){date=d.date;draw();revealPanel(box,true);},date===d.date);
           if (date === d.date) current = b;
         });
         days.scrollLeft = current.offsetLeft - days.offsetLeft - days.clientWidth/3;
@@ -116,11 +117,11 @@ export const FITNESS_CARD = String.raw`
             if (move) { index=i; date=r.date; picks=[]; }
             else if (selected) picks=picks.filter(function(p){return p.index!==i;});
             else picks.push({index:i});
-            draw();
+            draw(); if (move) revealPanel(box,true);
           },selected,"fitRow").disabled = !move && !selected && picks.length>=3;
         });
         if (!shown) note(focusDay>=0 ? fitnessWeek[focusDay]+" için randevu bulunamadı." : "Yaklaşan randevun yok.");
-        if (focusDay>=0) btn(box,"Tüm günleri göster",function(){focusDay=-1;draw();},null,"fitRow");
+        if (focusDay>=0) btn(box,"Tüm günleri göster",function(){focusDay=-1;draw();revealPanel(box,true);},null,"fitRow");
         if (!shown || (move && index<0)) return;
       }
       var minutes = book ? 90 : move ? rows[index].minutes : 0;
@@ -164,11 +165,12 @@ export const FITNESS_CARD = String.raw`
     box.oncancel=function(e){ if (busy) e.preventDefault(); };
     head("Fitness"); note("Sitedeki randevularını kontrol ediyorum…");
     box.showModal();
+    revealPanel(box);
     var loading = box.firstChild;
     try { data = await request({action:"open"}); }
     catch(e) { data = {error:"Randevular yüklenemedi."}; }
     if (!box.open || box.firstChild!==loading) return;
     if (data.error) return done(data);
-    selectDate(); draw();
+    selectDate(); draw(); revealPanel(box);
   }
 `;

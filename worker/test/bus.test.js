@@ -533,7 +533,8 @@ test("durak kartında geç gelen liste yeni seçimi ezmez, hat tarifesi ve geri 
   const box=el("dialog"),post=cardPost(fakeCtx());
   let release;
   const pending=new Promise(resolve=>{release=resolve;});
-  const sandbox={el,$:()=>box,location:{search:""},key:"test",drawing:false,
+  const reveals=[];
+  const sandbox={revealPanel:(node,quick)=>reveals.push(!!quick),el,$:()=>box,location:{search:""},key:"test",drawing:false,
     fetch:async(url,opts)=>{
       assert.equal(url,"/panel/bus");
       const body=JSON.parse(opts.body);
@@ -542,6 +543,7 @@ test("durak kartında geç gelen liste yeni seçimi ezmez, hat tarifesi ve geri 
     }};
   vm.runInNewContext(BUS_CARD,sandbox);
   sandbox.busBubble(el("div"),"🚌 Durak seç");
+  assert.deepEqual(reveals,[false]);
   function flat(n){return [n,...n.children.flatMap(flat)];}
   const find=t=>flat(box).find(n=>n.text===t);
   const row=()=>flat(box).find(n=>n.cls==="busRow");
@@ -555,10 +557,12 @@ test("durak kartında geç gelen liste yeni seçimi ezmez, hat tarifesi ve geri 
   release();
   await settle();
   assert.ok(find("5 dk · 13:17"));
+  assert.ok(reveals.includes(true));
   row().onclick();
   await settle();
   assert.ok(find("Hat uçlarından kalkış saatleri"));
   find("‹ Yaklaşan otobüsler").onclick();
   await settle();
   assert.ok(find("5 dk · 13:17"));
+  assert.ok(reveals.includes(true));
 });

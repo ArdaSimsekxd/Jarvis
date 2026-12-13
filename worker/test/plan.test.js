@@ -69,7 +69,8 @@ function ui(){
   });
   const $=k=>{if(!nodes.has(k))nodes.set(k,el("div"));return nodes.get(k);};
   const fmt=opts=>new Intl.DateTimeFormat("tr-TR",{timeZone:"Europe/Istanbul",...opts});
-  const sandbox={$,el,key:"test",core:{signal:v=>signals.push(v)},fTime:fmt({hour:"2-digit",minute:"2-digit"}),fDay:fmt({day:"numeric"}),fDate:fmt({weekday:"long"}),
+  const reveals=[];
+  const sandbox={revealPanel:(node,quick)=>reveals.push(quick),$,el,key:"test",core:{signal:v=>signals.push(v)},fTime:fmt({hour:"2-digit",minute:"2-digit"}),fDay:fmt({day:"numeric"}),fDate:fmt({weekday:"long"}),
     fetch:async(url,opts)=>request(opts.body?JSON.parse(opts.body):undefined)};
   vm.runInNewContext(GUN_SCRIPT,sandbox);
   const flat=n=>[n,...n.children.flatMap(flat)];
@@ -77,17 +78,19 @@ function ui(){
   const click=t=>{const n=all().find(n=>n.text===t && n.onclick);assert.ok(n,t);n.onclick();};
   const refresh=(now=at)=>sandbox.dayUI.refresh({week,planner:{rev:0,items:[],marks:[]},canvas:true,now});
   refresh();
-  return {$,all,click,signals,refresh};
+  return {$,all,click,signals,refresh,reveals};
 }
 const settle=()=>new Promise(setImmediate);
 test("haftada boş aralıktan form açılır, düzenleme sırasında yenileme taslağı korur, sonuç Günüm'de görünür",async()=>{
-  const {$,all,click,refresh,signals}=ui();
+  const {$,all,click,refresh,signals,reveals}=ui();
   $("weekNow").onclick();
   const gap=all().find(n=>n.cls==="dpGap");
   assert.ok(gap);gap.onclick();
+  assert.equal(reveals.length,2);
   const fields=all().filter(n=>n.tag==="input");
   fields[0].value="Kitap oku";
   refresh();
+  assert.equal(reveals.length,2);
   assert.equal(fields[0].value,"Kitap oku");
   all().find(n=>n.tag==="form").onsubmit({preventDefault(){}});
   await settle();

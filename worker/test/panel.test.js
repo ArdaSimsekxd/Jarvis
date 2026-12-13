@@ -1,3 +1,4 @@
+import { PARTICLE_PAGES } from "../src/parcacik.js";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import vm from "node:vm";
@@ -1402,4 +1403,51 @@ test("hızlı işlemler fitness ve ulaşım kartlarını mesaj göndermeden aça
   }
   assert.deepEqual(posts, [["/panel/fitness", { action: "open" }], ["/panel/bus", { action: "saved" }]]);
   assert.equal(page.el("chatInput").value, "Yarım kalan mesajım");
+});
+
+test("parçacıklar açık pencerenin üstünde çizilir ve kapatınca tuval geri döner", () => {
+  const start = PANEL_HTML.indexOf("var core = (function");
+  const end = PANEL_HTML.indexOf("  })();", start) + 7;
+  const queue = [], motion = {matches:false};
+  let points = 0, animations = 0;
+  const host = {
+    classList:{add(){},contains(){return false;}}, addEventListener(){},
+    appendChild(n){n.parentNode=this;},
+  };
+  const box = {
+    ...host, tagName:"DIALOG", isConnected:true, open:true,
+    getBoundingClientRect:()=>({left:20,top:100,right:370,bottom:700,width:350,height:600}),
+    animate(){animations++;}, children:[{animate(){animations++;}}],
+  };
+  const ctx = {
+    setTransform(){}, clearRect(){},
+    fillRect(x,y){assert.ok(Number.isFinite(x+y)); points++;},
+  };
+  const canvas = {parentNode:host, getContext:()=>ctx};
+  const env = {
+    $:id=>id.endsWith("Cv") ? canvas : host, wide:()=>false, setTimeout(){},
+    document:{body:host,createElement:()=>({}),querySelector:()=>box.open?box:null,querySelectorAll:()=>[box]},
+    window:{innerWidth:390,innerHeight:844,matchMedia:()=>motion,requestAnimationFrame:fn=>queue.push(fn)},
+  };
+  vm.runInNewContext(PANEL_HTML.slice(start,end)+";"+PARTICLE_PAGES,env);
+  const step = t=>queue.splice(0).forEach(fn=>fn(t));
+  env.revealPanel(box);
+  env.revealPanel(box,true);
+  assert.equal(queue.length,1);
+  for(let t=0;t<=400;t+=40) step(t);
+  assert.equal(animations,2);
+  assert.ok(points>200);
+  assert.equal(canvas.parentNode,box);
+  canvas.parentNode=null;
+  step(440);
+  assert.equal(canvas.parentNode,box);
+  box.open=false;
+  step(480);
+  assert.equal(canvas.parentNode,host);
+  for(let t=520;t<=2200;t+=40) step(t);
+  assert.equal(queue.length,0);
+  box.open=true;
+  motion.matches=true;
+  env.revealPanel(box);
+  assert.equal(queue.length,0);
 });

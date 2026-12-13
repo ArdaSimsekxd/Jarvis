@@ -1,3 +1,4 @@
+import { PARTICLE_PAGES } from "./parcacik.js";
 import { GUN_SCRIPT, GUN_STYLE } from "./gun_paneli.js";
 import { BUS_CARD, BUS_STYLE } from "./bus_card.js";
 import { FITNESS_STYLE, FITNESS_CARD } from "./fitness_card.js";
@@ -68,6 +69,7 @@ a:hover { text-decoration-color: var(--sig); }
 svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes fade { from { opacity: 0; } }
+@media (prefers-reduced-motion: no-preference) { dialog[open]::backdrop { animation: fade .32s ease; } }
 @keyframes rise { from { opacity: 0; transform: translateY(12px); } }
 @keyframes drop { from { opacity: 0; transform: translateY(-8px) scale(.98); } }
 @keyframes grow { from { transform: scaleX(0); } }
@@ -326,7 +328,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
   border: 1px solid var(--sig-line); background: rgba(255, 48, 64, .035);
   transition: left var(--dur) var(--morph), top var(--dur) var(--morph), width var(--dur) var(--morph), height var(--dur) var(--morph), opacity .3s var(--ease) .42s; }
 /* Jarvis'ten kutulara uçan parçacıkların tuvali (tıklamaları engellemez) */
-.beams { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 44; pointer-events: none; }
+.beams { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 95; pointer-events: none; }
 .morph::after { content: ""; position: absolute; inset: -2px;
   background: linear-gradient(var(--sig), var(--sig)) left top / 14px 2px no-repeat, linear-gradient(var(--sig), var(--sig)) left top / 2px 14px no-repeat,
     linear-gradient(var(--sig), var(--sig)) right top / 14px 2px no-repeat, linear-gradient(var(--sig), var(--sig)) right top / 2px 14px no-repeat,
@@ -1268,6 +1270,10 @@ ${GUN_STYLE}
     function ease(t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
     function at2(q, t) { var u = 1 - t; return [u * u * q.ax + 2 * u * t * q.cx + t * t * q.bx, u * u * q.ay + 2 * u * t * q.cy + t * t * q.by]; }
     function beamFrame(now) {
+      // showModal tarayıcının en üst katmanına çıkar. Aynı tuvali açık pencereye taşı.
+      // İçerik değişiminde textContent tuvali de kaldırabilir, sonraki karede yeniden bağla.
+      var layer = document.querySelector && document.querySelector("dialog[open]") || document.body;
+      if (bc.parentNode !== layer && layer.appendChild) layer.appendChild(bc);
       var dt = bLast ? Math.min(50, now - bLast) : 16, w = window.innerWidth, h = window.innerHeight, d = Math.min(2, window.devicePixelRatio || 1);
       bLast = now;
       if (bc.width !== Math.round(w * d) || bc.height !== Math.round(h * d)) { bc.width = Math.round(w * d); bc.height = Math.round(h * d); }
@@ -1305,7 +1311,12 @@ ${GUN_STYLE}
       beams = beams.filter(function (b) { return !b.gone; });
       dust = dust.filter(function (f) { return !f.gone; });
       if (beams.length || dust.length || fB && now < fEnd) window.requestAnimationFrame(beamFrame);
-      else { bRun = false; bg.setTransform(1, 0, 0, 1, 0, 0); bg.clearRect(0, 0, bc.width, bc.height); }
+      else {
+        bRun = false;
+        bg.setTransform(1, 0, 0, 1, 0, 0);
+        bg.clearRect(0, 0, bc.width, bc.height);
+        if (bc.parentNode !== document.body && document.body.appendChild) document.body.appendChild(bc);
+      }
     }
     // Jarvis'in kenarından, hedefe dönük yarım daireden çıkan noktalar
     function rim(tx, ty) {
@@ -1342,7 +1353,7 @@ ${GUN_STYLE}
     function inside(r, pad) { return [r.left + pad + Math.random() * (r.width - 2 * pad), r.top + pad + Math.random() * (r.height - 2 * pad)]; }
     // list: [başlangıç, varış] çiftleri. inward: belirip yerine oturur, stay ms kalır, sonra söner; değilse yol boyunca söner.
     // spread: parçacıkların en geç kaç ms sonra yola çıkacağı; base: yol süresi (verilmezse içe 380, dışa 520 ms ve üstü)
-    function scatter(list, inward, stay, spread, base) {
+    function scatter(list, inward, stay, spread, base, frame) {
       if (!bg || !list.length) return;
       var end = 0, parts = list.map(function (p) {
         var A = p[0], B = p[1], dx = B[0] - A[0], dy = B[1] - A[1], len = Math.sqrt(dx * dx + dy * dy) || 1, bend = (Math.random() - 0.5) * 0.6 * len;
@@ -1351,7 +1362,7 @@ ${GUN_STYLE}
         end = Math.max(end, q.delay + q.dur);
         return q;
       });
-      dust.push({ parts: parts, age: 0, inward: inward, stay: stay, end: end + (inward ? stay + 360 : 0) });
+      dust.push({ frame:frame, parts: parts, age: 0, inward: inward, stay: stay, end: end + (inward ? stay + 360 : 0) });
       runBeams();
     }
     function drawDust(dt) {
@@ -1416,11 +1427,18 @@ ${GUN_STYLE}
       },
       // Bilgisayarda bölüm sağda yoktan var olur (r: bölümün kutusu, bar: üst şeridin yüksekliği).
       // quick: bir bölümden ötekine geçerken; çerçeve zaten açık, daha az parçacıkla yeniden kurulur.
-      make: function (r, bar, quick) {
-        if (!bg || !r || !(r.width > 0)) return;
-        var m = mid(r), list = edges(r, bar, quick ? 11 : 7).map(function (p) { return [inside(r, 24), p]; });
+      make: function (r, bar, quick, framed) {
+        if (gentle || !bg || !r || !(r.width > 0)) return;
+        var gap = quick ? 11 : 7, pts = edges(r, bar, gap);
+        if (framed) {
+          seg(pts, r.left, r.top + 1, r.right, r.top + 1, gap);
+          seg(pts, r.left, r.bottom - 1, r.right, r.bottom - 1, gap);
+          // Hızlı sekme değişimlerinde önceki çerçeveler yeni içeriğin üstünde kalmasın.
+          dust = dust.filter(function(f){return !f.frame;});
+        }
+        var m = mid(r), list = pts.map(function (p) { return [inside(r, 24), p]; });
         for (var k = 0; k < (quick ? 0 : 90); k++) { var B = inside(r, 50); list.push([[B[0] + (Math.random() - 0.5) * 80, B[1] + (Math.random() - 0.5) * 80], B]); }
-        scatter(list, true, quick ? 120 : 260, quick ? 90 : 200);
+        scatter(list, true, quick ? 120 : 260, quick ? 90 : 200, quick && framed ? 210 : 0, framed);
         // Jarvis önce basılan kutuya uzanır, hemen ardından sağa döner ve parlar: bölümü o kuruyor
         setTimeout(function () { lookAt(m[0], m[1], true); hold = 75; flash = Math.max(flash, 0.35); }, quick ? 0 : 140);
       },
@@ -1466,6 +1484,7 @@ ${GUN_STYLE}
 
   // ---------- panel: Jarvis'in altındaki gösterge ızgarası. Her hücre kendi bölümünü açar ----------
   // Değer değişince rakam bir kez titreşir (ekran tazelenmesi gibi); değişmeyen değer kıpırdamaz.
+${PARTICLE_PAGES}
   var lastData = null, KINDS = { tarih: "Tarih", hatirlatma: "Hatırlatma", fitness: "Fitness" };
   function put(id, text, cls) {
     var n = $(id), t = String(text), was = n.textContent;
@@ -1550,6 +1569,7 @@ ${GUN_STYLE}
     this.setAttribute("aria-expanded", String(open));
     this.textContent = open ? "Yalnızca dersleri göster" : "Gün akışını göster";
     if (lastData) renderFlow(lastData);
+    revealPanel($(open ? "dayFlow" : "lessons"),true);
   };
 
   function renderFlow(data) {
@@ -1843,6 +1863,7 @@ ${GUN_STYLE}
       $("aniDay").value = today; $("aniDay").max = today;
       $("aniCap").value = "";
       $("aniForm").classList.remove("hidden");
+      revealPanel($("aniForm"),true);
       $("aniState").textContent = "";
       aniWarn();
       aniList().then(aniWarn).catch(function () {});
@@ -2015,6 +2036,7 @@ ${GUN_STYLE}
       var target = days.length ? days.length : 1;
       bk.cur = 0;
       $("book").classList.remove("hidden"); $("book").classList.add("show");
+      revealPanel($("stage"));
       soundLabel();
       layout();
       // Kapak açılır ve defter en son sayfadan başlar: kapağın altına son sayfa konur
@@ -2157,15 +2179,15 @@ ${GUN_STYLE}
     box.appendChild(el("div", "mailtext", m.text || "(Bu mailde yazı yok.)"));
     if (m.files && m.files.length) box.appendChild(el("div", "sub", "Ek: " + m.files.join(", ")));
   }
-  function openMail(m, box, btn) {
-    if (mailBody[m.id]) { fillMail(box, mailBody[m.id]); btn.textContent = "KISALT"; return; }
+  function openMail(m, box, btn, entering) {
+    if (mailBody[m.id]) { fillMail(box, mailBody[m.id]); btn.textContent = "KISALT"; if (entering) revealPanel(box,true); return; }
     btn.disabled = true; btn.textContent = "…";
     fetch("/panel/mail?id=" + encodeURIComponent(m.id), { headers: { Authorization: "Bearer " + key }, cache: "no-store" })
       .then(function (res) { return res.json().then(function (d) { if (!res.ok) throw new Error(d.error || ""); return d.mail; }); })
       .then(function (full) {
         mailBody[m.id] = full;
         btn.disabled = false;
-        if (mailOpen[m.id]) { fillMail(box, full); btn.textContent = "KISALT"; }
+        if (mailOpen[m.id]) { fillMail(box, full); btn.textContent = "KISALT"; if (entering) revealPanel(box,true); }
       })
       .catch(function (err) {
         mailOpen[m.id] = false; btn.disabled = false; btn.textContent = "DEVAMINI GÖSTER";
@@ -2190,7 +2212,7 @@ ${GUN_STYLE}
         b.type = "button";
         b.addEventListener("click", function () {
           mailOpen[m.id] = !mailOpen[m.id];
-          if (mailOpen[m.id]) return openMail(m, body, b);
+          if (mailOpen[m.id]) return openMail(m, body, b, true);
           body.textContent = "";
           if (m.preview) body.appendChild(el("div", "mailpre", m.preview));
           b.textContent = "DEVAMINI GÖSTER";
@@ -2299,6 +2321,7 @@ ${GUN_SCRIPT}
     if (view === "s-profile") clearProfile();
     $("app").classList.add("hidden");
     $("gate").classList.remove("hidden", "wait");
+    revealPanel($("gate"));
     if (text) $("gateText").textContent = text;
   }
   // Anahtar kayıtlıyken bağlantı hatası giriş sayılmaz: kod sorulmaz, sayfa kendiliğinden yeniden dener.
@@ -2441,7 +2464,7 @@ ${BUS_CARD}
     if (sys.open && (!sys.contains(t) || t.closest(".syspanel button:not(.keep)"))) sys.open = false;
   });
   document.addEventListener("keydown", function (ev) {
-    if (ev.key !== "Escape" || !$("book").classList.contains("hidden")) return;
+    if (ev.key !== "Escape" || document.querySelector("dialog[open]") || !$("book").classList.contains("hidden")) return;
     if ($("sys").open) $("sys").open = false;
     else if (view !== "chat") back();
   });
@@ -2482,6 +2505,8 @@ ${BUS_CARD}
         if (r) core.make(r, v === "log" ? 0 : sh.querySelector(".sheetbar").offsetHeight, !!same);
         return;
       }
+      if (v !== "chat") revealPanel(sh,from !== "chat");
+      else if (!lessMotion || !lessMotion.matches) core.unmake(sh.getBoundingClientRect());
       if (from === "chat") {
         var box = cellOf(v);
         sh.style.transition = "none";
@@ -2685,6 +2710,7 @@ ${BUS_CARD}
     mode = m;
     if (mode === "panel") maybeWelcome();
     document.body.setAttribute("data-mode", m);
+    if (!wide()) revealPanel($("home").parentElement,true);
     $("mPanel").classList.toggle("on", m === "panel");
     $("mTalk").classList.toggle("on", m === "konusma");
     if (m === "konusma") { $("mTalk").classList.remove("unread"); stick = true; keepBottom(); } else core.wake();
@@ -3592,8 +3618,10 @@ ${BUS_CARD}
         clearTimeout(retryTimer);
         retryWait = 2000;
         $("gate").classList.add("hidden");
+        var entering = $("app").classList.contains("hidden");
         $("app").classList.remove("hidden");
         render(data);
+        if (entering && !noticeLink && !fitnessLink && !busLink) revealPanel($("home").parentElement);
         online(true);
         if (noticeLink) {
           noticeLink=false;

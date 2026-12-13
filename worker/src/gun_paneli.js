@@ -110,15 +110,17 @@ export const GUN_SCRIPT = String.raw`
       var token=alarms.map(function(x){return x.id;}).join("|");
       if(token && lastAlarm!==token) core.signal("alert");
       lastAlarm=token;
-      if(box.open===true && !editing && !busy && (page!=="alerts" || updated)) draw();
+      if(box.open===true && !editing && !busy && (page!=="alerts" || updated)) draw(null);
     }
     function open(view){
       if(!data) return;
       page=view; day=0; editing=false;
-      if(!box.open) box.showModal();
-      draw();
+      var switching=box.open;
+      if(!switching) box.showModal();
+      draw(switching);
     }
-    function draw(){
+    function draw(quick=true){
+      if(quick!==null) revealPanel(box,quick);
       epoch++; editing=false; currentRev=state && state.rev;
       box.textContent=""; box.scrollTop=0;
       var head=add(box,"div","dpTop"), line=add(head,"div","dpBar");
@@ -203,6 +205,7 @@ export const GUN_SCRIPT = String.raw`
       note("Bitti işareti yalnız Jarvis’te görünür. Ders, teslim, randevu ve hatırlatma kayıtlarını değiştirmez.");
     }
     function editor(x,at,title,duration){
+      revealPanel(box,true);
       editing=true;
       var length=duration || (x ? x.end-x.at : 30*MIN);
       area.textContent=""; status.textContent=""; box.scrollTop=0;
@@ -282,7 +285,7 @@ export const GUN_SCRIPT = String.raw`
       area.textContent="";
       var tabs=add(area,"div","dpBar");
       [false,true].forEach(function(v){
-        button(tabs,v?"Akşam":"Sabah",function(){summary(v);}).setAttribute("aria-pressed",String(v===pm));
+        button(tabs,v?"Akşam":"Sabah",function(){summary(v);revealPanel(box,true);}).setAttribute("aria-pressed",String(v===pm));
       });
       var today=items(0), done=today.filter(function(x){return x.done;}), remaining=today.filter(function(x){return !x.done;});
       note(pm?"Günün kapanışı":"Güne başlangıç");

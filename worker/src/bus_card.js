@@ -71,6 +71,7 @@ export const BUS_CARD = String.raw`
       } catch(e) {data={error:"Bağlantı kurulamadı."};}
       if (!valid(id)) return;
       pane.textContent="";
+      revealPanel(box,true);
       if (data.error) {
         if (back) button(pane,"‹ Geri",back);
         note(data.error);
@@ -93,7 +94,7 @@ export const BUS_CARD = String.raw`
       request(body,function(data){
         var stops=data.stops;
         function list(){
-          reset();
+          reset(); revealPanel(box,true);
           if (!stops.length) {
             note(body.action==="saved" ? "Kayıtlı durağın yok. Örneğin AGÜ veya 7548 yazarak ara." :
               body.action==="near" ? "Yakında bilinen durak yok. Tabeladaki numarayı ara." : "Durak bulunamadı. Başka bir ad veya numara dene.");
@@ -153,6 +154,7 @@ export const BUS_CARD = String.raw`
       },back);
     }
     box.showModal();
+    revealPanel(box);
     browse(query ? {action:"search",query:query} : {action:"saved"});
   }
 `;
