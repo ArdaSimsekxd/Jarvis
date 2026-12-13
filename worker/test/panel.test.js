@@ -1375,3 +1375,31 @@ test("küre küçük ve büyük tuvalde canlı parçacıklarla çizilir, geçiş
     assert.equal(queue.length, 0);
   }
 });
+
+test("hızlı işlemler fitness ve ulaşım kartlarını mesaj göndermeden açar", async () => {
+  const { ctx } = panelCtx();
+  const posts = [];
+  const page = runPage({
+    stored: "dogru-anahtar",
+    fetch: async (url, opts) => {
+      if (["/panel/fitness", "/panel/bus", "/panel/chat"].includes(url) && opts?.method === "POST") {
+        posts.push([url, JSON.parse(opts.body)]);
+        return Response.json(url === "/panel/bus" ? { stops: [] } : { error: "Bağlantı yok" });
+      }
+      return handlePanel(new Request("https://jarvis.test" + url, opts), ctx, SRC);
+    },
+  });
+  await settle();
+  page.el("chatInput").value = "Yarım kalan mesajım";
+  for (const [button, id] of [["fitnessNow","fitnessCard"], ["transportNow","busCard"]]) {
+    const dialog = page.el(id);
+    dialog.open = false;
+    dialog.showModal = () => { dialog.open = true; };
+    page.el(button).listeners.click[0]();
+    assert.equal(dialog.open, true);
+    await settle();
+    dialog.open = false;
+  }
+  assert.deepEqual(posts, [["/panel/fitness", { action: "open" }], ["/panel/bus", { action: "saved" }]]);
+  assert.equal(page.el("chatInput").value, "Yarım kalan mesajım");
+});
