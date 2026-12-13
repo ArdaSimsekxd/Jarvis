@@ -1,3 +1,4 @@
+import { changePlans, readPlans } from "./plan.js";
 import { pickerState } from "./fitness_picker.js";
 // Bilgisayarı yöneten Jarvis. Windows'ta arka planda çalışan küçük program (pc/jarvis_pc.py), bu dosyadaki
 // Durable Object'e (PcHub) WebSocket ile bağlanır. Bot bir iş gönderir, program yapar ve sonucu yazar.
@@ -306,6 +307,11 @@ export class PcHub {
   // Botun kendi çağrıları (dışarıdan erişilemez: worker yalnızca /pc/pair, /pc/connect ve /pc/upload'ı buraya yönlendirir)
   async internal(op, body) {
     const storage = this.state.storage;
+    if (op === "plans") {
+      const result = await changePlans(storage, body, Date.now());
+      if (result.planner) this.broadcast({tip:"yenile"});
+      return result;
+    }
     if (op === "fitnessPicker") return pickerState(storage, body);
     if (op === "goal") return changeGoal(storage, body);
     if (op === "resume") {
@@ -471,7 +477,8 @@ export class PcHub {
       const day = dateKey(Date.now());
       const welcome = paired && online && await storage.get("pcStartDay") === day && await storage.get("pcWelcomeDay") !== day;
       const resume = body?.resume ? { resume: (await storage.get(RESUME_KEY)) ?? null } : {};
-      return { paired, online, ...resume, ...(welcome ? { welcome: true } : {}) };
+      const plans = body?.plans ? {planner:await readPlans(storage,Date.now())} : {};
+      return { paired, online, ...plans, ...resume, ...(welcome ? { welcome: true } : {}) };
     }
     if (op === "send") {
       if (!(await storage.get("token"))) return { paired: false };

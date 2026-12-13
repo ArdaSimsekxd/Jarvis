@@ -90,3 +90,21 @@ export async function cmdIslemler(args, ctx) {
   if (mode !== "son" && (more || lines.length > limit)) result.push("Yalnızca en yeni kayıtlar gösteriliyor.");
   return ["🗂 <b>" + title + "</b>", ...result].join("\n\n");
 }
+
+// Bildirim merkezi, aynı toplu işlemdeki bütün seansları ayrı gösterir.
+export async function panelActivity(ctx) {
+  const page = await ctx.kv.list({ prefix: PREFIX, limit: 25 });
+  const events = [];
+  for (const {metadata} of page.keys) {
+    const {at,rows} = metadata ?? {};
+    if (!validTime(at) || at>ctx.now || ctx.now-at>=86400000 || !Array.isArray(rows)) continue;
+    for (const row of rows) {
+      if (!Array.isArray(row)) continue;
+      const [kind,status,slot] = row;
+      if (!known(kind,status)) continue;
+      events.push({at,title:KINDS[kind],result:RESULTS[status],ok:status==="ok",problem:problems.has(status),
+        ...(validTime(slot) ? {slot} : {})});
+    }
+  }
+  return events.slice(0,25);
+}

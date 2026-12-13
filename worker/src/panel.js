@@ -1,3 +1,5 @@
+import { weekEvents } from "./plan.js";
+import { panelActivity } from "./islemler.js";
 import { busCard } from "./bus.js";
 import { fitnessPicker } from "./fitness_picker.js";
 // Jarvis paneli: Jarvis'in bildiği her şeyi tek ekranda gösteren, Iron Man tarzı sayfa.
@@ -196,7 +198,7 @@ export function dayFlow(lessons, fitness, reminders, homework, now) {
 
 async function cached(ctx, name, ttl, make) {
   const hit = await ctx.cache?.get(name).catch(() => null);
-  if (hit) return hit;
+  if (hit && (name !== "data" || hit.weekDay === dateKey(ctx.now))) return hit;
   const value = await make();
   if (value !== undefined && value?.ok !== false) await ctx.cache?.put(name, value, ttl).catch(() => {});
   return value;
@@ -234,7 +236,10 @@ export async function buildPanel(ctx, src) {
     const ani = aniSummary(await loadAni(ctx.kv), now);
     const fitness = fitnessBookings(fit, now);   // siteden elle alınanlar dahil
     const p = trParts(now);
+    const week = weekEvents({schedule:ctx.schedule,names,fitness:fitnessBookings(fit,trToMs(p.y,p.m,p.d)-1,7),
+      reminders,notes:mem.notes}, now);
     return {
+      week, weekDay:dateKey(now),
       lessons: lessonDays(ctx.schedule, now, names),
       dayFitness: fitnessBookings(fit, trToMs(p.y, p.m, p.d) - 1, 1).map(({ startMs, endMs }) => ({ startMs, endMs })),
       upcoming: upcomingItems({ notes: mem.notes, reminders, fitness }, now),
@@ -248,12 +253,14 @@ export async function buildPanel(ctx, src) {
     };
   });
 
-  const pcPart = ctx.pc ? ctx.pc.call("status", { resume: true }).catch(() => null) : Promise.resolve(null);
-  const [canvas, { dayFitness = [], ...data }, pc] = await Promise.all([canvasPart, dataPart, pcPart]);
+  const pcPart = ctx.pc ? ctx.pc.call("status", { resume: true, plans:true }).catch(() => null) : Promise.resolve(null);
+  const [canvas, { dayFitness = [], weekDay, ...data }, pc] = await Promise.all([canvasPart, dataPart, pcPart]);
   return {
     now, greeting: greeting(now), v: PANEL_VERSION,
     homework: canvas.homework, canvas: canvas.ok,
     ...data,
+    planner:pc?.planner ?? null,
+    week:[...(data.week ?? []),...weekEvents({homework:canvas.homework},now)].sort((a,b)=>a.at-b.at),
     ...(pc && Object.hasOwn(pc, "resume") ? { resume: pc.resume } : {}),
     dayFlow: dayFlow(data.lessons.today, dayFitness, data.reminders, canvas.homework, now),
     mails: mergeMailCards(data.mails, canvas.ann),
@@ -624,6 +631,19 @@ export async function handlePanel(request, ctx, src) {
     const body = await request.json().catch(() => ({}));
     const ok = src.dropReminder ? await src.dropReminder(String(body.key ?? "")) : false;
     return json({ ok }, ok ? 200 : 400);
+  }
+  if (path === "/panel/plans" && request.method === "POST") {
+    if (!(await authorized(request,ctx.kv))) return json({error:"yetkisiz"},401);
+    if (!ctx.pc) return json({error:"Plan kaydı kullanılamıyor."},503);
+    const body = await request.json().catch(()=>null);
+    if (!body || !Number.isSafeInteger(body.rev)) return json({error:"Geçersiz plan."},400);
+    const result = await ctx.pc.call("plans",body).catch(()=>({error:"Planın kaydedildiğini doğrulayamadım. Paneli yenile."}));
+    return json(result,result.conflict ? 409 : result.error ? 400 : 200);
+  }
+  if (path === "/panel/activity" && request.method === "GET") {
+    if (!(await authorized(request,ctx.kv))) return json({error:"yetkisiz"},401);
+    try { return json({events:await cached(ctx,"panelActivity",60,()=>panelActivity(ctx))}); }
+    catch { return json({error:"İşlem geçmişi alınamadı."},503); }
   }
   if (path === "/panel/bus" && request.method === "POST") {
     if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
