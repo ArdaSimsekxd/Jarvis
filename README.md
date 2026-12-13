@@ -331,6 +331,8 @@ Adım, sen değiştirene veya bitirene kadar Jarvis’in ortak deposunda kalır.
 
 ## Günlük plan
 
+Saatin altındaki **Fitness** düğmesi randevu kartını, **Ulaşım** düğmesi ise kayıtlı durakları ve otobüs aramasını açar. Kartları açmak mesaj taslağını değiştirmez. Konum yalnızca **Yakınımdakiler** seçildiğinde istenir.
+
 Panelde saatin altındaki **Şimdi ne yapayım?** düğmesine dokun, `/simdi` yaz veya “30 dakikam var, ne önerirsin?” diye sor. `/simdi 30` da aynı işi yapar. 1–180 dakika belirtebilirsin. Jarvis bir seferde en fazla 45 dakika önerir. Ders ve fitness öncesinde 10 dakika, hatırlatma ve teslim öncesinde 5 dakika pay bırakır. Uygun süre 10 dakikanın altındaysa yeni iş önermez.
 
 Önce devam eden ders ve randevulara, sonra yedi gün içindeki en yakın teslime, ardından Kaldığım yer kaydına ve son olarak Aklımda listesinin ilk maddesine bakar. Eksik kaynak varsa boş zaman varsaymaz. Öneri kayıtlı programa dayanır. İş, yol ve diğer kişisel planların kayıtlı değilse onları hesaba katamaz. Takvimi değiştirmez ve otomatik bildirim başlatmaz.

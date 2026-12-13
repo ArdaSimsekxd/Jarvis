@@ -191,7 +191,14 @@ body[data-mode=panel] .log { transform: translateX(24%); }
 /* Telefonda bölüm açılınca panel geride hafifçe küçülür ve kararır */
 body[data-mode=panel][data-view=sheet] .home { transform: scale(.95); opacity: .25; }
 .hero { flex: 0 0 auto; padding: 14px 16px 14px; text-align: center; }
-#guideNow { margin-top: 10px; color: var(--sig); border-color: var(--sig-line); }
+.quickActions { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.quickActions .mini { color: var(--sig); border-color: var(--sig-line); }
+.quickActions .mini:hover, .quickActions .mini:focus-visible { background: var(--sig-dim); border-color: var(--sig); }
+@media (pointer: coarse) { .quickActions .mini { min-height: 44px; } }
+@media (max-width: 410px) {
+  .quickActions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 280px; margin-inline: auto; }
+  .quickActions #guideNow { grid-column: 1 / -1; }
+}
 .greet { margin: 12px 0 2px; font: 300 21px/1.25 var(--sans); letter-spacing: -.005em; animation: rise .7s var(--out) both .15s; }
 .date { font: 600 12px var(--hud); letter-spacing: .18em; text-transform: uppercase; color: var(--text-3); animation: rise .7s var(--out) both .22s; }
 /* Izgara: hücreler arasındaki 1 piksellik boşluktan alttaki çizgi rengi görünür; boş kalan yüksekliği doldurur */
@@ -534,7 +541,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
   .cstate { transition: color .3s var(--ease), filter .5s var(--ease); }
   body.jmove .halo, body.jmove .cstate { filter: opacity(0); transition: none; }
   #welcomeCard { max-height: 22vh; overflow-y: auto; }
-  body[data-side] #welcomeCard, body[data-side] #guideNow { visibility: hidden; }
+  body[data-side] #welcomeCard, body[data-side] .quickActions { visibility: hidden; }
   body[data-side] .greet, body[data-side] .date { filter: opacity(0); transition: filter .2s var(--ease); }
   .sheet { left: 0; right: var(--sidew); background: var(--side); border-right: 1px solid var(--line-2); box-shadow: 24px 0 48px rgba(0, 0, 0, .3); }
   body[data-sheet=r] .sheet { left: var(--sidew); right: 0; border-right: 0; border-left: 1px solid var(--line-2); box-shadow: -24px 0 48px rgba(0, 0, 0, .3); }
@@ -635,7 +642,11 @@ ${BUS_STYLE}
           <div id="welcomeTask"></div>
           <div id="welcomeEvent"></div>
         </aside>
-        <button class="mini" id="guideNow" type="button">Şimdi ne yapayım?</button>
+        <div class="quickActions" role="group" aria-label="Hızlı işlemler">
+          <button class="mini" id="guideNow" type="button">Şimdi ne yapayım?</button>
+          <button class="mini" id="fitnessNow" type="button" aria-haspopup="dialog" aria-controls="fitnessCard">Fitness</button>
+          <button class="mini" id="transportNow" type="button" aria-haspopup="dialog" aria-controls="busCard">Ulaşım</button>
+        </div>
       </div>
       <div class="deck" id="deck">
         <button type="button" class="cell w4" data-go="s-bugun"><span class="lab" id="kDersLab">Sıradaki ders</span><span class="big dim" id="kDers">--:--</span><span class="csub" id="kDersSub"></span></button>
@@ -3331,6 +3342,8 @@ ${BUS_CARD}
       })
       .then(function () { pending--; });
   }
+  $("fitnessNow").addEventListener("click", function () { openFitness("book", -1); });
+  $("transportNow").addEventListener("click", function () { openBus(""); });
   $("guideNow").addEventListener("click", function () {
     var b = $("guideNow"), text = "Şimdi ne yapayım?";
     if (b.disabled) return;
