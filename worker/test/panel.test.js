@@ -1486,7 +1486,7 @@ test("panel: bilgisayarda pencere açılınca Jarvis sağa geçer, kapanınca pe
   assert.match(PANEL_HTML, /body\[data-side=l\] dialog:is\(#dayPanel, #busCard, #fitnessCard\) \{ right: var\(--sidew\); \}/, "pencere Jarvis'in sütununu örtmez");
 });
 
-async function browserPush({expired=false,changed=false,blocked=false,permission="granted",unauthorized=false,live=false,recover=false}={}) {
+async function browserPush({expired=false,changed=false,blocked=false,permission="granted",unauthorized=false,live=false,recover=false,brave=false}={}) {
   const calls=[], pub=new Uint8Array(65);
   pub[0]=4;
   const sub=name=>({
@@ -1515,7 +1515,7 @@ async function browserPush({expired=false,changed=false,blocked=false,permission
     }:null,
     window:{Notification,PushManager:{}},Notification,key:"test",atob,
     setTimeout:(fn,t)=>setTimeout(fn,t===900?1:t),clearTimeout,
-    navigator:{serviceWorker:{register:async()=>({active:null}),get ready(){calls.push("ready");return Promise.resolve(reg);}}},
+    navigator:{brave:brave ? {} : undefined,serviceWorker:{register:async()=>({active:null}),get ready(){calls.push("ready");return Promise.resolve(reg);}}},
     $:id=>nodes[id],
     fetch:async(url,opts)=>{
       if(unauthorized) return new Response("",{status:401});
@@ -1558,6 +1558,10 @@ test("AbortError geçiciyse tekrar abone olur, kalıcıysa açık bağlantıyı 
   const {env,calls,text}=await browserPush({blocked:true,live:true});
   assert.deepEqual(calls,["ready","subscribe","subscribe","notice-test","local"]);
   assert.match(text,/Canlı bildirimler açık/);
+  assert.match(text,/Windows Ayarlar › Sistem › Bildirimler/,"tarayıcı gösterdim dese de Windows'ta kapalı olabilir");
+  assert.doesNotMatch(text,/Brave/);
+  assert.match((await browserPush({blocked:true,live:true,brave:true})).text,/brave:\/\/settings\/privacy/,"Brave'de push servisi açılmalı");
+  assert.match((await browserPush({blocked:true,brave:true})).text,/AbortError\).*brave:\/\/settings/);
   const message={id:"123",title:"Jarvis",body:"Ders"};
   await env.displayLiveNotice(message);
   assert.equal(calls.at(-1),"jarvis-live-123");

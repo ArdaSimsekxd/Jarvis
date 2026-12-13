@@ -3697,6 +3697,12 @@ ${BUS_CARD}
       try { ws.send("notice-test"); } catch (_) { done(false); }
     });
   }
+  // Tarayıcı bildirimi "gösterdim" der ama Windows'ta bildirimler kapalıysa hiçbir şey çıkmaz; sayfa bunu göremez, yalnız söyler.
+  var SHOW_HINT=" Görünmediyse Windows Ayarlar › Sistem › Bildirimler açık olsun, tarayıcına izin ver ve Rahatsız Etme'yi kapat.";
+  // Brave'de push servisi varsayılan olarak kapalıdır; abonelik AbortError ile düşer.
+  function braveHint() {
+    return navigator.brave ? " Brave'de brave://settings/privacy sayfasında “Push mesajlaşma için Google hizmetlerini kullan”ı açıp Brave'i yeniden başlat." : "";
+  }
   async function subscribePanel(manager,bytes) {
     var options={userVisibleOnly:true,applicationServerKey:bytes};
     try { return await pushWait(manager.subscribe(options)); }
@@ -3752,7 +3758,7 @@ ${BUS_CARD}
                 } catch (_) {
                   return "Canlı bağlantı kuruldu ama tarayıcı bildirimi gösteremedi. Sistem bildirimlerini kontrol et.";
                 }
-                return "Canlı bildirimler açık. Jarvis sekmesini açık ve bağlı tut. Sekme kapalıyken bildirim için tarayıcı aboneliği gerekiyor (AbortError).";
+                return "Canlı bildirimler açık: Jarvis sekmesi açık ve bağlıyken bildirim gelir. Sekme kapalıyken gelmesi için tarayıcı aboneliği gerekiyor (AbortError)."+braveHint()+SHOW_HINT;
               }
             }
             throw err;
@@ -3761,7 +3767,7 @@ ${BUS_CARD}
         stage="Jarvis bu tarayıcının bildirim kaydını tamamlayamadı.";
         var result=await pushWait(pushRequest(sub));
         if (result.sent) useLiveNotices(false);
-        if (result.sent) return "Deneme bu cihazın bildirim servisine gönderildi. Görünmüyorsa sistem bildirimlerini ve Rahatsız Etme ayarını kontrol et.";
+        if (result.sent) return "Deneme bu cihazın bildirim servisine gönderildi."+SHOW_HINT;
         if (!result.expired) break;
       }
       stage=result.expired ? "Yeni aboneliği bildirim servisi kabul etmedi." :
@@ -3773,12 +3779,13 @@ ${BUS_CARD}
       if (err.message==="invalid") stage="Jarvis bu tarayıcının aboneliğini kabul etmedi.";
       if (err.message==="timeout") stage+=" Zaman aşımı.";
       if (err.name==="AbortError" || err.name==="NotAllowedError" || err.name==="InvalidStateError") stage+=" ("+err.name+")";
+      if (err.name==="AbortError") stage+=braveHint();
     }
     // Yerel deneme yalnızca gösterimi sınar, uzaktan gönderimi doğrulamaz.
     if (reg && reg.showNotification && Notification.permission==="granted") {
       try {
         await pushWait(reg.showNotification("Jarvis · Yerel test",{body:"Uzaktan bildirim kurulamadı. Bu deneme yalnızca tarayıcıdan geldi."}));
-        return stage+" Yerel test tarayıcıya iletildi. Uzaktan bildirim doğrulanamadı.";
+        return stage+" Yerel test tarayıcıya iletildi. Uzaktan bildirim doğrulanamadı."+SHOW_HINT;
       } catch (_) { return stage+" Yerel test de başarısız. Sistem bildirimlerini kontrol et."; }
     }
     return stage;
