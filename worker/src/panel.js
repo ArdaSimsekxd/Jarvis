@@ -259,7 +259,7 @@ export async function buildPanel(ctx, src) {
     now, greeting: greeting(now), v: PANEL_VERSION,
     homework: canvas.homework, canvas: canvas.ok,
     ...data,
-    planner:pc?.planner ?? null,
+    planner:pc?.planner ?? null, noticeAt:pc?.noticeAt ?? 0,
     week:[...(data.week ?? []),...weekEvents({homework:canvas.homework},now)].sort((a,b)=>a.at-b.at),
     ...(pc && Object.hasOwn(pc, "resume") ? { resume: pc.resume } : {}),
     dayFlow: dayFlow(data.lessons.today, dayFitness, data.reminders, canvas.homework, now),
@@ -443,6 +443,7 @@ self.addEventListener("notificationclick", function (e) {
     for (var i = 0; i < list.length; i++) {
       if ("focus" in list[i]) {
         if (data.bul) list[i].postMessage({ tip: "bulundu" });
+        else if (url === "/panel?bildirim=1") list[i].postMessage({ tip:"bildirim" });
         return list[i].focus();
       }
     }
@@ -640,6 +641,11 @@ export async function handlePanel(request, ctx, src) {
     const result = await ctx.pc.call("plans",body).catch(()=>({error:"Planın kaydedildiğini doğrulayamadım. Paneli yenile."}));
     return json(result,result.conflict ? 409 : result.error ? 400 : 200);
   }
+  if (path === "/panel/notices" && request.method === "GET") {
+    if (!(await authorized(request,ctx.kv))) return json({error:"yetkisiz"},401);
+    const result = await ctx.pc?.call("notices",{}).catch(()=>null);
+    return Array.isArray(result?.items) ? json(result) : json({error:"Bildirimler alınamadı."},503);
+  }
   if (path === "/panel/activity" && request.method === "GET") {
     if (!(await authorized(request,ctx.kv))) return json({error:"yetkisiz"},401);
     try { return json({events:await cached(ctx,"panelActivity",60,()=>panelActivity(ctx))}); }
@@ -736,8 +742,9 @@ export async function handlePanel(request, ctx, src) {
     const body = await request.json().catch(() => ({}));
     if (request.method === "DELETE") return json(await ctx.pc.call("pushunsub", { endpoint: String(body.endpoint ?? "") }));
     const r = await ctx.pc.call("pushsub", { sub: body.sub });
-    if (r.ok) await ctx.pc.call("push", { title: "Jarvis", body: "Bildirimler açık. Hatırlatmalar ve önemli haberler buraya da gelecek." }).catch(() => {});
-    return json(r, r.ok ? 200 : 400);
+    if (!r.ok) return json(r,400);
+    const test = await ctx.pc.call("push", { title: "Jarvis", body: "Bildirimler açık. Otomatik mesajlar Jarvis’e gelecek." }).catch(()=>null);
+    return json({...r, sent:Boolean(test?.sent)});
   }
   if (path === "/panel/push-key" && request.method === "GET") {
     if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);

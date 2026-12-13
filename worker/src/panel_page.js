@@ -3481,11 +3481,16 @@ ${BUS_CARD}
     for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
     return out;
   }
+  var noticeLink = /[?&]bildirim=1(?:&|$)/.test(location.search);
   var swReady = ("serviceWorker" in navigator) ? navigator.serviceWorker.register("/panel/sw.js", { scope: "/panel" }).catch(function () { return null; }) : Promise.resolve(null);
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.addEventListener("message", function (ev) {
       if (ev.data && ev.data.tip === "yenile") load();
       if (ev.data && ev.data.tip === "bulundu") found();
+      if (ev.data && ev.data.tip === "bildirim") {
+        if (key && lastData && !document.querySelector("dialog[open]")) $("agendaBell").click();
+        else if (!lastData) noticeLink=true;
+      }
     });
   }
 
@@ -3541,7 +3546,10 @@ ${BUS_CARD}
     }).then(function (sub) {
       return fetch("/panel/push", { method: "POST", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify({ sub: sub.toJSON() }) });
     }).then(function (r) {
-      note(r.ok ? "Bildirimler açıldı. Deneme bildirimi gönderildi." : "Bildirim kaydı olmadı.");
+      if (!r.ok) throw Error("kayıt");
+      return r.json();
+    }).then(function(result){
+      note(result.sent ? "Deneme bildirimi gönderildi. Bu cihazda göründüğünü kontrol et." : "Deneme bildirimi gönderilemedi. İzinleri kontrol et.");
       notifyState();
     }).catch(function (err) {
       note(err.message === "izin" ? "Bildirim izni verilmedi. Ayarlar > Bildirimler > Jarvis'ten açabilirsin." : "Bildirimler açılamadı, biraz sonra yeniden dener misin?");
@@ -3587,6 +3595,11 @@ ${BUS_CARD}
         $("app").classList.remove("hidden");
         render(data);
         online(true);
+        if (noticeLink) {
+          noticeLink=false;
+          $("agendaBell").click();
+          try { window.history.replaceState(null, "", "/panel" + location.hash); } catch(e) {}
+        }
         if (busLink) {
           var query = "";
           try { query = decodeURIComponent(busLink[1]).slice(0,40); } catch(e) {}

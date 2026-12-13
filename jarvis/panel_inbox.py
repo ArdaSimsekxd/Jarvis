@@ -1,41 +1,48 @@
-"""Telegram'a giden Canvas ve mail bildirimlerini panele de taşır.
-
-Canvas ve mail ajanı mesajlarını doğrudan Telegram'a gönderir; panel (telefondaki Jarvis uygulaması) bunları göremez.
-Gönderilen mesajlar botun deposuna (Cloudflare KV) kısa bir kuyruk olarak yazılır. Bot 2 dakikada bir okur ve
-yenilerini panele bildirim ve sohbet satırı olarak geçirir (worker/src/index.js relayInbox). Burada bir şey
-bozulursa Telegram bildirimleri etkilenmez.
-
-Repo herkese açık olduğu için kayıtlara mesajların kendisi yazılmaz.
-"""
+"""Otomatik bildirimlerin tek hedefi Jarvis. Her üretici kendi kuyruğuna yazar."""
 import json
 import time
 
-KEY = "panel:inbox"   # worker/src/logic.js içindeki INBOX_KEY ile aynı
-LIMIT = 20            # kuyrukta tutulan en fazla mesaj
-TTL = 3600            # kuyruk son yazmadan 1 saat sonra kendiliğinden silinir; bot onu o arada çoktan okumuş olur
-TEXT_CHARS = 3000
+KEY = "panel:inbox"
+LIMIT = 60
+TTL = 24 * 3600
+TEXT_CHARS = 4000
 
 
-def add(store, texts, now_ms):
-    """Mesajları kuyruğun sonuna ekler. Her mesaj öncekilerden büyük bir zaman damgası alır: bot hangisini
-    geçirdiğini bu damgayla bilir, aynı mesaj panele iki kez düşmez."""
+def _read(store, key):
     try:
-        items = json.loads(store.get(KEY) or "[]")
+        items = json.loads(store.get(key) or "[]")
     except ValueError:
-        items = []
-    items = [i for i in items if isinstance(i, dict) and isinstance(i.get("at"), int)] if isinstance(items, list) else []
-    start = max([now_ms] + [i["at"] + 1 for i in items])
-    items += [{"at": start + n, "t": text[:TEXT_CHARS]} for n, text in enumerate(texts)]
-    store.put(KEY, json.dumps(items[-LIMIT:], ensure_ascii=False), ttl=TTL)
+        return []
+    return [i for i in items if isinstance(i, dict) and isinstance(i.get("at"), int)
+            and isinstance(i.get("t"), str)] if isinstance(items, list) else []
 
 
-def relay(store, texts):
-    """Gönderilen mesajları panele aktarır; hata olursa yalnızca kayda bir satır yazar."""
-    texts = [t for t in texts if t]
-    if not store or not texts:
-        return
-    try:
-        add(store, texts, int(time.time() * 1000))
-        print(f"{len(texts)} bildirim panele de aktarıldı")
-    except Exception as e:  # mesajlar herkese açık kayda yazılmaz
-        print(f"Bildirimler panele aktarılamadı ({type(e).__name__})")
+def _write(store, key, items, texts, now_ms):
+    start = max(now_ms, max((i["at"] + 1 for i in items), default=0))
+    fresh = [{"at": start + n, "t": text[:TEXT_CHARS]} for n, text in enumerate(texts)]
+    updated = (items + fresh)[-LIMIT:]
+    store.put(key, json.dumps(updated, ensure_ascii=False), ttl=TTL)
+    return updated
+
+
+def sender(store, source):
+    """Kuyruğa yazılmadan bir olayı gönderilmiş sayma. Aynı çalışmada KV'nin eski kopyasını tekrar okuma."""
+    if not store:
+        raise RuntimeError("Jarvis bildirimleri için CLOUDFLARE_API_TOKEN gerekli.")
+    key = KEY + ":" + source
+    items = None
+    last_write = None
+
+    def send(text):
+        nonlocal items, last_write
+        if not text:
+            return
+        if items is None:
+            items = _read(store, key)
+        if last_write is not None:
+            # Aynı KV anahtarına saniyede en fazla bir yazma.
+            time.sleep(max(0, 1.05 - (time.monotonic() - last_write)))
+        items = _write(store, key, items, [text], int(time.time() * 1000))
+        last_write = time.monotonic()
+
+    return send

@@ -63,7 +63,7 @@ test("hafta Türkiye saatinde başlar, dış kayıtları değiştirmeden işaret
 function ui(){
   const {request}=mock(), nodes=new Map(), signals=[];
   const el=(tag,cls,text)=>({
-    tag,cls,text,style:{},children:[],appendChild(n){this.children.push(n);},setAttribute(k,v){this[k]=v;},
+    tag,cls,text,style:{},classList:{toggle(){},remove(){}},children:[],appendChild(n){this.children.push(n);},setAttribute(k,v){this[k]=v;},
     set textContent(t){this.text=t;this.children=[];},get textContent(){return this.text;},
     close(){this.open=false;},showModal(){this.open=true;},focus(){},
   });

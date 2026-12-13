@@ -55,7 +55,7 @@ const MAX_VOICE_SECONDS = 120;
 const MAX_VOICE_BYTES = 2 * 1024 * 1024;
 const MAX_PHOTO_BYTES = 350 * 1024;    // fotoğrafın okunacak boyu; büyüğü ücretsiz plandaki 10 ms işlem süresini zorlar
 const VISION_TIMEOUT_MS = 14000;
-const MAX_APP_PUSHES = 3;              // bir turda uygulamaya giden en fazla bildirim (alt istek sınırı); fazlası Telegram'dan bildirir
+const MAX_APP_PUSHES = 3;              // bir turda uygulamaya giden en fazla bildirim (alt istek sınırı); fazlası gruplanır
 const PAGE_TIMEOUT_MS = 5000;
 const PAGE_MAX_BYTES = 64 * 1024;
 
@@ -204,7 +204,7 @@ async function countUse(env, use) {
   try {
     const now = Date.now();
     const r = await pcCall(env, "aiuse", { day: quotaDay(now), ...use });
-    if (r?.warn) await sender(env)(quotaWarning(r.state), { silent: isQuiet(now) });
+    if (r?.warn) await panelSender(env)(quotaWarning(r.state), { silent: isQuiet(now) });
   } catch (err) {
     console.error("yapay zekâ kotası sayılamadı", err?.message);
   }
@@ -753,39 +753,47 @@ export async function runSchedule(ctx) {
   return started;
 }
 
-// Canvas ajanının (GitHub'da çalışır) Telegram'a gönderdiği bildirimler: jarvis/panel_inbox.py bunları KV'ye kuyruk
-// olarak yazar; burada yenileri panelin sohbetine düşer ve bildirim olarak gider (bağlantılar atılır). Son 15 dakikadan
-// eski kuyruk okunmaz: o zamana kadar geçmiştir, PcHub boşuna çağrılmaz.
-const INBOX_FRESH_MS = 15 * 60 * 1000;
+// Ajanlar birbirinin kuyruğunu ezmez. Eski ortak kuyruk geçişte de okunur.
+const FEEDS = ["", "canvas", "mail", "morning", "evening", "menu"];
 export async function relayInbox(env, push, now = Date.now()) {
   if (!env.PC || panelClosed(env)) return 0;
-  let items = [];
-  try {
-    items = JSON.parse((await env.KV.get(INBOX_KEY)) ?? "[]");
-  } catch { /* bozuk kuyruk: yok sayılır */ }
-  const fresh = (Array.isArray(items) ? items : []).filter((x) => Number(x?.at) > now - INBOX_FRESH_MS);
-  if (!fresh.length) return 0;
-  const { added = [] } = await pcCall(env, "inbox", { items: fresh });
-  for (const text of added) await push(text.replace(/<a\b[^>]*>[\s\S]*?<\/a>/gi, "").trim());
+  const batches = await Promise.all(FEEDS.map(async source => {
+    try {
+      const key = source ? INBOX_KEY + ":" + source : INBOX_KEY;
+      const items = JSON.parse((await env.KV.get(key)) ?? "[]");
+      const ttl = source ? 86400000 : 900000;
+      return (Array.isArray(items) ? items : [])
+        .filter(x => Number.isSafeInteger(x?.at) && x.at>now-ttl && x.at<=now+60000 && typeof x.t==="string" && x.t)
+        .map(({at,t})=>({at,t,source}));
+    } catch { return []; }
+  }));
+  const items = batches.flat();
+  if (!items.length) return 0;
+  const { added = [] } = await pcCall(env, "inbox", { items });
+  for (const text of added) await push(text.replace(/<a\b[^>]*>[\s\S]*?<\/a>/gi, "").trim() || plainText(text));
   return added.length;
 }
 
-// Jarvis'in kendiliğinden gönderdikleri (hatırlatma, bulunan tarih, deprem...) panelin sohbetine de yazılır; açık panel
-// yenilenir ve soru sorulmadan gelen satır için zil çalar. Bir turda tek çağrı.
+// Sohbet ve bildirim merkezi kaydı asıldır. Push izni olmaması aynı hatırlatmayı yeniden üretmez.
 export async function appFeed(env, texts) {
-  if (!texts.length || !env.PC || panelClosed(env)) return;
-  await appLog(env, texts.map((t) => ({ w: "bot", t: String(t) })));
-  await notifyApp(env);
+  if (!texts.length || !env.PC || panelClosed(env)) return false;
+  const result = await pcCall(env, "feed", { texts }).catch(()=>null);
+  return result?.added?.length === texts.length;
 }
 
-// Açık Jarvis uygulamalarına "bir şey değişti" der (ekran hemen yenilenir).
+export function panelSender(env, push = appPusher(env)) {
+  return async (text, {silent=false}={}) => {
+    if (!await appFeed(env,[text])) return false;
+    if (!silent) await push(text).catch(()=>false);
+    return true;
+  };
+}
+
 async function notifyApp(env) {
   if (env.PC && !panelClosed(env)) await pcCall(env, "notify").catch(() => {});
 }
 
 // Kendiliğinden gönderilen bir mesajı telefondaki uygulamaya bildirim olarak yollar (bir turda en fazla max tane).
-// Bildirim en az bir cihaza ulaştıysa true döner: o zaman aynı mesaj Telegram'a sessiz gider, iki uygulama birden çalmaz.
-// Panel kapalıyken bildirim gönderilmez, Telegram normal sesle bildirir.
 export function appPusher(env, max = MAX_APP_PUSHES) {
   let left = max;
   return async (text) => {
@@ -976,6 +984,7 @@ export default {
     // iPhone'daki Kestirmeler otomasyonu: alarm kapanınca, okula ya da eve varınca (anahtar kontrolünü kestirme.js yapar)
     if (url.pathname.startsWith("/kestirme/")) {
       const c = context(env, Date.now(), url.origin);
+      c.send = panelSender(env);
       // "Hey Siri, Jarvis": Siri'nin yazıya çevirdiği soru panel sohbeti gibi cevaplanır, cevabı Siri okur
       if (/^\/kestirme\/sor\/?$/.test(url.pathname)) return handleAsk(request, c, (text) => appChat(env, { ...c, voice: true }, text, ctx, null, `🗣 ${text}`));
       return handleKestirme(request, c, {
@@ -1004,17 +1013,10 @@ export default {
 
   async scheduled(event, env, ctx) {
     const c = context(env, event?.scheduledTime ?? Date.now());
-    // Jarvis'in kendiliğinden gönderdiği mesajlar (hatırlatma, bulunan tarih, deprem...) önce telefondaki uygulamaya bildirim
-    // olarak gider. Bildirim ulaştıysa Telegram'a sessiz düşer; uygulamaya ulaşılamadıysa Telegram normal bildirir.
-    const push = appPusher(env);
-    const send = c.send;
-    const said = [];
-    c.send = async (text, opts = {}) => {
-      said.push(text);
-      const pushed = await push(text);
-      return send(text, { silent: Boolean(opts.silent) || pushed });   // opts.silent: gece uyandırmasın (ör. uzak deprem)
-    };
-    ctx.waitUntil(Promise.all([
+    const alerts = [];
+    const collect = async text => { alerts.push(text); };
+    c.send = panelSender(env, collect);
+    ctx.waitUntil(Promise.allSettled([
       sendDueReminders(c),
       runSchedule(c),
       runFitness(c).catch((err) => console.error("fitness çalışmadı", err?.message)),
@@ -1029,7 +1031,15 @@ export default {
       think(c, (text) => rememberOwn(c, text)).catch((err) => console.error("inisiyatif çalışmadı", err?.message)),
       sendFollowups(c, (text) => rememberOwn(c, text)).catch((err) => console.error("takip çalışmadı", err?.message)),
       learnUser(c).catch((err) => console.error("tanıma notu güncellenemedi", err?.message)),
-      relayInbox(env, push, c.now).catch((err) => console.error("bildirimler panele geçmedi", err?.message)),
-    ]).then(() => appFeed(env, said)).catch((err) => console.error("panel sohbetine yazılamadı", err?.message)));
+      relayInbox(env, collect, c.now).catch((err) => console.error("bildirimler panele geçmedi", err?.message)),
+    ]).then(async results => {
+      if (results.some(r=>r.status==="rejected")) console.error("Bazı zamanlanmış işler tamamlanamadı.");
+      const push = appPusher(env);
+      if (alerts.length>MAX_APP_PUSHES) {
+        const rest = alerts.splice(MAX_APP_PUSHES-1);
+        alerts.push("Jarvis · " + rest.length + " bildirim\n" + rest.map(t=>plainText(t).slice(0,90)).join("\n"));
+      }
+      for (const text of alerts) await push(text);
+    }));
   },
 };

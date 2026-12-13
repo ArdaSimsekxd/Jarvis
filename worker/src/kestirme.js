@@ -1,5 +1,5 @@
 // iPhone tetikleyicileri: Kestirmeler uygulamasındaki bir otomasyon (alarm durdurulunca, okula ya da eve varınca)
-// Jarvis'in gizli bağlantısını açar; Jarvis o ana uygun kısa bir mesajı Telegram'dan yazar. Aynı mesaj düz yazı olarak
+// Jarvis'in gizli bağlantısını açar; Jarvis o ana uygun kısa bir mesajı Jarvis paneline yazar. Aynı mesaj düz yazı olarak
 // da döner: kestirmeye "Metni Seslendir" eklenirse iPhone onu sesli okur. Yapay zekâ kullanılmaz, kota harcamaz.
 // "Hey Siri, Jarvis": /kestirme/sor bağlantısı Siri'nin yazıya çevirdiği soruyu alır, Jarvis'in cevabını düz yazı döndürür.
 import { loadItems } from "./aklimda.js";
@@ -188,8 +188,9 @@ export async function handleKestirme(request, ctx, src) {
   await ctx.kv.put(last, String(ctx.now), { expirationTtl: COOLDOWN_S });
   const d = await gather(ctx, src, event);
   const html = BUILD[event](d);
-  if (event === "uyandim" && d.weather) await markMorningSent(ctx.kv, ctx.now).catch(() => {});
-  await ctx.send(html);
+  const delivered = await ctx.send(html);
+  if (delivered === false) await ctx.kv.delete(last);
+  else if (event === "uyandim" && d.weather) await markMorningSent(ctx.kv, ctx.now).catch(() => {});
   return reply(speakable(html));
 }
 
@@ -212,7 +213,7 @@ async function questionOf(request, url) {
 
 // "Hey Siri, Jarvis": /kestirme/sor?k=<anahtar>. Soru, Telegram'a yazılmış gibi cevaplanır (sohbet geçmişi, onay
 // isteyen işler ve panelin ortak sohbeti aynıdır). Cevap Siri'nin okuyacağı düz yazı olarak döner; uzunsa başı okunur,
-// tamamı Telegram'a yazılır. ask: soruyu cevaplayıp HTML cevapları döndüren işlev (index.js).
+// tamamı Jarvis paneline yazılır. ask: soruyu cevaplayıp HTML cevapları döndüren işlev (index.js).
 export async function handleAsk(request, ctx, ask) {
   const url = new URL(request.url);
   if (!(await keyOk(ctx.kv, url))) return reply("yok", 403);
@@ -229,8 +230,8 @@ export async function handleAsk(request, ctx, ask) {
   }
   const { text, cut } = spoken(replies);
   if (!cut) return reply(text || "Tamam.");
-  await ctx.send(replies.filter((r) => typeof r === "string").join("\n\n"));
-  return reply(`${text}\nTamamını Telegram'a yazdım.`);
+  // appChat tam yanıtı zaten panel sohbetine kaydeder.
+  return reply(`${text}\nTamamını Jarvis sohbetinde görebilirsin.`);
 }
 
 export async function kestirmeKey(kv, { renew = false } = {}) {
@@ -289,7 +290,7 @@ export async function cmdSiri(args, ctx) {
     "",
     "<b>Sürekli konuşma</b> (isteğe bağlı): 2–4. adımları <b>Yinele</b> (Repeat) eyleminin içine al, sayıyı 20 yap. Siri her cevaptan sonra yeniden \"Efendim?\" diye sorar; ekran kilitliyken ve kulaklıkla da sürer. Bitirmek için 4. adımın altına <b>Eğer</b> (If) ekle: <b>Sağlanan Girdi</b> <b>şunu içerir</b> <b>teşekkür</b> ise <b>Bu Kestirmeyi Durdur</b> (Stop This Shortcut). Sonra \"teşekkürler\" demen ya da hiçbir şey söylememen yeter.",
     "",
-    "Konuşman iPhone'da yazıya çevrilir; yazarak sormakla aynı kotayı harcar. Uzun cevapların başını okur, tamamını Telegram'a yazarım. Silme gibi işlerde yine onay isterim: yeniden \"Hey Siri, Jarvis\" deyip \"evet\" demen yeter.",
+    "Konuşman iPhone'da yazıya çevrilir; yazarak sormakla aynı kotayı harcar. Uzun cevapların başını okur, tamamını Jarvis paneline yazarım. Silme gibi işlerde yine onay isterim: yeniden \"Hey Siri, Jarvis\" deyip \"evet\" demen yeter.",
     "İpucu: Kestirmeyi <b>Eylem Düğmesi</b>'ne ya da Ayarlar › Erişilebilirlik › Dokunma › <b>Arkaya Dokun</b>'a da atayabilirsin. Siri \"Jarvis\" adını tanımazsa kestirmeye \"Jarvis'e sor\" gibi bir ad ver.",
     "Bağlantı sana özel, /kestirme bağlantılarıyla aynı anahtarı kullanır. Paylaştıysan: <code>/kestirme yenile</code>",
   ].join("\n");

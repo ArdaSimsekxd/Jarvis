@@ -40,9 +40,7 @@ jobs:
         env:
           CANVAS_BASE_URL: ${{ vars.CANVAS_BASE_URL || 'https://canvas.agu.edu.tr' }}
           CANVAS_TOKEN: ${{ secrets.CANVAS_TOKEN }}
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}   # isteğe bağlı: bildirimler panele de gitsin diye
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: python -m jarvis.agents.canvas_notifier
 
       - name: Okul mailini kontrol et
@@ -52,9 +50,7 @@ jobs:
           ZIMBRA_PASSWORD: ${{ secrets.ZIMBRA_PASSWORD }}
           ZIMBRA_IMAP_HOST: ${{ vars.ZIMBRA_IMAP_HOST }}
           CANVAS_BASE_URL: ${{ vars.CANVAS_BASE_URL || 'https://canvas.agu.edu.tr' }}   # Canvas'ın attığı kopya mailleri tanımak için
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}   # isteğe bağlı: son mailleri bota aktarmak için ("en son ne mail geldi?")
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           MENU_IMAGE_DIR: ${{ runner.temp }}/menu
           MENU_REIMPORT: ${{ inputs.menu_reimport }}
         run: python -m jarvis.agents.mail_notifier
@@ -78,8 +74,7 @@ jobs:
         id: import
         if: ${{ !cancelled() && steps.menu.outputs.image != '' }}
         env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         # Ana dal dışındaki deneme çalışmaları dosyayı değiştirmez, sadece okunanı yazdırır.
         run: python -m jarvis.menu_import "${{ steps.menu.outputs.image }}" ${{ github.ref != 'refs/heads/main' && '--dry-run' || '' }}
 

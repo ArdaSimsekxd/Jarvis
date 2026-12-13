@@ -1,6 +1,6 @@
 """Canvas bildirim ajanı.
 
-Canvas'tan yeni duyuru, mesaj, tartışma, not, ödev ve ders materyallerini bulur, Telegram'a gönderir.
+Canvas'tan yeni duyuru, mesaj, tartışma, not, ödev ve ders materyallerini bulur, Jarvis'e gönderir.
 Yeni yüklenen dosyaların kendisi de gönderilir.
 Çalıştırma: python -m jarvis.agents.canvas_notifier
 """
@@ -433,23 +433,9 @@ def main():
         print("Sessiz saatler: Canvas kontrolü sabaha bırakıldı")
         return
     canvas = Canvas(os.environ["CANVAS_BASE_URL"], os.environ["CANVAS_TOKEN"])
-    # Telegram'a gidenler panele de gider (CLOUDFLARE_API_TOKEN varsa): telefondaki uygulamada bildirim olur
-    token = os.environ.get("CLOUDFLARE_API_TOKEN")
-    store = BotStore(token) if token else None
-    shown = []
-
-    def send(text):
-        telegram.send(text)
-        shown.append(text)
-
-    def send_file(name, data, caption=""):
-        telegram.send_document(name, data, caption)
-        shown.append(caption)
-
-    try:
-        sent = run(canvas, send, State.for_agent("canvas", store), send_file=send_file)
-    finally:
-        panel_inbox.relay(store, shown)
+    store = BotStore(os.environ["CLOUDFLARE_API_TOKEN"])
+    # Panelde dosya, Canvas'taki yetkili bağlantısı üzerinden açılır.
+    sent = run(canvas, panel_inbox.sender(store, "canvas"), State.for_agent("canvas", store))
     print(f"{sent} bildirim gönderildi")
 
 

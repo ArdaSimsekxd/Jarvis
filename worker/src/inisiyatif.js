@@ -226,7 +226,7 @@ export async function think(ctx, remember = null) {
   }
   await saveThinking(ctx.kv, s);
   const t = await decide(ctx, s);
-  // Tur önceden ayrıldı. Yalnızca Telegram'ın kabul ettiği öneri tekrarları engellesin.
+  // Tur önceden ayrıldı. Yalnızca Jarvis paneline kaydedilen öneri tekrarları engellesin.
   // Model çalışırken kullanıcı ara vermiş olabilir.
   if (t.speak && await muted(ctx).catch(() => true)) return null;
   if (t.speak) {

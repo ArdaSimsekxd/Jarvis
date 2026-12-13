@@ -7,7 +7,7 @@ from contextlib import redirect_stdout
 from unittest import mock
 
 from jarvis import panel_inbox, recent_mail
-from jarvis.agents import canvas_notifier, mail_notifier
+from jarvis.agents import canvas_notifier, mail_notifier, morning_summary, evening_preview
 
 
 class FakeStore:
@@ -17,10 +17,11 @@ class FakeStore:
     def get(self, key):
         if self.fail:
             raise OSError("ağ yok")
-        return self.value if key == panel_inbox.KEY else None
+        return self.value if key.startswith(panel_inbox.KEY + ":") else None
 
     def put(self, key, text, ttl=None):
-        assert key == panel_inbox.KEY
+        self.key = key
+        assert key.startswith(panel_inbox.KEY + ":")
         self.value, self.ttl = text, ttl
 
 
@@ -30,33 +31,37 @@ class PanelInboxTest(unittest.TestCase):
         with open(path, encoding="utf-8") as f:
             self.assertIn(f'export const INBOX_KEY = "{panel_inbox.KEY}";', f.read())
 
-    def test_messages_queue_with_growing_stamps_and_expire(self):
+    def test_independent_queues_monotonic(self):
         store = FakeStore()
-        panel_inbox.add(store, ["📝 Yeni ödev", "📊 Not girildi"], 1000)
-        self.assertEqual(json.loads(store.value), [{"at": 1000, "t": "📝 Yeni ödev"}, {"at": 1001, "t": "📊 Not girildi"}])
+        send = panel_inbox.sender(store, "canvas")
+        with mock.patch("time.time", side_effect=[1, 1, 0.5]), mock.patch("time.sleep"):
+            for message in ["Ödev", "Not", "Duyuru"]:
+                send(message)
+        self.assertEqual(store.key, "panel:inbox:canvas")
         self.assertEqual(store.ttl, panel_inbox.TTL)
-        # Saat geri gitse de yeni mesajın damgası öncekilerden büyük olur (bot onu yeni sayar)
-        panel_inbox.add(store, ["📢 Duyuru"], 500)
-        self.assertEqual(json.loads(store.value)[-1], {"at": 1002, "t": "📢 Duyuru"})
-        panel_inbox.add(store, [f"m{i}" for i in range(30)], 5000)
-        items = json.loads(store.value)
-        self.assertEqual(len(items), panel_inbox.LIMIT)
-        self.assertEqual(items[-1], {"at": 5029, "t": "m29"})
+        self.assertEqual([m["at"] for m in json.loads(store.value)], [1000, 1001, 1002])
 
     def test_broken_queue_starts_over(self):
         for broken in ["{bozuk", '{"a": 1}', '[1, {"t": "x"}]']:
             store = FakeStore(broken)
-            panel_inbox.add(store, ["yeni"], 7)
-            self.assertEqual(json.loads(store.value), [{"at": 7, "t": "yeni"}], broken)
+            panel_inbox.sender(store, "mail")("yeni")
+            self.assertEqual([x["t"] for x in json.loads(store.value)], ["yeni"])
 
-    def test_relay_never_breaks_notifications(self):
-        out = io.StringIO()
-        with redirect_stdout(out):
-            panel_inbox.relay(FakeStore(fail=True), ["📊 Not girildi: Midterm"])
-            panel_inbox.relay(None, ["x"])
-            panel_inbox.relay(FakeStore(), [])
-        self.assertIn("aktarılamadı (OSError)", out.getvalue())
-        self.assertNotIn("Midterm", out.getvalue(), "mesaj herkese açık kayda yazılmaz")
+    def test_delivery_error_is_not_success(self):
+        with self.assertRaises(OSError):
+            panel_inbox.sender(FakeStore(fail=True),"mail")("bildirim")
+        with self.assertRaises(RuntimeError):
+            panel_inbox.sender(None,"mail")
+
+    def test_daily_agents_only_use_jarvis(self):
+        for module, source in [(morning_summary, "morning"), (evening_preview, "evening")]:
+            store = FakeStore()
+            env = {"CANVAS_BASE_URL": "https://c", "CANVAS_TOKEN": "t", "CLOUDFLARE_API_TOKEN": "cf"}
+            with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(module,"BotStore",return_value=store), \
+                    mock.patch.object(module,"run",lambda canvas,send,store: send("özet")), redirect_stdout(io.StringIO()):
+                module.main()
+            self.assertEqual(store.key, "panel:inbox:" + source)
+            self.assertEqual(json.loads(store.value)[0]["t"], "özet")
 
     def test_bot_store_sets_expiry(self):
         calls = []
@@ -78,7 +83,8 @@ class PanelInboxTest(unittest.TestCase):
 
         def run(canvas, send, state, send_file=None):
             send("📊 Not girildi")
-            send_file("odev.pdf", b"x", "📎 Yeni dosya: odev.pdf")
+            self.assertIsNone(send_file)
+            send("📎 Canvas bağlantısı")
             raise RuntimeError("Canvas düştü")
 
         env = {"CANVAS_BASE_URL": "https://c", "CANVAS_TOKEN": "t", "CLOUDFLARE_API_TOKEN": "cf"}
@@ -92,8 +98,8 @@ class PanelInboxTest(unittest.TestCase):
                 redirect_stdout(io.StringIO()):
             with self.assertRaises(RuntimeError):
                 canvas_notifier.main()
-        self.assertEqual(sent, ["📊 Not girildi", "📎 Yeni dosya: odev.pdf"])
-        self.assertEqual([i["t"] for i in json.loads(store.value)], sent)
+        self.assertEqual(sent, [])
+        self.assertEqual([i["t"] for i in json.loads(store.value)], ["📊 Not girildi", "📎 Canvas bağlantısı"])
 
     def test_mail_messages_reach_panel_too(self):
         store, sent = FakeStore(), []
@@ -109,13 +115,13 @@ class PanelInboxTest(unittest.TestCase):
                 mock.patch.object(mail_notifier, "run", run), \
                 mock.patch.object(mail_notifier, "State"), \
                 mock.patch.object(mail_notifier.recent_mail, "BotStore", return_value=store), \
-                mock.patch.object(mail_notifier.telegram, "send", sent.append), \
+                mock.patch.object(canvas_notifier.telegram, "send", sent.append), \
                 redirect_stdout(io.StringIO()):
             mail_notifier.main()
-        self.assertEqual(sent, ["📧 <b>Yeni mail</b>"])
-        self.assertEqual([i["t"] for i in json.loads(store.value)], sent)
+        self.assertEqual(sent, [])
+        self.assertEqual([i["t"] for i in json.loads(store.value)], ["📧 <b>Yeni mail</b>"])
 
-    def test_without_cloudflare_token_only_telegram(self):
+    def test_without_cloudflare_token_fails_closed(self):
         env = {k: v for k, v in os.environ.items() if k != "CLOUDFLARE_API_TOKEN"}
         with mock.patch.dict(os.environ, {**env, "CANVAS_BASE_URL": "https://c", "CANVAS_TOKEN": "t"}, clear=True), \
                 mock.patch.object(canvas_notifier, "skip_for_quiet_hours", return_value=False), \
@@ -124,7 +130,8 @@ class PanelInboxTest(unittest.TestCase):
                 mock.patch.object(canvas_notifier, "BotStore") as store, \
                 mock.patch.object(canvas_notifier.telegram, "send", lambda t: None), \
                 redirect_stdout(io.StringIO()):
-            canvas_notifier.main()
+            with self.assertRaises(KeyError):
+                canvas_notifier.main()
         store.assert_not_called()
 
 
