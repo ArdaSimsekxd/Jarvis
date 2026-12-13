@@ -30,7 +30,7 @@ import { selfCheck } from "./saglik.js";
 import { cmdHatalar } from "./hatalar.js";
 import { cmdAklimda } from "./aklimda.js";
 import { MAX_ANI_BYTES, aniCaption, cmdAni, loadAni, saveAni, savedText } from "./ani.js";
-import { checkNotifications, cmdDurum, lastRun } from "./durum.js";
+import { checkNotifications, checkPushDevices, cmdDurum, lastRun } from "./durum.js";
 import { checkWeather, cmdHava } from "./hava.js";
 import { cmdKestirme, cmdSiri, handleAsk, handleKestirme } from "./kestirme.js";
 import { cleanTranscript, cloudSpeech, goodbyeReply, isGoodbye, sayText, speechHint } from "./ses.js";
@@ -1038,6 +1038,8 @@ export default {
       crawlBus(c).catch((err) => console.error("durak taraması çalışmadı", err?.message)),
       crawlTram(c).catch((err) => console.error("tramvay taraması çalışmadı", err?.message)),
       checkNotifications(c).catch(() => console.error("Bildirim iş akışı kontrol edilemedi.")),
+      // c.send panele yazar; bu uyarı panele bakmayan kişi için, doğrudan Telegram'a gider
+      checkPushDevices({ ...c, send: sender(env) }).catch((err) => console.error("bildirim cihazı kontrol edilemedi", err?.message)),
       selfCheck(c).catch((err) => console.error("kendini deneme çalışmadı", err?.message)),
       checkWeather(c).catch((err) => console.error("hava uyarısı çalışmadı", err?.message)),
       think(c, (text) => rememberOwn(c, text)).catch((err) => console.error("inisiyatif çalışmadı", err?.message)),

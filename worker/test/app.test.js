@@ -83,7 +83,7 @@ test("hub: uygulamaya haber verir, bilgisayarla karıştırmaz", async () => {
   state.sockets.push(app);
   await state.storage.put("token", "x");
   await state.storage.put("cache:data", { value: 1, exp: Date.now() + 1e6 });
-  assert.deepEqual(await call(hub, "status"), { paired: true, online: false }, "telefon bağlantısı bilgisayar sayılmaz");
+  assert.deepEqual(await call(hub, "status"), { paired: true, online: false, devices: 0 }, "telefon bağlantısı bilgisayar sayılmaz");
   await call(hub, "notify");
   assert.equal(state.data.has("cache:data"), false);
   assert.deepEqual(app.sent.map((m) => JSON.parse(m)), [{ tip: "yenile" }]);
@@ -434,4 +434,43 @@ test("canlı yedek abonelik olmadan yalnız paneli uyarır, sessiz mesaj ve tele
   assert.equal(alerts[0].body,"EE4005 · 55");
   assert.ok(alerts[0].id);
   assert.deepEqual(pc.sent,[]);
+});
+
+test("bildirim bölümü: not, ödev, mail kendi bölümünü açar; yeni not Canvas önbelleğini düşürür", async () => {
+  const { noticeSection, noticeUrl } = await import("../src/logic.js");
+  assert.equal(noticeSection("📊 [EE452] <b>Not girildi:</b> Lab → 85"), "s-notlar");
+  assert.equal(noticeSection("📝 Yeni ödev"), "s-odev");
+  assert.equal(noticeSection("📧 Okul maili"), "s-mail");
+  assert.equal(noticeSection("📢 Duyuru"), "", "eşleşmeyen bildirim merkezini açar");
+  assert.equal(noticeUrl("📊 Not"), "/panel?bildirim=1&bolum=s-notlar");
+  assert.equal(noticeUrl("📢 Duyuru"), "/panel?bildirim=1");
+
+  const state = fakeState(), hub = new PcHub(state, {});
+  await state.storage.put("cache:canvas", { value: 1, exp: Date.now() + 1e6 });
+  await call(hub, "feed", { texts: ["📢 Duyuru"] });
+  assert.equal(state.data.has("cache:canvas"), true, "duyuru Canvas önbelleğine dokunmaz");
+  await call(hub, "feed", { texts: ["📊 Not girildi"] });
+  assert.equal(state.data.has("cache:canvas"), false, "yeni not kutuya hemen düşer");
+  assert.deepEqual(state.data.get("notices").map((x) => x.s ?? ""), ["", "s-notlar"]);
+  assert.match(SERVICE_WORKER, /url\.indexOf\("\/panel\?bildirim=1"\) === 0\) list\[i\]\.postMessage\(\{ tip: "bildirim", bolum:/, "açık panel de bölüme gider");
+});
+
+test("bildirim cihazı yoksa öğlen bir kez Telegram'dan uyarır", async () => {
+  const { checkPushDevices, NO_DEVICE_KEY } = await import("../src/durum.js");
+  const { trToMs } = await import("../src/logic.js");
+  const noon = trToMs(2026, 12, 13, 12, 0), sent = [];
+  let devices = 0;
+  const ctx = { now: noon, kv: fakeKv(), send: async (t) => { sent.push(t); return true; }, pc: { call: async () => ({ paired: true, devices }) } };
+  await checkPushDevices(ctx);
+  await checkPushDevices({ ...ctx, now: noon + 60e3 });
+  assert.equal(sent.length, 1, "günde bir kez");
+  assert.match(sent[0], /hiçbir cihaza ulaşmıyor/);
+  assert.equal(await ctx.kv.get(NO_DEVICE_KEY), "2026-12-13");
+  devices = 1;
+  await checkPushDevices({ ...ctx, kv: fakeKv() });
+  await checkPushDevices({ ...ctx, kv: fakeKv(), now: noon + 3600e3 });
+  await checkPushDevices({ ...ctx, kv: fakeKv(), panelOff: true });
+  devices = 0;
+  await checkPushDevices({ ...ctx, kv: fakeKv(), pc: { call: async () => null } });
+  assert.equal(sent.length, 1, "cihaz varsa, başka saatte, panel kapalıyken ya da durum okunamazsa susar");
 });

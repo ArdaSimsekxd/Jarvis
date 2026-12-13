@@ -313,6 +313,7 @@ export const GUN_SCRIPT = String.raw`
       }
       button(area,"Günümü aç",function(){open("today");},"dpGap");
     }
+    var NOTICE_GO={"s-notlar":"Notlar'a git","s-odev":"Ödevlere git","s-mail":"Maile git","s-hatir":"Hatırlatmalara git","s-yemek":"Yemekhaneye git"};
     async function notices(view) {
       var head=bar("Jarvis bildirimleri");
       button(head,"Yenile",draw);
@@ -340,6 +341,7 @@ export const GUN_SCRIPT = String.raw`
             var body=add(row,"div","noticeBody");
             body.appendChild(rich(x.t));
             add(summary,"div",null,body.textContent.split("\n")[0].slice(0,100));
+            if(x.s && NOTICE_GO[x.s]) button(row,NOTICE_GO[x.s],function(){openNotice(x.s);});
             row.open=start===0 && i===0;
           });
           if(items.length>start+5){
