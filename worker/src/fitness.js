@@ -111,7 +111,7 @@ function slotFor(date, rule) {
 }
 
 // Sitedeki bir randevunun başlangıç ve bitişinden aynı biçimde kayıt (Türkiye saatiyle)
-function slotAt(startMs, endMs) {
+export function slotAt(startMs, endMs) {
   const p = trParts(startMs), q = trParts(endMs);
   const date = dateKey(startMs);
   const start = `${two(p.hh)}:${two(p.mm)}`, end = `${two(q.hh)}:${two(q.mm)}`;
@@ -286,7 +286,7 @@ async function cancelDay(state, date, now, session, record) {
   return lines;
 }
 
-const saveState = (kv, state) => kv.put(STATE_KEY, JSON.stringify(state));
+export const saveState = (kv, state) => kv.put(STATE_KEY, JSON.stringify(state));
 
 // Geçmişte kalan kayıtları temizler; bir şey değiştiyse true döner.
 function prune(state, nowMs) {
@@ -333,7 +333,7 @@ async function call(cfg, method, path, { body, session } = {}) {
   return { status: res.status, ok: res.ok, data, text: data ? "" : text };
 }
 
-async function openSession(cfg) {
+export async function openSession(cfg) {
   // Bu adresin sonunda / olmamalı.
   const r = await call(cfg, "POST", "Authentication/Authenticate", { body: { username: cfg.username, password: cfg.password } });
   if (r.status >= 500 || (!r.data && !r.ok && r.status !== 401)) throw new BookedError("network", `HTTP ${r.status}`);
@@ -358,7 +358,7 @@ async function openSession(cfg) {
         if (x.userId !== undefined && String(x.userId) !== String(session.userId)) continue;
         if (x.resourceId !== undefined && String(x.resourceId) !== String(cfg.resourceId)) continue;
         const startMs = parseIso(x.startDate);
-        if (Number.isNaN(startMs) || !x.referenceNumber) continue;
+        if (Number.isNaN(startMs) || !x.referenceNumber) { if (strict) throw new BookedError("network"); continue; }
         const endMs = parseIso(x.endDate);
         if (strict && !(endMs > startMs)) throw new BookedError("network");
         out.push({ ref: x.referenceNumber, startMs, ...(endMs > startMs ? { endMs } : { endMs: startMs + DEFAULT_MINUTES * MIN, estimated: true }) });

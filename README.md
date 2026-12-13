@@ -56,6 +56,8 @@ Komut ezberlemek gerekmez; Jarvis'e normal cümleyle ya da sesli mesajla yazabil
 - "Bu hafta beni ne bekliyor?"
 - "Pazartesi ilk dersim kaçta?"
 - "En son ne mail geldi?" ya da "Burs ile ilgili mail var mı?"
+- Panelde **“Fitness randevusu alacağım”** de veya **/fitness seç** yaz. Telegram aynı karta bağlantı verir. Günleri yana kaydırıp saat seç, ardından özeti onayla. Önümüzdeki 14 gün için mevcut randevular dahil en fazla üç seans seçebilirsin. Her gün için tek seans alınır. Yeni seanslar tek seferlik ve 90 dakikadır. Önerilen saatler boşluk garantisi vermez. Her sonuç siteden ayrı kontrol edilir.
+- **“Salı günkü randevumu değiştirmek istiyorum”** ile aynı gün için yeni saat seçebilirsin. Seans süresi korunur. **“Salı günkü randevumu iptal etmek istiyorum”** ile kaydı seçip onayla. Birden fazla iptal için **Tüm günleri göster** düğmesini kullan. Yalnızca son açtığın kart 10 dakika boyunca geçerlidir.
 - "Her salı 13:00-14:30 fitness'a yaz beni" ya da "Salı günkü fitness'ı iptal et"
 - "Dişçi hatırlatmasını sil"
 - "Ahmet'in doğum günü 3 Mart, kaydet" ve sonra "Ahmet'in doğum günü ne zamandı?"

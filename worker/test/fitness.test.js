@@ -904,3 +904,95 @@ test("önerideki tarihli komut sadece önizleme açar, hayır yanıtı kaydı ko
   assert.equal(updates.length, 0);
   assert.equal(site.reservations[1].startDate, "2026-12-15T10:00:00+0000");
 });
+
+import { pickerIntent, pickerState } from "../src/fitness_picker.js";
+import { handlePanel, PANEL_KEY } from "../src/panel.js";
+
+function cardClient(ctx) {
+  const storage = fakeKv();
+  storage.transaction = fn => fn(storage);
+  ctx.pc = { call: (op, body) => {
+    assert.equal(op, "fitnessPicker");
+    return pickerState(storage, body);
+  } };
+  ctx.kv.values.set(PANEL_KEY, "card-key");
+  return async (body = { action: "open" }, key = "card-key") => {
+    const res = await handlePanel(new Request("https://jarvis.test/panel/fitness", {
+      method: "POST", headers: {Authorization:"Bearer "+key}, body: JSON.stringify(body),
+    }), ctx, {});
+    if (key !== "card-key") assert.equal(res.status,401);
+    return res.json();
+  };
+}
+const sessions = [14,15,16,17].map(d => ({date:"2026-12-"+d,time:"11:30"}));
+
+test("kart: doğal komutlar seçim bekler, saatli ve haftalık komutlar normal akışta kalır", async () => {
+  const site = fakeSite(), ctx = chatCtx(site);
+  ctx.panelChat = true;
+  for (const text of ["Fitness randevusu alacağım.", "Salı günkü randevumu değiştirmek istiyorum", "Salı günkü randevumu iptal etmek istiyorum"]) await handleMessage(msg(text),ctx);
+  assert.deepEqual(ctx.sent,["🏋️ Fitness · Randevu al","🏋️ Fitness · Saati değiştir · Salı","🏋️ Fitness · İptal et · Salı"]);
+  assert.equal(site.calls.length,0);
+  assert.equal(pickerIntent("Her salı fitness randevusu al"),null);
+  assert.equal(pickerIntent("Salı 13:00 fitness al"),null);
+  assert.equal(pickerIntent("Salı ve pazartesi fitness randevularımı iptal et").day,-1);
+  await handleMessage(msg("Salı günkü randevumu iptal et"),{...ctx,panelChat:false,telegram:true,origin:"https://jarvis.test"});
+  assert.match(ctx.sent.at(-1),/panel\?fitness=cancel&amp;day=2"/);
+});
+
+for (const count of [1,2,3]) test("kart: yalnız seçilen "+count+" seansı bir kez alır",async()=>{
+  const site=fakeSite(), post=cardClient(chatCtx(site));
+  await post(undefined,"wrong");
+  assert.equal(site.calls.length,0);
+  const card=await post();
+  assert.equal(site.reservations.length,0);
+  const body={action:"confirm",token:card.token,mode:"book",picks:sessions.slice(0,count)};
+  const result=await post(body);
+  assert.equal(result.lines?.length,count,JSON.stringify(result));
+  assert.ok(result.lines.every(t=>t.includes("11:30–13:00 · Sitede doğrulandı.")));
+  assert.ok((await post(body)).error);
+  assert.equal(site.reservations.length,count);
+  assert.equal(site.logins,site.signouts);
+});
+
+test("kart: salı ve pazartesi iptalinde çarşamba korunur ve üç sınırı sitedeki kaydı da sayar",async()=>{
+  const site=pairSite(), post=cardClient(chatCtx(site));
+  const card=await post();
+  assert.equal(card.bookings.length,3);
+  assert.ok(!JSON.stringify(card).includes("day15"));
+  const result=await post({action:"confirm",token:card.token,mode:"cancel",picks:[{index:1},{index:0}]});
+  assert.deepEqual(result.lines,["Salı 15.12 13:00–14:30 · İptal edildi.","Pazartesi 14.12 13:00–14:30 · İptal edildi."]);
+  assert.deepEqual(site.reservations.map(r=>r.ref),["day16"]);
+  for (const picks of [[],sessions,[sessions[0],sessions[0]],[sessions[2]],[sessions[0],sessions[1],sessions[3]]]) {
+    assert.ok((await post({action:"confirm",token:(await post()).token,mode:"book",picks})).error);
+  }
+  assert.equal(site.reservations.length,1);
+});
+
+test("kart: salı saati yerinde güncellenir",async()=>{
+  const {ctx,site,updates}=moveSite(),post=cardClient(ctx);
+  const result=await post({action:"confirm",token:(await post()).token,mode:"move",picks:[{index:1,...sessions[1]}]});
+  assert.match(result.lines[0],/güncellendi.*Salı.*11:30–13:00/);
+  assert.equal(updates.length,1);
+  assert.equal(site.reservations.length,3);
+});
+
+test("kart: eski seçim veya sitede değişen kayıt silinemez",async()=>{
+  const site=pairSite(),post=cardClient(chatCtx(site));
+  const stale=await post(),latest=await post();
+  const cancel=token=>post({action:"confirm",token,mode:"cancel",picks:[{index:1}]});
+  assert.ok((await cancel(stale.token)).error);
+  site.reservations[1].ref="changed";
+  assert.ok((await cancel(latest.token)).error);
+  assert.ok(!site.calls.some(c=>c.startsWith("DELETE")));
+});
+
+test("kart: ikinci istek reddedilse bile üçüncü denenir",async()=>{
+  const site=fakeSite(),ctx=chatCtx(site);
+  ctx.booked.fetch=(url,init)=>{
+    site.reject=init.body?.includes("2026-12-15")?"dolu":null;
+    return site.fetch(url,init);
+  };
+  const post=cardClient(ctx);
+  const result=await post({action:"confirm",token:(await post()).token,mode:"book",picks:sessions.slice(0,3)});
+  assert.deepEqual(result.lines.map(t=>t.split(" · ")[1]),["Sitede doğrulandı.","Site kabul etmedi.","Sitede doğrulandı."]);
+});
