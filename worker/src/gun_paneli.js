@@ -46,7 +46,9 @@ body[data-side] #dayBrief { visibility:hidden; }
 #dayPanel progress { width:100%; accent-color:var(--sig); height:7px; }
 @media(max-width:410px) { .quickActions .mini { padding:0 5px; letter-spacing:.08em; } #dayPanel .dpBody { padding:12px; } }
 @media(min-width:1100px) {
-  .hero { max-height:100%; min-height:0; overflow-y:auto; }
+  /* Kaydırma kutusu Jarvis'in taşan ışığını ve halkalarını düz bir çizgiyle keserdi; kart kendi içinde kayar */
+  .hero { max-height:100%; min-height:0; }
+  @media(max-height:640px) { .hero { overflow-y:auto; } }   /* Jarvis en küçük boyda bile sığmıyorsa tuşlar kaybolmasın */
   .hero #welcomeCard { max-height:12vh; }
   .quickActions { gap:6px; }
   .quickActions .mini { padding-inline:8px; letter-spacing:.08em; }

@@ -527,7 +527,7 @@ dialog.assembling {
    dağılır (data-side: yüzeyin tarafı). Kapanınca Jarvis ortaya döner, göstergeler parçacıklarla yeniden toplanır. */
 .logx { display: none; }
 @media (min-width: 1100px) {
-  :root { --sidew: clamp(250px, 21vw, 330px); --core: clamp(220px, min(calc(100vh - 300px), calc((100vw - 2 * var(--sidew)) * .8)), 680px); }
+  :root { --sidew: clamp(250px, 21vw, 330px); --core: clamp(220px, min(calc(100vh - 390px), calc((100vw - 2 * var(--sidew)) * .8)), 680px); }
   .modes { display: none; }
   .home { display: grid; grid-template-columns: var(--sidew) minmax(0, 1fr) var(--sidew); grid-template-rows: repeat(20, minmax(0, 1fr)); grid-auto-flow: row dense; overflow: hidden;
     transform: none !important; opacity: 1 !important; visibility: visible !important; pointer-events: auto !important; }
@@ -557,7 +557,7 @@ dialog.assembling {
   body[data-side] .greet, body[data-side] .date { filter: opacity(0); transition: filter .2s var(--ease); }
   /* Pencere açıkken Jarvis sağ sütunda: pencere kalan alanın ortasında durur, karartma Jarvis'in sütununu örtmez */
   body[data-side=l] dialog:is(#dayPanel, #busCard, #fitnessCard) { right: var(--sidew); }
-  body[data-side=l] dialog:is(#dayPanel, #busCard, #fitnessCard)::backdrop { background: linear-gradient(90deg, rgba(0, 0, 0, .8) calc(100% - clamp(250px, 21vw, 330px)), transparent 0); }
+  body[data-side=l] dialog:is(#dayPanel, #busCard, #fitnessCard)::backdrop { background: linear-gradient(90deg, rgba(0, 0, 0, .8) calc(100% - clamp(250px, 21vw, 330px) - 80px), rgba(0, 0, 0, .25) calc(100% - clamp(250px, 21vw, 330px))); }
   .sheet { left: 0; right: var(--sidew); background: var(--side); border-right: 1px solid var(--line-2); box-shadow: 24px 0 48px rgba(0, 0, 0, .3); }
   body[data-sheet=r] .sheet { left: var(--sidew); right: 0; border-right: 0; border-left: 1px solid var(--line-2); box-shadow: -24px 0 48px rgba(0, 0, 0, .3); }
   .sheetbar { background: var(--side); }
@@ -863,7 +863,7 @@ ${GUN_STYLE}
   // Yalnızca görünürken çizer: telefonda Konuşma'dayken, bir bölüm açıkken ya da uygulama arka plandayken durur.
   var core = (function () {
     var nop = function () {};
-    var none = { assemble: nop, signal: nop, word: nop, text: nop, wake: nop, level: nop, burst: nop, pulse: nop, look: nop, away: nop, reach: nop, absorb: nop, emit: nop, make: nop, unmake: nop, move: nop, corners: nop, spark: nop, shown: function () { return false; }, dragged: function () { return false; } };
+    var none = { assemble: nop, signal: nop, word: nop, text: nop, wake: nop, level: nop, burst: nop, pulse: nop, look: nop, away: nop, reach: nop, absorb: nop, emit: nop, make: nop, unmake: nop, move: nop, feel: nop, corners: nop, spark: nop, shown: function () { return false; }, dragged: function () { return false; } };
     var cv = $("coreCv"), host = $("core"), g = null;
     try { g = window.requestAnimationFrame && cv.getContext ? cv.getContext("2d") : null; } catch (e) { g = null; }
     if (!g) return none;
@@ -1163,13 +1163,14 @@ ${GUN_STYLE}
       var r = cv.getBoundingClientRect();
       return [(ev.clientX - r.left) / (r.width || 1) * 480 - 40, (ev.clientY - r.top) / (r.height || 1) * 480 - 40];
     }
-    host.addEventListener("pointermove", function (ev) {
+    function feel(ev) {
       var p = at(ev);
       if (pOn) { pvx = p[0] - px; pvy = p[1] - py; }
       px = p[0]; py = p[1]; pOn = true;
       if (down && Math.abs(ev.clientX - down[0]) + Math.abs(ev.clientY - down[1]) > 14) moved = true;
       wake();
-    });
+    }
+    host.addEventListener("pointermove", feel);
     host.addEventListener("pointerdown", function (ev) { var p = at(ev); down = [ev.clientX, ev.clientY]; moved = false; px = p[0]; py = p[1]; pvx = pvy = 0; pOn = true; wake(); });
     host.addEventListener("pointerup", function (ev) { down = null; if (ev.pointerType !== "mouse") pOn = false; });
     host.addEventListener("pointerleave", function () { pOn = false; down = null; });
@@ -1504,6 +1505,12 @@ ${GUN_STYLE}
         blowOut(pts, 34, [0, 0], 60);
       },
       level: function (v) { lvlT = v; },
+      // Açık pencere sayfanın kalanını inert yapar, Jarvis imleci kendisi duyamaz: belgeden gelen hareket buraya aktarılır
+      feel: function (ev) {
+        var r = host.getBoundingClientRect();
+        if (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) { pOn = false; return; }
+        feel(ev);
+      },
       word: function () { voicePeak=0.85; },
       signal: function (kind) {
         warning=kind==="alert"; signalAge=60;
@@ -2820,7 +2827,10 @@ ${BUS_CARD}
     c.addEventListener("pointerleave", function (ev) { core.away(); if (ev.pointerType === "mouse") core.corners(c.getBoundingClientRect(), false); });
   });
   // Bilgisayarda bakışı imleci izler; imleç pencereden çıkınca kendi başına gezinir
-  document.addEventListener("pointermove", function (ev) { if (ev.pointerType === "mouse") core.look(ev.clientX, ev.clientY, false); });
+  document.addEventListener("pointermove", function (ev) {
+    if (ev.pointerType === "mouse") core.look(ev.clientX, ev.clientY, false);
+    if (document.querySelector("dialog[open]")) core.feel(ev);
+  });
   document.documentElement.addEventListener("mouseleave", function () { core.away(); });
 
   // ---------- Jarvis'in hâlleri: üstteki küre ve durum yazısı birlikte tepki verir ----------

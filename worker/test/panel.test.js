@@ -1569,3 +1569,12 @@ test("AbortError geçiciyse tekrar abone olur, kalıcıysa açık bağlantıyı 
   await env.displayLiveNotice(message);
   assert.equal(calls.length,count);
 });
+
+test("panel: pencere açıkken Jarvis kesilmez ve imleci duyar", async () => {
+  const { GUN_STYLE } = await import("../src/gun_paneli.js");
+  assert.doesNotMatch(GUN_STYLE, /@media\(min-width:1100px\) \{\s*\.hero \{[^}]*overflow/, "kaydırma kutusu Jarvis'in ışığını düz çizgiyle keserdi");
+  assert.match(GUN_STYLE, /@media\(max-height:640px\) \{ \.hero \{ overflow-y:auto; \} \}/, "çok kısa ekranda tuşlar yine ulaşılır");
+  assert.match(PANEL_HTML, /--core: clamp\(220px, min\(calc\(100vh - 390px\),/, "hızlı işlem tuşları için Jarvis küçülür");
+  assert.match(PANEL_HTML, /if \(document\.querySelector\("dialog\[open\]"\)\) core\.feel\(ev\);/, "açık pencere sayfayı inert yapar, hareket Jarvis'e aktarılır");
+  assert.match(PANEL_HTML, /feel: function \(ev\) \{\s*var r = host\.getBoundingClientRect\(\);[\s\S]*?pOn = false; return; \}\s*feel\(ev\);/);
+});
