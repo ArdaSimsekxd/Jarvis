@@ -1,7 +1,6 @@
 // Panel sayfasının içinde çalışır. Ölçümü içerik çizildikten sonra, ilk boyamadan önce yap.
 export const PARTICLE_PAGES = String.raw`
   var surfaceJobs = new WeakMap();
-  var lessMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)");
   // Tüm pencere (zemin, çerçeve, yazılar) tek maske altında. İlk boyamada hiçbir piksel açık değil.
   function formDialog(node, quick) {
     var age=0, duration=quick ? 540 : 1220, dots=[];
@@ -25,7 +24,7 @@ export const PARTICLE_PAGES = String.raw`
     function draw(ctx,dt) {
       age+=dt;
       var t=age/duration;
-      if (t>=1 || !node.open || !node.isConnected || (lessMotion && lessMotion.matches)) return false;
+      if (t>=1 || !node.open || !node.isConnected) return false;
       var r=node.getBoundingClientRect();
       if (!r.width || !r.height) return false;
       var cx=r.left+r.width/2, cy=r.top+r.height/2;
@@ -49,7 +48,7 @@ export const PARTICLE_PAGES = String.raw`
     core.assemble({node:node,quick:quick,draw:draw,clear:clear});
   }
   function revealPanel(node, quick) {
-    if (!node || !window.requestAnimationFrame || (lessMotion && lessMotion.matches)) return;
+    if (!node || !window.requestAnimationFrame) return;
     if (node.tagName==="DIALOG") {
       formDialog(node,quick);
       return;
@@ -77,7 +76,6 @@ export const PARTICLE_PAGES = String.raw`
   // Pencere içindeki düğmeler #app dışında kalır. Eleman yeniden çizilmeden önce konumunu al.
   document.querySelectorAll("dialog").forEach(function(dialog){
     dialog.addEventListener("click",function(e){
-      if (lessMotion && lessMotion.matches) return;
       var hit = e.target.closest("button, summary, a");
       if (hit && !hit.disabled) core.spark(hit.getBoundingClientRect());
     },true);
