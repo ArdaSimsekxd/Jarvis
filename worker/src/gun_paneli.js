@@ -314,7 +314,13 @@ export const GUN_SCRIPT = String.raw`
     async function notices(view) {
       var head=bar("Jarvis bildirimleri");
       button(head,"Yenile",draw);
-      button(head,"Bildirim testi",function(){box.close();$("notify").click();});
+      var testButton=button(head,"Bildirim testi",function(){ $("notify").click(); });
+      testButton.id="pushTestButton";
+      testButton.disabled=$("notify").disabled;
+      var report=add(area,"div","dpNote",$("notify").pushReport || "");
+      report.id="pushReport";
+      report.setAttribute("role","status");
+      report.hidden=!report.textContent;
       var list=add(area,"div"), loading=add(list,"div","dpNote","Bildirimler yükleniyor…");
       try {
         var r=await fetch("/panel/notices",{headers:{Authorization:"Bearer "+key},cache:"no-store"});

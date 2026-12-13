@@ -741,10 +741,8 @@ export async function handlePanel(request, ctx, src) {
     if (!ctx.pc) return json({ error: "Bildirimler bu kurulumda yok." }, 400);
     const body = await request.json().catch(() => ({}));
     if (request.method === "DELETE") return json(await ctx.pc.call("pushunsub", { endpoint: String(body.endpoint ?? "") }));
-    const r = await ctx.pc.call("pushsub", { sub: body.sub });
-    if (!r.ok) return json(r,400);
-    const test = await ctx.pc.call("push", { title: "Jarvis", body: "Bildirimler açık. Otomatik mesajlar Jarvis’e gelecek." }).catch(()=>null);
-    return json({...r, sent:Boolean(test?.sent)});
+    const r = await ctx.pc.call("pushsub", { sub: body.sub, test: true });
+    return json(r, r.ok ? 200 : r.error ? 503 : 400);
   }
   if (path === "/panel/push-key" && request.method === "GET") {
     if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);

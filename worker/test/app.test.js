@@ -183,7 +183,7 @@ test("uygulama dosyaları, kodla giriş ve sohbet", async () => {
 
   assert.equal((await handlePanel(req("/panel/push", { method: "POST", body: {} }), ctx, src)).status, 401);
   await handlePanel(req("/panel/push", { method: "POST", key: "anahtar", body: { sub: { endpoint: "https://web.push.apple.com/x" } } }), ctx, src);
-  assert.deepEqual(calls.filter(([op]) => op.startsWith("push")).map(([op]) => op), ["pushsub", "push"]);
+  assert.deepEqual(calls.filter(([op]) => op.startsWith("push")).map(([op]) => op), ["pushsub"]);
 
   const msg = await cmdPanel("", { ...ctx, origin: "https://jarvis.x.workers.dev" });
   assert.match(msg, /Ana Ekrana Ekle/);
@@ -394,4 +394,23 @@ test("gerçek zamanlayıcı hatırlatmayı ve yeni notu Jarvis'e kaydeder, Teleg
     assert.equal(KV.values.has(due),false);
     assert.ok(!calls.some(url=>url.includes("api.telegram.org")));
   } finally { globalThis.fetch=old; }
+});
+
+test("bildirim testi yalnız isteği yapan tarayıcıyı sınar, eski cihazdan başarı saymaz",async()=>{
+  const state=fakeState(), hub=new PcHub(state,{}), targets=[];
+  const {sub}=await fakeSubscription();
+  const other={...sub,endpoint:"https://web.push.apple.com/phone"};
+  const ctx={kv:fakeKv({[PANEL_KEY]:"p"}),pc:{call:(op,body)=>call(hub,op,body)}};
+  await call(hub,"pushsub",{sub:other});
+  let status=201;
+  hub.pushFetch=async url=>{targets.push(url);return new Response("",{status:url===other.endpoint?201:status});};
+  const run=async()=> (await handlePanel(req("/panel/push",{method:"POST",key:"p",body:{sub}}),ctx,{})).json();
+  assert.equal((await run()).sent,true);
+  status=503;
+  assert.deepEqual(await run(),{ok:true,sent:false,status:503});
+  assert.equal(state.data.get("subs").length,2);
+  status=410;
+  assert.deepEqual(await run(),{ok:true,sent:false,expired:true,status:410});
+  assert.deepEqual(targets,Array(3).fill(sub.endpoint));
+  assert.deepEqual(state.data.get("subs"),[other]);
 });
