@@ -1451,3 +1451,63 @@ test("parçacıklar açık pencerenin üstünde çizilir ve kapatınca tuval ger
   env.revealPanel(box);
   assert.equal(queue.length,0);
 });
+
+async function browserPush({expired=false,changed=false,blocked=false,permission="granted",unauthorized=false}={}) {
+  const calls=[], pub=new Uint8Array(65);
+  pub[0]=4;
+  const sub=name=>({
+    options:{applicationServerKey:changed && name==="old" ? new Uint8Array(65).buffer : pub.buffer},
+    unsubscribe:async()=>{calls.push("unsubscribe");return true;},
+    toJSON:()=>({endpoint:name}),
+  });
+  const reg={
+    pushManager:{
+      getSubscription:async()=>blocked ? null : sub("old"),
+      subscribe:async opts=>{
+        calls.push("subscribe");
+        assert.deepEqual([...opts.applicationServerKey],[...pub]);
+        if (blocked) throw new DOMException("unavailable","AbortError");
+        return sub("new");
+      },
+    },
+    showNotification:async()=>calls.push("local"),
+  };
+  const nodes={dayPanel:{open:true},notify:{addEventListener(_,cb){this.click=cb;}},pushReport:{},pushTestButton:{}};
+  const Notification={permission,requestPermission:async()=>{calls.push("permission");return "granted";}};
+  const env={
+    window:{Notification,PushManager:{}},Notification,key:"test",atob,setTimeout,clearTimeout,
+    navigator:{serviceWorker:{register:async()=>({active:null}),get ready(){calls.push("ready");return Promise.resolve(reg);}}},
+    $:id=>nodes[id],
+    fetch:async(url,opts)=>{
+      if(unauthorized) return new Response("",{status:401});
+      if(url==="/panel/push-key") return Response.json({publicKey:Buffer.from(pub).toString("base64url")});
+      const name=JSON.parse(opts.body).sub.endpoint;
+      calls.push(name);
+      return Response.json(expired && name==="old" ? {sent:false,expired:true} : {sent:true});
+    },
+  };
+  const source=(a,b)=>PANEL_HTML.slice(PANEL_HTML.indexOf(a),PANEL_HTML.indexOf(b,PANEL_HTML.indexOf(a)));
+  vm.runInNewContext(source("function b64ToBytes","var noticeLink")+source("async function registerPanelWorker","var swReady")+
+    "var swReady=registerPanelWorker();"+source("function notifyState","// Kayıtlı anahtar"),env);
+  await Promise.all([nodes.notify.click(),nodes.notify.click()]);
+  assert.equal(nodes.pushTestButton.disabled,false);
+  assert.ok(nodes.dayPanel.open);
+  return {calls,text:nodes.pushReport.textContent};
+}
+
+test("izin açıkken servis etkinleşmesini bekler, çift tıklamada tek deneme yapar",async()=>{
+  const result=await browserPush();
+  assert.deepEqual(result.calls,["ready","old"]);
+  assert.match(result.text,/bu cihazın bildirim servisine/);
+});
+test("süresi dolmuş veya anahtarı değişmiş kaydı bir kez yeniler",async()=>{
+  assert.deepEqual((await browserPush({expired:true})).calls,["ready","old","unsubscribe","subscribe","new"]);
+  assert.deepEqual((await browserPush({changed:true})).calls,["ready","unsubscribe","subscribe","new"]);
+});
+test("yerel test uzak başarı sayılmaz, izin ve oturum hataları ayrılır",async()=>{
+  const result=await browserPush({blocked:true});
+  assert.deepEqual(result.calls,["ready","subscribe","local"]);
+  assert.match(result.text,/AbortError.*Yerel test.*doğrulanamadı/);
+  assert.match((await browserPush({permission:"denied"})).text,/izin ver/);
+  assert.match((await browserPush({unauthorized:true})).text,/oturumu geçersiz/);
+});

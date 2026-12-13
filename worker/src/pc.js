@@ -431,10 +431,22 @@ export class PcHub {
     if (op === "pushsub") {
       const sub = body.sub;
       if (!sub || !trustedEndpoint(sub.endpoint) || !sub.keys?.p256dh || !sub.keys?.auth) return { ok: false };
-      const subs = ((await storage.get("subs")) ?? []).filter((x) => x.endpoint !== sub.endpoint);
-      subs.push({ endpoint: sub.endpoint, keys: { p256dh: String(sub.keys.p256dh), auth: String(sub.keys.auth) } });
+      const entry = { endpoint: sub.endpoint, keys: { p256dh: String(sub.keys.p256dh), auth: String(sub.keys.auth) } };
+      // Deneme yalnızca isteği yapan tarayıcıya gider. Başka bir cihazın başarısı sonucu değiştirmesin.
+      let status;
+      if (body.test) {
+        const message = { title: "Jarvis", body: "Bu cihaz deneme bildirimini aldı.", url: "/panel?bildirim=1" };
+        status = await sendPush(entry, message, await this.vapid(), PUSH_SUBJECT, this.pushFetch ?? fetch).catch(() => 0);
+        if (status === 404 || status === 410) {
+          await this.internal("pushunsub", { endpoint: entry.endpoint });
+          return { ok: true, sent: false, expired: true, status };
+        }
+        if (!(status >= 200 && status < 300)) return { ok: true, sent: false, status };
+      }
+      const subs = ((await storage.get("subs")) ?? []).filter((x) => x.endpoint !== entry.endpoint);
+      subs.push(entry);
       await storage.put("subs", subs.slice(-MAX_SUBS));
-      return { ok: true };
+      return body.test ? { ok: true, sent: true } : { ok: true };
     }
     if (op === "pushclear") {
       await storage.delete("subs");

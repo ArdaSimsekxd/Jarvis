@@ -3508,7 +3508,14 @@ ${BUS_CARD}
     return out;
   }
   var noticeLink = /[?&]bildirim=1(?:&|$)/.test(location.search);
-  var swReady = ("serviceWorker" in navigator) ? navigator.serviceWorker.register("/panel/sw.js", { scope: "/panel" }).catch(function () { return null; }) : Promise.resolve(null);
+  async function registerPanelWorker() {
+    if (!navigator.serviceWorker) return null;
+    try {
+      var reg = await navigator.serviceWorker.register("/panel/sw.js", {scope:"/panel"});
+      return reg.active && reg.active.state === "activated" ? reg : await navigator.serviceWorker.ready;
+    } catch (_) { return null; }
+  }
+  var swReady = registerPanelWorker();
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.addEventListener("message", function (ev) {
       if (ev.data && ev.data.tip === "yenile") load();
@@ -3547,40 +3554,104 @@ ${BUS_CARD}
   });
   function notifyState() {
     var b = $("notify");
-    if (!("Notification" in window) || !("PushManager" in window)) { b.textContent = "Bildirimler"; return; }
-    if (Notification.permission === "granted") {
-      swReady.then(function (reg) { return reg && reg.pushManager.getSubscription(); }).then(function (sub) {
-        b.textContent = sub ? "Bildirimler açık ✓" : "Bildirimleri aç";
-      });
-    } else if (Notification.permission === "denied") b.textContent = "Bildirimler kapalı";
-    else b.textContent = "Bildirimleri aç";
+    b.textContent = b.disabled ? "Bildirim deneniyor…" :
+      !window.Notification ? "Bildirimler" :
+      Notification.permission === "denied" ? "Bildirimler kapalı" :
+      Notification.permission === "granted" ? "Bildirim testi" : "Bildirimleri aç";
+    if ($("pushTestButton")) $("pushTestButton").disabled = b.disabled;
   }
-  $("notify").addEventListener("click", function () {
-    var standalone = window.navigator.standalone === true || window.matchMedia("(display-mode: standalone)").matches;
-    if (!("Notification" in window) || !("PushManager" in window)) {
-      return note(standalone ? "Bu cihaz bildirimleri desteklemiyor (iOS 16.4 ve üstü gerekir)." : "Bildirimler için önce Safari'de paylaş düğmesinden Ana Ekrana Ekle'yi seç, sonra uygulamayı ana ekrandan aç.");
+  function pushReport(text) {
+    $("notify").pushReport = text;
+    var report = $("pushReport");
+    if (report && $("dayPanel").open) {
+      report.hidden = false;
+      report.textContent = text;
+    } else note(text);
+  }
+  async function pushWait(job) {
+    var timer;
+    try {
+      return await Promise.race([job, new Promise(function(_,reject){
+        timer=setTimeout(function(){reject(new Error("timeout"));},15000);
+      })]);
+    } finally { clearTimeout(timer); }
+  }
+  async function pushRequest(sub) {
+    var opts = {headers:{Authorization:"Bearer "+key},cache:"no-store"};
+    if (sub) {
+      opts.method="POST";
+      opts.headers["Content-Type"]="application/json";
+      opts.body=JSON.stringify({sub:sub.toJSON()});
     }
-    Notification.requestPermission().then(function (perm) {
-      if (perm !== "granted") throw new Error("izin");
-      return Promise.all([swReady, fetch("/panel/push-key", { headers: { Authorization: "Bearer " + key } }).then(function (r) { return r.json(); })]);
-    }).then(function (x) {
-      var reg = x[0], k = x[1];
-      if (!reg || !k.publicKey) throw new Error("hazir degil");
-      return reg.pushManager.getSubscription().then(function (old) {
-        return old || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(k.publicKey) });
-      });
-    }).then(function (sub) {
-      return fetch("/panel/push", { method: "POST", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify({ sub: sub.toJSON() }) });
-    }).then(function (r) {
-      if (!r.ok) throw Error("kayıt");
-      return r.json();
-    }).then(function(result){
-      note(result.sent ? "Deneme bildirimi gönderildi. Bu cihazda göründüğünü kontrol et." : "Deneme bildirimi gönderilemedi. İzinleri kontrol et.");
-      notifyState();
-    }).catch(function (err) {
-      note(err.message === "izin" ? "Bildirim izni verilmedi. Ayarlar > Bildirimler > Jarvis'ten açabilirsin." : "Bildirimler açılamadı, biraz sonra yeniden dener misin?");
-      notifyState();
-    });
+    var r=await fetch(sub ? "/panel/push" : "/panel/push-key",opts);
+    if (r.status===401) throw new Error("session");
+    if (r.status===400) throw new Error(sub ? "invalid" : "config");
+    if (!r.ok) throw new Error("server");
+    return r.json();
+  }
+  async function testPush() {
+    if (!window.Notification || !navigator.serviceWorker || !window.PushManager) {
+      return "Bu pencerede web bildirimi desteklenmiyor. iPhone’da Jarvis’i Safari’den Ana Ekran’a ekleyip oradan aç.";
+    }
+    var reg, stage="Bildirim izni kontrol edilemedi.";
+    try {
+      var perm=Notification.permission;
+      if (perm==="default") perm=await Notification.requestPermission();
+      if (perm!=="granted") return perm==="denied" ? "Site ayarlarında Jarvis bildirimlerine izin ver." : "Bildirim izni seçilmedi.";
+      stage="Jarvis arka plan servisi başlatılamadı. Sayfayı yenile.";
+      try { reg=await pushWait(swReady); }
+      catch (_) { swReady=registerPanelWorker(); return stage; }
+      if (!reg) reg=await pushWait(swReady=registerPanelWorker());
+      if (!reg || !reg.pushManager) return stage;
+      stage="Jarvis bildirim anahtarı alınamadı.";
+      var config=await pushWait(pushRequest());
+      var bytes=b64ToBytes(config.publicKey);
+      if (bytes.length!==65 || bytes[0]!==4) return "Jarvis bildirim anahtarı geçersiz.";
+      var manager=reg.pushManager;
+      stage="Tarayıcıdaki bildirim kaydı okunamadı.";
+      var sub=await pushWait(manager.getSubscription());
+      var old=sub && sub.options && sub.options.applicationServerKey;
+      var changed=old && (old.byteLength!==bytes.length || new Uint8Array(old).some(function(v,i){return v!==bytes[i];}));
+      for (var attempt=0;attempt<2;attempt++) {
+        if (sub && (changed || attempt || (sub.expirationTime && sub.expirationTime<=Date.now()))) {
+          stage="Eski bildirim kaydı yenilenemedi.";
+          await pushWait(sub.unsubscribe());
+          sub=null;
+        }
+        stage="Tarayıcı bildirim servisine bağlanamadı. Normal bir pencerede tekrar dene.";
+        if (!sub) sub=await pushWait(manager.subscribe({userVisibleOnly:true,applicationServerKey:bytes}));
+        stage="Jarvis bu tarayıcının bildirim kaydını tamamlayamadı.";
+        var result=await pushWait(pushRequest(sub));
+        if (result.sent) return "Deneme bu cihazın bildirim servisine gönderildi. Görünmüyorsa sistem bildirimlerini ve Rahatsız Etme ayarını kontrol et.";
+        if (!result.expired) break;
+      }
+      stage=result.expired ? "Yeni aboneliği bildirim servisi kabul etmedi." :
+        "Uzak bildirim gönderilemedi"+(result.status ? " (HTTP "+result.status+")" : "")+".";
+    } catch (err) {
+      if (err.message==="session") return "Jarvis oturumu geçersiz. Tekrar giriş yap.";
+      if (err.message==="config") return "Sunucuda bildirim servisi yapılandırılmamış.";
+      if (err.message==="server") stage="Jarvis bildirim sunucusu isteği tamamlayamadı.";
+      if (err.message==="invalid") stage="Jarvis bu tarayıcının aboneliğini kabul etmedi.";
+      if (err.message==="timeout") stage+=" Zaman aşımı.";
+      if (err.name==="AbortError" || err.name==="NotAllowedError" || err.name==="InvalidStateError") stage+=" ("+err.name+")";
+    }
+    // Yerel deneme yalnızca gösterimi sınar, uzaktan gönderimi doğrulamaz.
+    if (reg && reg.showNotification && Notification.permission==="granted") {
+      try {
+        await pushWait(reg.showNotification("Jarvis · Yerel test",{body:"Uzaktan bildirim kurulamadı. Bu deneme yalnızca tarayıcıdan geldi."}));
+        return stage+" Yerel test tarayıcıya iletildi. Uzaktan bildirim doğrulanamadı.";
+      } catch (_) { return stage+" Yerel test de başarısız. Sistem bildirimlerini kontrol et."; }
+    }
+    return stage;
+  }
+  $("notify").addEventListener("click", async function () {
+    var b=$("notify");
+    if (b.disabled) return;
+    b.disabled=true;
+    notifyState();
+    pushReport("Bu cihazda bildirim deneniyor…");
+    try { pushReport(await testPush()); }
+    finally { b.disabled=false; notifyState(); }
   });
 
   // Kayıtlı anahtar yoksa (Safari bir hafta açılmayan sitenin hafızasını silebiliyor) sunucunun bıraktığı giriş
