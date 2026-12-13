@@ -1,3 +1,4 @@
+import { BUS_CARD, BUS_STYLE } from "./bus_card.js";
 import { FITNESS_STYLE, FITNESS_CARD } from "./fitness_card.js";
 // Jarvis panelinin sayfası. Sayfa veri içermez: verileri adresin # kısmındaki gizli anahtarla /panel/api'den okur.
 // Bütün yazılar textContent ile basılır (mail konusu gibi dışarıdan gelen yazılar HTML olarak çalışmaz).
@@ -562,6 +563,7 @@ body:not([data-view=sheet]) .sheetbar, body:not([data-view=sheet]) .sheetin { op
 /* "Hareketi azalt" bilerek yok sayılır: kullanıcı geçişleri ve hareketli Jarvis'i istiyor; Windows'ta "Animasyon efektleri"
    kapalıyken Chrome her sayfaya "hareketi azalt" der ve panel donuk kalıyordu. */
 ${FITNESS_STYLE}
+${BUS_STYLE}
 </style>
 </head>
 <body data-view="chat" data-mode="panel">
@@ -747,6 +749,7 @@ ${FITNESS_STYLE}
 <canvas class="beams" id="beamCv" aria-hidden="true"></canvas>
 <div class="found hidden" id="found" role="status"><b>Bulundu</b><span>Bildirimler durdu.</span></div>
 
+<dialog id="busCard" aria-label="Otobüs durakları"></dialog>
 <dialog id="fitnessCard" aria-label="Fitness randevuları"></dialog>
 <script>
 (function () {
@@ -2332,6 +2335,7 @@ ${FITNESS_STYLE}
   var drawing = false;   // geçmiş yeniden çizilirken satırlar kayarak girmez, yalnızca yenileri
   // Konuşma bir kayıt defteri gibi: solda kim ve saat, sağda yazı. at verilmezse şimdiki saat yazılır, 0 ise saat yazılmaz.
 ${FITNESS_CARD}
+${BUS_CARD}
   function bubble(who, html, cls, at) {
     var m = el("div", "line " + who + (cls ? " " + cls : "") + (drawing ? "" : " new"));
     var w = el("div", "who"), when = at === undefined ? Date.now() : at;
@@ -2339,7 +2343,7 @@ ${FITNESS_CARD}
     if (when) w.appendChild(el("time", null, fTime.format(new Date(when))));
     var t = el("div", "txt");
     if (who === "bot") t.appendChild(rich(html)); else t.textContent = html;
-    if (who === "bot") fitnessBubble(t,html);
+    if (who === "bot") { fitnessBubble(t,html); busBubble(t,html); }
     m.appendChild(w);
     m.appendChild(t);
     m.txt = t;
@@ -3520,6 +3524,12 @@ ${FITNESS_CARD}
         $("app").classList.remove("hidden");
         render(data);
         online(true);
+        if (busLink) {
+          var query = "";
+          try { query = decodeURIComponent(busLink[1]).slice(0,40); } catch(e) {}
+          busLink = null;
+          openBus(query);
+        }
         if (fitnessLink) {
           openFitness(fitnessLink[1],fitnessLink[2] ? Number(fitnessLink[2]) : -1);
           fitnessLink = null;

@@ -1,3 +1,4 @@
+import { busCard } from "./bus.js";
 import { fitnessPicker } from "./fitness_picker.js";
 // Jarvis paneli: Jarvis'in bildiği her şeyi tek ekranda gösteren, Iron Man tarzı sayfa.
 // Sayfanın kendisi veri içermez; veriler yalnızca gizli anahtarla (/panel komutunun verdiği bağlantı) okunur.
@@ -623,6 +624,14 @@ export async function handlePanel(request, ctx, src) {
     const body = await request.json().catch(() => ({}));
     const ok = src.dropReminder ? await src.dropReminder(String(body.key ?? "")) : false;
     return json({ ok }, ok ? 200 : 400);
+  }
+  if (path === "/panel/bus" && request.method === "POST") {
+    if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
+    try {
+      return json(await busCard(ctx, await request.json().catch(() => null)));
+    } catch {
+      return json({ error: "Kayseri Ulaşım verisi alınamadı. Biraz sonra tekrar dene." }, 502);
+    }
   }
   if (path === "/panel/fitness" && request.method === "POST") {
     if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);

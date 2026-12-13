@@ -108,7 +108,7 @@ export function parseArrivals(data) {
       code: String(x?.line?.code ?? "").trim(),
       name: titleTr(String(x?.line?.name ?? "").replace(new RegExp(`^${String(x?.line?.code ?? "").replace(/\W/g, "")}\\s+(te\\s+)?`, "i"), "")),
       type: x?.line?.type === "tram" ? "tram" : "bus",
-      min: Number(x?.timeToStop),
+      min: String(x?.timeToStop ?? "").trim() ? Number(x.timeToStop) : NaN,
       dir: x?.busLineDirection,   // "DEPARTURE" ya da "ARRIVAL": hattın hangi yönü
     }))
     .filter((x) => x.code && Number.isFinite(x.min) && x.min >= 0 && x.min < 180)
@@ -129,15 +129,21 @@ const minText = (m) => (m <= 0 ? "geliyor" : `${m} dk`);
 const hhmm = (ms) => { const p = trParts(ms); return `${String(p.hh).padStart(2, "0")}:${String(p.mm).padStart(2, "0")}`; };
 
 export async function fetchArrivals(ctx, id) {
-  const name = `otobus:${id}`;
+  return (await arrivalSnapshot(ctx, id)).list;
+}
+
+async function arrivalSnapshot(ctx, id) {
+  const name = `otobus:v2:${id}`;
   const hit = await ctx.cache?.get(name).catch(() => null);
   if (hit) return hit;
   // Durak sayfası geliş sürelerini DurakDetay'dan okur (AracNeZamanGelecek yalnızca kısa bir özet döner)
   const res = await ctx.webFetch(arrivalsUrl(id), { headers: getHeaders() });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const list = parseArrivals(await res.json());
-  await ctx.cache?.put(name, list, CACHE_TTL).catch(() => {});
-  return list;
+  const data = await res.json();
+  if (!Array.isArray(data) && !Object.values(data ?? {}).some(Array.isArray)) throw new Error("Geliş verisi okunamadı");
+  const snapshot = { at: ctx.now, list: parseArrivals(data) };
+  await ctx.cache?.put(name, snapshot, CACHE_TTL).catch(() => {});
+  return snapshot;
 }
 
 // ---------- tarife ----------
@@ -590,13 +596,7 @@ async function arrivalsText(ctx, stops, line = null) {
 
 const HOW_LOCATION = "Telegram'da 📎 → <b>Konum</b> → <b>Mevcut konumumu gönder</b>; panelde 🚌 düğmesi.";
 
-// Telegram'dan ya da panelden gelen konum: en yakın durağa yaklaşan otobüsler (ve yakındaysa tramvay). Konum saklanmaz.
-// only: "bus" yalnız otobüs, "tram" yalnız tramvay (panel düğmeleri); boşsa ikisi birlikte.
-export async function busLocation(loc, ctx, { only = null } = {}) {
-  const here = { lat: Number(loc?.latitude), lon: Number(loc?.longitude) };
-  if (!Number.isFinite(here.lat) || !Number.isFinite(here.lon)) return "Konumu okuyamadım.";
-  if (only === "tram") return tramAlone(ctx, here);
-  const tram = only === "bus" ? null : await tramNear(ctx, here).catch((err) => { console.error("tramvay durağı bulunamadı", err?.message); return null; });
+async function nearbyBusStops(ctx, here) {
   let index = await loadIndex(ctx.kv);
   let near = nearestStops(index, here);
   if (!near.length) {
@@ -609,6 +609,17 @@ export async function busLocation(loc, ctx, { only = null } = {}) {
       near = nearestStops(index, here);
     }
   }
+  return near;
+}
+
+// Telegram'dan ya da panelden gelen konum: en yakın durağa yaklaşan otobüsler (ve yakındaysa tramvay). Konum saklanmaz.
+// only: "bus" yalnız otobüs, "tram" yalnız tramvay (panel düğmeleri); boşsa ikisi birlikte.
+export async function busLocation(loc, ctx, { only = null } = {}) {
+  const here = { lat: Number(loc?.latitude), lon: Number(loc?.longitude) };
+  if (!Number.isFinite(here.lat) || !Number.isFinite(here.lon)) return "Konumu okuyamadım.";
+  if (only === "tram") return tramAlone(ctx, here);
+  const tram = only === "bus" ? null : await tramNear(ctx, here).catch((err) => { console.error("tramvay durağı bulunamadı", err?.message); return null; });
+  const near = await nearbyBusStops(ctx, here);
   if (!near.length) {
     if (tram) return tram.text;
     return [
@@ -709,4 +720,53 @@ export async function cmdOtobus(args, ctx) {
   }
   if (!stops.length) return `Henüz kayıtlı durak yok. Durak numarasıyla sorabilir ya da kaydedebilirsin.\n\n${BUS_HELP}`;
   return arrivalsText(ctx, stops.slice(0, 3));
+}
+
+// Belirli bir hat veya saat sorusu normal sohbet akışında kalır.
+export function busIntent(text) {
+  const raw = String(text).trim().replace(/^jarvis[, ]+/i, "").replace(/[.!?]+$/, "").replace(/\s+/g, " ");
+  const s = plain(raw);
+  if (/^(?:bir )?(?:otobus|otobusler|durak|duraklar|otobus duragi|otobus duraklari|yakinimdaki duraklar)(?: (?:ariyorum|aramak istiyorum|bulmak istiyorum|ara|bul|sec|goster))?$/.test(s)
+      || /^\/(?:otobus|durak) (?:sec|ara)$/.test(s)) return { query: "" };
+  const match = /^(?:\/?durak|\/?otobus) (?:ara|bul) (.+)$/.exec(s)
+    || /^(.+) durag(?:i|ini) (?:ara|bul|goster|ariyorum)$/.exec(s)
+    || /^(\d{1,6}) (?:numarali )?durak(?:tan)?(?: ara| goster)?$/.exec(s);
+  if (!match || !/^[\p{L}\d .'-]{1,40}$/u.test(match[1])) return null;
+  const query = /^(?:\/?durak|\/?otobus) (?:ara|bul) /.test(s) ? raw.slice(-match[1].length) : raw.slice(0,match[1].length);
+  return { query };
+}
+
+export async function busCard(ctx, body) {
+  const invalid = { error: "Durak veya hat bilgisi geçersiz." };
+  if (body?.action === "saved") return { stops: await loadStops(ctx.kv) };
+  if (body?.action === "search") {
+    const q = typeof body.query === "string" && body.query.trim();
+    if (!q || q.length > 40 || (/^\d+$/.test(q) && !/^\d{1,6}$/.test(q))) return invalid;
+    const num = /^\d+$/.test(q) ? String(Number(q)) : null;
+    const stops = await searchStops(ctx, num || q).catch(() => null);
+    // Kayseri Ulaşım bazen numaradan ad döndürmese de canlı gelişleri verir.
+    if (num) return { stops: [stops?.find(x => x.id === num) ?? { id:num, name:"Durak" }] };
+    if (!stops) throw new Error("Durak araması başarısız");
+    return { stops };
+  }
+  if (body?.action === "near") {
+    const {lat,lon} = body;
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat)>90 || Math.abs(lon)>180) return invalid;
+    const near = await nearbyBusStops(ctx,{lat,lon});
+    return { stops: near.map(({id,name,km}) => ({id,name,meters:Math.round(km*1000)})) };
+  }
+  if (body?.action === "arrivals" && typeof body.id === "string" && /^\d{1,6}$/.test(body.id)) {
+    const {at,list} = await arrivalSnapshot(ctx,body.id);
+    const lines = groupByLine(list.filter(a => a.type === "bus")).map(({code,name,mins}) => ({
+      code,name, times:mins.map(min => ({min,time:hhmm(at+min*60000)})),
+    }));
+    return { lines, updated:hhmm(at) };
+  }
+  if (body?.action === "schedule" && typeof body.code === "string" && LINE_CODE.test(plain(body.code))) {
+    const table = await fetchTimetable(ctx,plain(body.code));
+    if (!table.some(d => d.length)) return { error:"Bu hattın tarifesi bulunamadı." };
+    const day = dayOf(ctx.now);
+    return { day:DAYS[day], runs:table[day], now:hhmm(ctx.now) };
+  }
+  return invalid;
 }
