@@ -1473,7 +1473,7 @@ test("pencere ilk karede gizli kalır, parçacıklarla açılır ve kapanınca m
   assert.equal(queue.length,0);
 });
 
-async function browserPush({expired=false,changed=false,blocked=false,permission="granted",unauthorized=false}={}) {
+async function browserPush({expired=false,changed=false,blocked=false,permission="granted",unauthorized=false,live=false,recover=false}={}) {
   const calls=[], pub=new Uint8Array(65);
   pub[0]=4;
   const sub=name=>({
@@ -1487,16 +1487,21 @@ async function browserPush({expired=false,changed=false,blocked=false,permission
       subscribe:async opts=>{
         calls.push("subscribe");
         assert.deepEqual([...opts.applicationServerKey],[...pub]);
-        if (blocked) throw new DOMException("unavailable","AbortError");
+        if (blocked && !(recover && calls.filter(x=>x==="subscribe").length===2)) throw new DOMException("unavailable","AbortError");
         return sub("new");
       },
     },
-    showNotification:async()=>calls.push("local"),
+    showNotification:async(title,opts)=>calls.push(opts.tag || "local"),
   };
   const nodes={dayPanel:{open:true},notify:{addEventListener(_,cb){this.click=cb;}},pushReport:{},pushTestButton:{}};
   const Notification={permission,requestPermission:async()=>{calls.push("permission");return "granted";}};
   const env={
-    window:{Notification,PushManager:{}},Notification,key:"test",atob,setTimeout,clearTimeout,
+    sock:live ? {
+      readyState:1,addEventListener(_,fn){this.fn=fn;},removeEventListener(){this.fn=null;},
+      send(t){calls.push(t); this.fn({data:"notice-ready"});},
+    }:null,
+    window:{Notification,PushManager:{}},Notification,key:"test",atob,
+    setTimeout:(fn,t)=>setTimeout(fn,t===900?1:t),clearTimeout,
     navigator:{serviceWorker:{register:async()=>({active:null}),get ready(){calls.push("ready");return Promise.resolve(reg);}}},
     $:id=>nodes[id],
     fetch:async(url,opts)=>{
@@ -1513,7 +1518,7 @@ async function browserPush({expired=false,changed=false,blocked=false,permission
   await Promise.all([nodes.notify.click(),nodes.notify.click()]);
   assert.equal(nodes.pushTestButton.disabled,false);
   assert.ok(nodes.dayPanel.open);
-  return {calls,text:nodes.pushReport.textContent};
+  return {calls,text:nodes.pushReport.textContent,env};
 }
 
 test("izin açıkken servis etkinleşmesini bekler, çift tıklamada tek deneme yapar",async()=>{
@@ -1527,8 +1532,27 @@ test("süresi dolmuş veya anahtarı değişmiş kaydı bir kez yeniler",async()
 });
 test("yerel test uzak başarı sayılmaz, izin ve oturum hataları ayrılır",async()=>{
   const result=await browserPush({blocked:true});
-  assert.deepEqual(result.calls,["ready","subscribe","local"]);
+  assert.deepEqual(result.calls,["ready","subscribe","subscribe","local"]);
   assert.match(result.text,/AbortError.*Yerel test.*doğrulanamadı/);
   assert.match((await browserPush({permission:"denied"})).text,/izin ver/);
   assert.match((await browserPush({unauthorized:true})).text,/oturumu geçersiz/);
+});
+
+test("AbortError geçiciyse tekrar abone olur, kalıcıysa açık bağlantıyı sınar",async()=>{
+  const ok=await browserPush({blocked:true,recover:true,live:true});
+  assert.deepEqual(ok.calls,["ready","subscribe","subscribe","new"]);
+  assert.equal(ok.env.liveNoticesEnabled(),false);
+  const {env,calls,text}=await browserPush({blocked:true,live:true});
+  assert.deepEqual(calls,["ready","subscribe","subscribe","notice-test","local"]);
+  assert.match(text,/Canlı bildirimler açık/);
+  const message={id:"123",title:"Jarvis",body:"Ders"};
+  await env.displayLiveNotice(message);
+  assert.equal(calls.at(-1),"jarvis-live-123");
+  const count=calls.length;
+  env.Notification.permission="denied";
+  await env.displayLiveNotice(message);
+  env.Notification.permission="granted";
+  env.useLiveNotices(false);
+  await env.displayLiveNotice(message);
+  assert.equal(calls.length,count);
 });

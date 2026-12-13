@@ -317,7 +317,8 @@ export const GUN_SCRIPT = String.raw`
       var testButton=button(head,"Bildirim testi",function(){ $("notify").click(); });
       testButton.id="pushTestButton";
       testButton.disabled=$("notify").disabled;
-      var report=add(area,"div","dpNote",$("notify").pushReport || "");
+      var report=add(area,"div","dpNote",$("notify").pushReport ||
+        (typeof liveNoticesEnabled==="function" && liveNoticesEnabled() ? "Bildirimler için Jarvis sekmesini açık ve bağlı tut." : ""));
       report.id="pushReport";
       report.setAttribute("role","status");
       report.hidden=!report.textContent;
