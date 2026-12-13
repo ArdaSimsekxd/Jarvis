@@ -19,6 +19,30 @@ export function plain(text) {
     .replace(/ü/g, "u").replace(/ö/g, "o").replace(/ç/g, "c").trim();
 }
 
+// Listedeki sıra: "2", "2.", "#2", "2'yi", "2. madde", "ikinci", "ikincisini", "ilk" -> 2 (ilk 1). Başka bir şeyse null.
+// Yapay zekâ ve kullanıcı numarayı bu biçimlerin hepsiyle yazar; yalnızca "2" beklemek "bulamadım" dedirtir.
+const ORDINALS = ["birinci", "ikinci", "ucuncu", "dorduncu", "besinci", "altinci", "yedinci", "sekizinci", "dokuzuncu", "onuncu"];
+const LIST_WORDS = /^(madde|numara|nolu|no|sira|mail|kargo|hatirlatma|plan|takip|dosya|not)\p{L}*$/u;
+export function listNumber(text) {
+  const words = plain(text).replace(/['’]\p{L}*/gu, "").replace(/[#.)]/g, " ").split(/\s+/).filter(Boolean);
+  if (!words.length || words.length > 2 || (words[1] && !LIST_WORDS.test(words[1]))) return null;
+  const w = words[0];
+  if (/^\d{1,2}$/.test(w)) return Number(w) || null;
+  if (/^ilk(i|ini)?$/.test(w)) return 1;
+  const i = ORDINALS.findIndex((o) => w.startsWith(o) && w.length - o.length <= 4);
+  return i >= 0 ? i + 1 : null;
+}
+
+// Türkçe hâl ekleri (plain yazıyla): "okul-a", "okul-daki", "ildem-e", "meydani-na", "selimiye-den", "hastanesi-ne".
+// Ad ekle yazılınca da bulunsun diye: stems("okuldaki") -> ["okuldaki", "okul"] (uzundan kısaya, kök en az 2 harf).
+const CASE_SUFFIX = /^(y?[aeiu]|n?[iu]n|y?l[ae]|n?[dt][ae](ki|n)?|[iu]?n[ae]|[iu]?n[dt][ae](ki|n)?|s[iu])$/;
+export function stems(word) {
+  const w = plain(word);
+  const out = [w];
+  for (let i = w.length - 1; i >= 2; i -= 1) if (CASE_SUFFIX.test(w.slice(i))) out.push(w.slice(0, i));
+  return out;
+}
+
 // Türkiye saatine göre takvim parçaları
 export function trParts(ms) {
   const d = new Date(ms + TR_OFFSET_MS);
@@ -57,6 +81,8 @@ export const CANVAS_EVERY_MIN = 10;
 export const MORNING_HOUR = 8;      // Türkiye saati
 export const MORNING_UNTIL = 12;    // bu saatten sonra o günün özeti artık gönderilmez
 export const EVENING_HOUR = 21;     // akşam önizlemesi; gece yarısına kadar yakalanır
+
+export const INISIYATIF_KEY = "inisiyatif";
 
 // Sessiz saatler (Türkiye saati): bu aralıkta Canvas/mail kontrolü başlatılmaz, yani bildirim gelmez.
 // Birikenler sabah ilk kontrolde gönderilir. Aynı değerler Python tarafında da var: jarvis/agents/canvas_notifier.py
@@ -211,6 +237,18 @@ export function parseSchedule(text) {
   return out;
 }
 
+export function lessonsFor(schedule, dayMs, names = {}) {
+  return (schedule?.[trParts(dayMs).wd] ?? []).map((x) => {
+    const [sh, sm] = x.start.split(":").map(Number);
+    const [eh, em] = x.end.split(":").map(Number);
+    const p = trParts(dayMs);
+    return {
+      start: x.start, end: x.end, code: x.code, name: names?.[x.code] ?? "", room: x.room ?? "",
+      startMs: trToMs(p.y, p.m, p.d, sh, sm), endMs: trToMs(p.y, p.m, p.d, eh, em),
+    };
+  });
+}
+
 // Ders adının başında dersin kendisini anlatmayan kelimeler (dönem, şube) atlanır.
 const NOISE = new Set(["guz", "bahar", "yaz", "fall", "spring", "summer", "section", "sec", "sube", "donemi", "donem"]);
 const norm = (text) => plain(text).replace(/[^0-9a-z]/g, "");
@@ -270,7 +308,7 @@ const num = (n) => String(Number.isInteger(n) ? n : +Number(n).toFixed(2));
 const titled = (a) => (a.html_url ? `<a href="${esc(a.html_url)}">${esc(a.name)}</a>` : esc(a.name));
 
 // assignmentsByCourse: Map<ders id, ödev listesi>
-export function formatPending(courses, assignmentsByCourse, nowMs) {
+export function formatPending(courses, assignmentsByCourse, nowMs, missing = 0) {
   const overdue = [], upcoming = [];
   for (const c of courses) {
     for (const a of assignmentsByCourse.get(c.id) ?? []) {
@@ -284,6 +322,7 @@ export function formatPending(courses, assignmentsByCourse, nowMs) {
     }
   }
   if (!overdue.length && !upcoming.length) {
+    if (missing) return "Okunabilen kayıtlarda bekleyen ödev görünmüyor.";
     return `✅ Bekleyen ödev yok. Önümüzdeki ${UPCOMING_DAYS} günde teslim görünmüyor.`;
   }
   const today = dateKey(nowMs), tomorrow = dateKey(nowMs + DAY);
@@ -305,9 +344,10 @@ export function formatPending(courses, assignmentsByCourse, nowMs) {
   return parts.join("\n\n");
 }
 
-export function formatGrades(courses, assignmentsByCourse) {
-  const graded = [];
-  for (const c of courses) {
+// Girilen notlar (en yenisi önde, en çok MAX_GRADES) ve derslerin güncel ortalaması: /notlar ve paneldeki Notlar kutusu
+export function gradeData(courses, assignmentsByCourse) {
+  const graded = [], totals = [];
+  for (const c of courses ?? []) {
     for (const a of assignmentsByCourse.get(c.id) ?? []) {
       const sub = a?.submission;
       if (!sub || sub.excused || (sub.score == null && !sub.grade)) continue;
@@ -315,24 +355,29 @@ export function formatGrades(courses, assignmentsByCourse) {
       const pts = a.points_possible;
       let shown = sub.score != null && pts ? `${num(sub.score)}/${num(pts)}` : String(sub.grade ?? num(sub.score));
       if (sub.grade && sub.score != null && String(sub.grade) !== num(sub.score)) shown = `${sub.grade} (${shown})`;
-      graded.push({ at, line: `• ${esc(courseName(c))}: ${titled(a)} → <b>${esc(shown)}</b>` + (at ? ` <i>${fmtDate(at).split(", ")[1].slice(0, 5)}</i>` : "") });
+      graded.push({ at, course: courseName(c), name: String(a.name ?? ""), url: a.html_url ?? "", shown });
     }
   }
-  const totals = [];
-  for (const c of courses) {
+  for (const c of courses ?? []) {
     const e = (c.enrollments ?? []).find((x) => x.computed_current_score != null || x.computed_current_grade);
     if (!e) continue;
     const score = e.computed_current_score != null ? `%${num(e.computed_current_score)}` : "";
     const grade = e.computed_current_grade ? (score ? ` (${e.computed_current_grade})` : e.computed_current_grade) : "";
-    totals.push(`• ${esc(courseName(c))}: <b>${esc(score + grade)}</b>`);
+    totals.push({ course: courseName(c), shown: score + grade });
   }
+  graded.sort((x, y) => y.at - x.at);
+  return { graded: graded.slice(0, MAX_GRADES), totals };
+}
+
+export function formatGrades(courses, assignmentsByCourse) {
+  const { graded, totals } = gradeData(courses, assignmentsByCourse);
   if (!graded.length && !totals.length) return "📊 Henüz girilmiş bir not görünmüyor.";
   const parts = [];
   if (graded.length) {
-    graded.sort((x, y) => y.at - x.at);
-    parts.push(`📊 <b>Son notlar</b>\n${graded.slice(0, MAX_GRADES).map((g) => g.line).join("\n")}`);
+    parts.push("📊 <b>Son notlar</b>\n" + graded.map((g) => `• ${esc(g.course)}: ${titled({ html_url: g.url, name: g.name })} → <b>${esc(g.shown)}</b>`
+      + (g.at ? ` <i>${fmtDate(g.at).split(", ")[1].slice(0, 5)}</i>` : "")).join("\n"));
   }
-  if (totals.length) parts.push(`🎓 <b>Derslerde güncel durum</b>\n${totals.join("\n")}`);
+  if (totals.length) parts.push("🎓 <b>Derslerde güncel durum</b>\n" + totals.map((t) => `• ${esc(t.course)}: <b>${esc(t.shown)}</b>`).join("\n"));
   return parts.join("\n\n");
 }
 
@@ -341,6 +386,7 @@ export function formatGrades(courses, assignmentsByCourse) {
 // Onay bekleyen iş (brain.js resolvePending): sıradaki "evet" onu yapar. Mail tarihlerinin hatırlatma teklifi de buraya yazılır.
 export const PENDING_KEY = "ai:pending";
 export const MAIL_KEY = "mail:recent";
+export const INBOX_KEY = "panel:inbox";   // Canvas bildirimlerinin panele kuyruğu (jarvis/panel_inbox.py KEY ile aynı)
 const MAIL_LIST = 8;           // liste görünümünde gösterilen mail sayısı
 const MAIL_FULL = 2;           // en fazla bu kadar mail tam metniyle gösterilir
 const MAIL_PREVIEW = 160;
@@ -452,6 +498,13 @@ export const HELP = [
   "Fotoğraf ve bağlantı da gönderebilirsin; hafızana kaydederim.",
   "",
   "<b>Komutlar</b>",
+  "/hafta — pazartesiden bugüne çalışma ve hedef değerlendirmesi",
+  "/gunsonu — bugünkü çalışmalarını, kişisel hedefini ve kaldığın yeri gör",
+  "/hedef — haftalık hedefini gör veya seç (ör. /hedef günlük Kitap oku | 10 sayfa oku)",
+  "/karar — seçenekleri birlikte değerlendir (ör. /karar Staj mı, yaz okulu mu?)",
+  "/devam — kaldığın yeri gör, /devam kaydet … ile ekle, /devam güncelle … ile değiştir, /devam bitti ile tamamla",
+  "/simdi — sıradaki etkinliğe göre öneri al (30 dakikan varsa /simdi 30)",
+  "/gunum — ders, fitness, teslim ve hatırlatmalar (yarın için /gunum yarın)",
   "/odevler — bekleyen ve geciken ödevler",
   "/notlar — son girilen notlar",
   "/dersler — bugünün dersleri (ya da: <code>/dersler yarın</code>, <code>/dersler salı</code>)",
@@ -469,21 +522,25 @@ export const HELP = [
   "/ozetle bağlantı — sayfayı okuyup özetle",
   "/panel — Jarvis paneli: her şey tek ekranda",
   "/hava — Kayseri'de hava (ya da: <code>/hava yarın</code>); kar, buzlanma, fırtına gibi önemli bir durum olunca sabah 07:00'de ve akşam 21:00'de kendim yazarım",
+  "Bugün önerme · /inisiyatif bugün önerme ile otomatik önerilere gece yarısına kadar ara ver.",
   "/inisiyatif — günde 4 kez (10:30, 14:00, 18:00, 22:00) durumu kendim gözden geçirir, söylemeye değer bir şey görürsem yazarım (<code>/inisiyatif simdi</code> hemen bakar, <code>/inisiyatif kapat</code>)",
   "/takip — söylediğin planlar: \"yarın hocaya mail atacağım\" dersen o gün akşam 19:00'da sorarım (<code>/takip sil 1</code>, <code>/takip kapat</code>)",
   "/siri — \"Hey Siri, Jarvis\": telefona dokunmadan sor, cevabı Siri sesli okusun",
   "/kestirme — iPhone tetikleyicileri: alarmı kapatınca günaydın, okula ve eve varınca o ana uygun bilgiler",
+  "/islemler — son işlemler, /islemler bugün, /islemler son, /islemler hata",
   "/durum — Jarvis'in durumu: zamanlanmış işler en son ne zaman çalıştı, yapay zekâ, bilgisayar, eksik kurulumlar",
   "/kota — bugünkü yapay zekâ kotasından ne kadarı harcandı, kaç mesaj kaldı",
   "/deprem — son depremler; yakınında, Türkiye'de ya da dünyada büyük bir deprem olunca haber veririm (şehir ekle: <code>/deprem ekle İzmir</code>)",
   "/kargo 123456789012 kulaklık — kargoyu kaydet; takip bağlantısı verir, her sabah hatırlatırım (<code>/kargo</code> hepsi)",
   "/eczane — Kayseri'de bu gece nöbetçi eczaneler (ya da: <code>/eczane talas</code>, <code>/eczane hepsi</code>)",
   "/tramvay ildem — tramvay kaç dakikada gelir (<code>/tramvay duraklar</code> bütün duraklar; konum gönderince yakındaki tramvay durağı da çıkar)",
-  "/otobus 7548 — durağa yaklaşan otobüsler ve kaç dakikada gelecekleri (kaydet: <code>/otobus ekle 7548 okul</code>; ayrıntı: <code>/otobus yardım</code>)",
+  "/otobus 7548 — durağa yaklaşan otobüsler ve kaç dakikada gelecekleri (tek hat: <code>/otobus 1 250</code>; tarife: <code>/otobus saat 250</code>; kaydet: <code>/otobus ekle 7548 okul</code>; ayrıntı: <code>/otobus yardım</code>)",
   "/bul — telefonumu bul: iPhone'daki Jarvis uygulaması 3 dakika çalar",
   "/pc — bilgisayarın (kilitle, uyku, ekran, kamera, konum, ses, uygulama aç; dosya: <code>/pc getir devre raporu</code>; çalınırsa <code>/pc kayıp</code>; ayrıntı: <code>/pc yardım</code>, ilk kez: <code>/pc bağla</code>)",
   "/kisilik — Jarvis'in \"efendim\" diyen, esprili konuşma tarzı (<code>/kisilik kapat</code> ile düz cevaplar)",
   "/yeni — yeni sohbet: Jarvis önceki konuşmayı unutur (notların ve listelerin durur)",
+  "/hatalar — \"yanlış anladın\" dediğin mesajların listesi (<code>/hatalar sil</code> ile temizlenir)",
+  "/tanima — profilini gör, <code>/tanima proje Jarvis = aktif</code> ile ekle veya güncelle, <code>/tanima düzelt 2</code> ile değiştir, <code>/tanima sil 2</code> ile tek maddeyi sil",
   "",
   "/mailler — okul mailine gelen son mailler (ya da: <code>/mailler 1</code>, <code>/mailler burs</code>; bir mailin tamamı: <code>/mailler oku 3</code>)",
   "",

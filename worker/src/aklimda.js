@@ -1,6 +1,6 @@
 // "Aklımda" listesi: saati olmayan, unutulmaması gereken işler (süt al, hocaya mail at, kitabı iade et).
 // Hatırlatmadan farkı saat istememesi; hafızadan farkı bilgi değil yapılacak iş olması. Bitince listeden düşer.
-import { esc, plain } from "./logic.js";
+import { esc, listNumber, plain } from "./logic.js";
 
 export const AKLIMDA_KEY = "aklimda";
 export const MAX_ITEMS = 50;
@@ -42,7 +42,8 @@ export async function addItem(kv, text, nowMs, id) {
 export function findItem(items, word) {
   const w = plain(word).replace(/^#/, "");
   if (!w) return null;
-  if (/^\d{1,2}$/.test(w)) return items[Number(w) - 1] ?? null;
+  const n = listNumber(w);   // "2", "2.", "ikinci", "2. madde"
+  if (n) return items[n - 1] ?? null;
   const byId = items.find((i) => i.id === w);
   if (byId) return byId;
   const hits = items.filter((i) => plain(i.text).includes(w));
@@ -82,12 +83,14 @@ export async function cmdAklimda(args, ctx) {
     if (!target) return "Hangisi? Örnek: <code>/aklimda bitti 2</code>";
     const item = await doneItem(ctx.kv, target);
     if (!item) return `"${esc(target)}" ile eşleşen tek bir madde bulamadım. Liste için: <code>/aklimda</code>`;
+    ctx.record?.("done", "ok");
     const left = (await loadItems(ctx.kv)).length;
     return `✅ <s>${esc(item.text)}</s>\n${left ? `Listede ${left} madde kaldı.` : "Liste bitti, tebrikler."}`;
   }
   const text = verb === "ekle" ? rest.join(" ") : raw;
   const r = await addItem(ctx.kv, text, ctx.now, ctx.id?.() ?? Math.random().toString(16).slice(2, 10));
   if (r.error) return r.error;
+  ctx.record?.("todo", "ok");
   const count = (await loadItems(ctx.kv)).length;
   return `📝 Aklımda: <b>${esc(r.item.text)}</b>\nListede ${count} madde var. Bitince: <code>/aklimda bitti ${count}</code>`;
 }

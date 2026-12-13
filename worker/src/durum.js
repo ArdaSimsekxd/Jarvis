@@ -2,8 +2,10 @@
 // Zamanlayıcı kendi çalışma zamanını kaydetmez: 2 dakikada bir KV'ye yazmak ücretsiz plandaki günlük 1.000 yazma
 // sınırını aşardı. Onun yerine botun başlattığı GitHub işlerinin son çalışması okunur; Canvas kontrolü düzenli
 // çalışıyorsa zamanlayıcı da çalışıyordur.
-import { dateKey, fmtDateTime, isQuiet, trParts } from "./logic.js";
+import { dateKey, fmtDateTime, isQuiet, plain, trParts } from "./logic.js";
+import { loadState as fitnessState } from "./fitness.js";
 import { quotaLine } from "./kota.js";
+import { healthLines } from "./saglik.js";
 
 export const STATUS_JOBS = [
   { file: "canvas.yml", name: "Canvas ve mail kontrolü", often: true },
@@ -57,6 +59,33 @@ function ago(ms, now) {
 
 // Sessiz saatlerde (00:00–07:00) Canvas kontrolü başlatılmaz; bu yüzden o aralıkta ve hemen sonrasında gecikme sayılmaz.
 const late = (at, now) => now - at > LATE_MS && !isQuiet(now) && !isQuiet(now - LATE_MS);
+
+const ALERT_KEY = "saglik:canvas";
+
+// Son tamamlanan işin durumunu /durum ile aynı eşikten değerlendir.
+// Zamanlayıcı çalışır durumda olsa bile GitHub tarafındaki iş gecikebilir.
+export async function checkNotifications(ctx) {
+  if (!ctx.runs || trParts(ctx.now).mm % 10 !== 8 || isQuiet(ctx.now) || isQuiet(ctx.now - LATE_MS)) return;
+  const { run } = await ctx.runs("canvas.yml");
+  if (!Number.isFinite(run?.at) || run.at > ctx.now) return;
+
+  const delayed = late(run.at, ctx.now);
+  const failed = RESULT[run.conclusion] === "❌";
+  if (!delayed && !failed && run.conclusion !== "success") return;
+
+  const active = await ctx.kv.get(ALERT_KEY) === "1";
+  if (active === (failed || delayed)) return;
+  if (active) {
+    if (await ctx.send("✅ Canvas ve mail iş akışı yeniden başarıyla tamamlandı.") !== false) {
+      await ctx.kv.delete(ALERT_KEY);
+    }
+    return;
+  }
+
+  const issue = failed ? "hata verdi" : "gecikti";
+  const text = `⚠️ Canvas ve mail iş akışı ${issue}. Son tamamlanan çalışma ${ago(run.at, ctx.now)} başladı. Bildirimler gecikebilir. Ayrıntılar için /durum yaz.`;
+  if (await ctx.send(text) !== false) await ctx.kv.put(ALERT_KEY, "1");
+}
 
 function jobLine(job, run, now) {
   if (!run) return `▫️ ${job.name}: henüz hiç çalışmamış`;
@@ -141,10 +170,34 @@ export function missingSetup(ctx) {
 }
 
 // "/durum" komutu. ctx.version: çalışan sürümün kurulduğu an (ms) ya da null; ctx.runs: lastRun'ı çağıran işlev ya da null.
+// Kayıtlı sonuçlar canlı kontrol yerine geçmez. Özellikle fitness için siteye giriş yapma.
+async function quickStatus(ctx) {
+  const [fit, alert, sites] = await Promise.all([
+    ctx.booked ? fitnessState(ctx.kv) : null,
+    Promise.resolve().then(() => ctx.kv.get(ALERT_KEY)).catch(() => undefined),
+    healthLines(ctx.kv).catch(() => ["Site kayıtları okunamadı."]),
+  ]);
+  const lines = ["🩺 <b>Hızlı durum</b> · Kayıtlı sonuçlar", "🤖 Bot çalışıyor"];
+  if (!fit) lines.push("🏋️ Fitness kurulmamış.");
+  else {
+    const at = fit.site?.at;
+    if (!Number.isFinite(at) || at <= 0 || at > ctx.now) lines.push("🏋️ Fitness için doğrulanabilir bir okuma yok. /fitness ile kontrol et.");
+    else {
+      lines.push("🏋️ Fitness listesi en son " + when(at, ctx.now) + " okundu.");
+      if (ctx.now - at > 2 * 3600000) lines.push("⚠️ Fitness kaydı eski. Güncel liste için /fitness yaz.");
+    }
+  }
+  if (alert === "1") lines.push("⚠️ Canvas ve mail için son uyarı hâlâ açık.");
+  else if (alert === undefined) lines.push("Canvas ve mail uyarı kaydı okunamadı.");
+  else lines.push("Canvas ve mail için kayıtlı açık uyarı yok.");
+  return [...lines, ...sites, "", "Canlı kontrol yapılmadı. Ayrıntılı kontrol için /durum yaz."].join("\n");
+}
+
 export async function cmdDurum(args, ctx) {
-  const [ai, pc, jobs] = await Promise.all([aiPart(ctx), pcPart(ctx), jobsPart(ctx)]);
+  if (plain(args) === "hizli") return quickStatus(ctx);
+  const [ai, pc, jobs, sites] = await Promise.all([aiPart(ctx), pcPart(ctx), jobsPart(ctx), healthLines(ctx.kv).catch(() => [])]);
   const bot = ctx.version ? `🤖 Bot çalışıyor · son kurulum ${when(ctx.version, ctx.now)}` : "🤖 Bot çalışıyor";
-  const lines = ["🩺 <b>Jarvis durumu</b>", bot, ai, ...(pc ? [pc] : []), "", "<b>Zamanlanmış işler</b>", ...jobs];
+  const lines = ["🩺 <b>Jarvis durumu</b>", bot, ai, ...(pc ? [pc] : []), "", "<b>Zamanlanmış işler</b>", ...jobs, ...(sites.length ? ["", ...sites] : [])];
   const missing = missingSetup(ctx);
   if (missing.length) lines.push("", `⚙️ Kurulu değil: ${missing.join(", ")}`);
   return lines.join("\n");

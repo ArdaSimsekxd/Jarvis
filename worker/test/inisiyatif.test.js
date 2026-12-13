@@ -1,3 +1,6 @@
+import { handleMessage, sendDueReminders } from "../src/index.js";
+import { muted, muteRequest, muteToday } from "../src/rehber.js";
+import { sendFollowups } from "../src/takip.js";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
@@ -83,9 +86,9 @@ test("inisiyatif: modelin kararı okunur; bağlantı atılır, boş mesaj susmak
   assert.deepEqual(parseThought('{"soyle":"hayir","mesaj":"","neden":"Her şey yolunda."}'), { speak: false, text: "", why: "Her şey yolunda." });
   assert.equal(parseThought({ soyle: "evet", mesaj: "  " }).speak, false);
   assert.equal(parseThought("bozuk").speak, false);
-  assert.match(thinkPrompt(true), /efendim/);
-  assert.doesNotMatch(thinkPrompt(false), /efendim/);
-  assert.deepEqual(THINK_SCHEMA.required, ["soyle", "mesaj", "neden"]);
+  assert.match(thinkPrompt(true), /Kendi görüşlerin var/);
+  assert.doesNotMatch(thinkPrompt(false), /Kendi görüşlerin var/);
+  assert.deepEqual(THINK_SCHEMA.required, ["soyle", "mesaj", "neden", "konu"]);
 });
 
 function fakeKv(init = {}) {
@@ -126,7 +129,7 @@ test("inisiyatif: turda bir kez düşünür, söylemeye değerse yazar ve konuş
   assert.equal(c.asked[0].options.maxTokens, 350);
   assert.match(c.asked[0].messages[1].content, /Teslimi bekleyen ödevler \(7 gün\): EE452 Lab 3 — bugün 23:59/);
   assert.match(c.asked[0].messages[1].content, /Hatırlatmalar \(48 saat\): bugün 21:00 annemi ara/);
-  assert.match(c.asked[0].messages[0].content, /efendim/);   // kişilik varsayılan açık
+  assert.match(c.asked[0].messages[0].content, /Kendi görüşlerin var/);   // kişilik varsayılan açık
   const s = await loadThinking(c.kv);
   assert.equal(s.slot, "2026-12-05 14:00");
   assert.deepEqual(s.log.map((x) => [x.said, x.why]), [[true, "Teslim ile ders aynı gün."]]);
@@ -193,7 +196,7 @@ test("inisiyatif: okunamayan kaynak boş sayılır, düşünme sürer", async ()
   assert.match(content, /Teslimi bekleyen ödevler \(7 gün\): yok/);
   assert.match(content, /Kullanıcının söylediği planlar \(Jarvis akşam soracak\): Hocaya mail atabildin mi\? \(bugün 19:00\)/);
   assert.doesNotMatch(content, /Hava/);
-  assert.doesNotMatch(c.asked[0].messages[0].content, /efendim/);   // kişilik kapalı
+  assert.doesNotMatch(c.asked[0].messages[0].content, /Kendi görüşlerin var/);   // kişilik kapalı
 });
 
 test("inisiyatif: /inisiyatif durum ve son düşünceler, kapat, aç, şimdi", async () => {
@@ -213,4 +216,81 @@ test("inisiyatif: /inisiyatif durum ve son düşünceler, kapat, aç, şimdi", a
   assert.match(await cmdInisiyatif("simdi", { ...c, ai: null }), /Yapay zekâ bağlı değil/);
   assert.deepEqual(toSteps([{ ad: "inisiyatif", metin: "simdi" }, { ad: "inisiyatif", metin: "açık mı" }, { ad: "inisiyatif", metin: "kapat" }], at(5, 10))
     .map((s) => [s.command, s.args]), [["inisiyatif", "simdi"], ["inisiyatif", ""], ["inisiyatif", "kapat"]]);
+});
+
+for (const failure of ["ret", "bağlantı"]) {
+  test("inisiyatif: gönderim doğrulanamadığında sonraki tur engellenmez — " + failure, async () => {
+    const c = thinkCtx(at(5, 14, 2), [SPEAK]);
+    c.send = async () => {
+      if (failure === "ret") return false;
+      throw new Error("özel ayrıntı");
+    };
+    const remembered = [];
+    const result = await think(c, async text => remembered.push(text));
+    assert.equal(result.delivered, false);
+    assert.deepEqual(remembered, []);
+    const state = await loadThinking(c.kv);
+    assert.equal(state.log.at(-1).said, false);
+    assert.doesNotMatch(JSON.stringify(state), /özel ayrıntı/);
+    assert.match(await cmdInisiyatif("", c), /gönderim doğrulanamadı/);
+    assert.equal(await think({ ...c, now: at(5, 14, 4) }), null);
+    const next = thinkCtx(at(5, 18, 2), [SPEAK], { kv: c.kv });
+    assert.equal((await think(next)).delivered, true);
+    assert.equal(next.sent.length, 1);
+    assert.doesNotMatch(next.asked[0].messages[1].content, /14:02 "Lab 3/);
+  });
+}
+
+test("bugün önerme yalnız otomatik önerileri durdurur, Türkiye gece yarısında biter", async () => {
+  const c = thinkCtx(at(5, 14, 2), [SPEAK]);
+  c.chatId = 42;
+  await handleMessage({ chat: { id: 42 }, text: "Jarvis, bugün önerme." }, c);
+  assert.match(c.sent.pop(), /gece yarısında/);
+  assert.equal(await think(c), null);
+  assert.equal(c.asked.length, 0);
+  assert.match(await cmdInisiyatif("", c), /ara verildi/);
+  assert.match(await cmdInisiyatif("şimdi", c), /Lab 3/);
+  c.kv.list = async () => ({ list_complete: true, keys: [{ name: "rem:" + c.now + ":x", metadata: { text: "Ders" } }] });
+  assert.equal(await sendDueReminders(c), 1);
+  assert.match(c.sent.pop(), /Hatırlatma.*Ders/s);
+  assert.equal(await muted({ ...c, now: at(6, 0) - 1 }), true);
+  assert.equal(await muted({ ...c, now: at(6, 0) }), false);
+  assert.equal(muteRequest("Bugün önerme ne demek?"), false);
+});
+
+test("takip sorusu kaybolmaz, kapalı inisiyatif ertesi gün açılmaz", async () => {
+  const c = thinkCtx(at(5, 19, 2));
+  await cmdInisiyatif("kapat", c);
+  await cmdInisiyatif("bugün önerme", c);
+  await c.kv.put(TAKIP_KEY, JSON.stringify({ items: [{ id: 1, at: c.now, q: "Kitap bitti mi?" }] }));
+  assert.equal(await sendFollowups(c), null);
+  assert.equal(c.sent.length, 0);
+  c.now = at(6, 19, 2);
+  assert.equal((await sendFollowups(c)).due, 1);
+  assert.match(c.sent[0], /Kitap bitti/);
+  assert.equal((await loadThinking(c.kv)).off, true);
+});
+
+test("düşünürken ara verilirse gönderim yapılmaz, yazma hatası başarı sayılmaz", async () => {
+  const c = thinkCtx(at(5, 14, 2));
+  c.ai.chat = async () => { await muteToday(c); return SPEAK; };
+  assert.equal(await think(c), null);
+  assert.equal(c.sent.length, 0);
+  assert.equal((await loadThinking(c.kv)).log.length, 0);
+  c.kv.put = async () => { throw new Error("offline"); };
+  assert.match(await muteToday(c), /durduramadım/);
+});
+
+test("aynı konu başka cümleyle tekrarlanmaz, farklı ödev ve 24 saat sonrası geçer", async () => {
+  const first = { ...SPEAK, konu: "EE452 Lab 3 çalışma" };
+  const second = { ...first, konu: "ÇALIŞMA · EE452 lab 3", mesaj: "Laboratuvar raporuna dersten sonra bakmak ister misin?" };
+  const c = thinkCtx(at(5, 14, 2), [first, second, { ...first, konu: "EE452 Lab 4 çalışma", mesaj: "Lab 4 için vakit ayıralım mı?" }, second]);
+  assert.ok((await think(c)).delivered);
+  c.now = at(5, 18, 2);
+  assert.equal((await think(c)).speak, false);
+  assert.match(c.asked[1].messages[1].content, /EE452 Lab 3 çalışma/);
+  c.now = at(5, 22, 2);
+  assert.ok((await think(c)).delivered);
+  c.now = at(6, 14, 2);
+  assert.ok((await think(c)).delivered);
 });

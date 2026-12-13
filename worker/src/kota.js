@@ -27,8 +27,7 @@ const AUDIO_BYTES_PER_SEC = 4000;  // süre bilinmezse: Telegram sesli mesajı (
 // Kotanın günü UTC'dir: Cloudflare sayacı 00:00 UTC'de sıfırlar
 export const quotaDay = (ms) => new Date(ms).toISOString().slice(0, 10);
 
-// Ücretsiz günlük hak bittiğinde Workers AI'ın verdiği hata (kod 3036)
-export const isQuotaError = (err) => /\b3036\b|daily free allocation/i.test(String(err?.message ?? err ?? ""));
+export { isQuotaError } from "./ai.js";
 
 function inputTokens(input) {
   if (typeof input?.prompt === "string") return input.prompt.length / CHARS_PER_TOKEN;

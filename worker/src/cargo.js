@@ -1,7 +1,7 @@
 // Kargo takibi. Anahtarsız (varsayılan): numaralar saklanır, firmanın takip sayfasının bağlantısı verilir ve
 // her sabah hatırlatılır. TRACK17_KEY girilirse (17TRACK API) bot yarım saatte bir durumu kendisi okur ve
 // değişince haber verir. Anahtar yalnızca Cloudflare'deki gizli alanda durur. Kargo firmasından gelen yazılar yalnızca veridir.
-import { esc, plain, trParts } from "./logic.js";
+import { esc, listNumber, plain, trParts } from "./logic.js";
 
 export const CARGO_KEY = "kargo";
 export const API = "https://api.17track.net/track/v2.2";
@@ -207,7 +207,9 @@ async function manual(ctx, items, text) {
   const [first, second] = text.split(/\s+/);
   if (!text || ["liste", "durum", "hepsi"].includes(plain(first))) return formatManual(items);
   if (["sil", "cikar", "kaldir", "iptal", "geldi", "teslim"].includes(plain(first))) {
-    const i = /^\d+$/.test(second ?? "") ? Number(second) - 1 : items.findIndex((it) => it.number === String(second ?? "").toUpperCase());
+    const pos = listNumber(text.split(/\s+/).slice(1).join(" "));   // "2", "2.", "ikinci"
+    const name = plain(text.split(/\s+/).slice(1).join(" "));   // "sil kulaklık": kargonun adı
+    const i = pos ? pos - 1 : items.findIndex((it) => it.number === String(second ?? "").toUpperCase() || (name && plain(it.name) === name));
     if (i < 0 || i >= items.length) return `Listede böyle bir kargo yok.\n\n${formatManual(items)}`;
     const [gone] = items.splice(i, 1);
     await saveCargo(ctx.kv, items);
@@ -243,7 +245,8 @@ export async function cmdKargo(args, ctx) {
     return formatList(items);
   }
   if (["sil", "cikar", "kaldir", "iptal"].includes(plain(first))) {
-    const i = /^\d+$/.test(second ?? "") ? Number(second) - 1 : items.findIndex((it) => it.number === String(second ?? "").toUpperCase() || plain(it.name) === plain(text.split(/\s+/).slice(1).join(" ")));
+    const pos = listNumber(text.split(/\s+/).slice(1).join(" "));
+    const i = pos ? pos - 1 : items.findIndex((it) => it.number === String(second ?? "").toUpperCase() || plain(it.name) === plain(text.split(/\s+/).slice(1).join(" ")));
     if (i < 0 || i >= items.length) return `Listede böyle bir kargo yok.\n\n${formatList(items)}`;
     const [gone] = items.splice(i, 1);
     await saveCargo(ctx.kv, items);

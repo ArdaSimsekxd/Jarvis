@@ -1,8 +1,9 @@
+import { PARTICLE_PAGES } from "../src/parcacik.js";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import vm from "node:vm";
 import {
-  MAX_PANEL_AUDIO, PANEL_KEY, announcementCards, buildPanel, cmdPanel, isWav, greeting, handlePanel, homeworkItems, lessonDays, mailList, menuItems, upcomingItems,
+  MAX_PANEL_AUDIO, PANEL_KEY, announcementCards, buildPanel, cmdPanel, dayFlow, isWav, greeting, handlePanel, homeworkItems, lessonDays, mailList, menuItems, panelGrades, upcomingItems,
 } from "../src/panel.js";
 import { PANEL_HTML, PANEL_VERSION } from "../src/panel_page.js";
 import { parseSchedule, trToMs } from "../src/logic.js";
@@ -43,13 +44,58 @@ test("ödevler: teslim edilenler gizlenir, gecikenler işaretlenir", () => {
 
 test("yaklaşanlar: tarih notları, hatırlatmalar ve fitness birlikte sıralanır", () => {
   const items = upcomingItems({
-    notes: [{ kind: "tarih", day: "2026-11-24", text: "Staj başvurusu: Salı 24.11. Kaynak: mail" }, { kind: "tarih", day: "2026-11-01", text: "eski" }, { kind: "not", text: "x" }],
-    reminders: [{ at: NOW + H, text: "Hocaya mail at" }, { at: NOW + 2 * H, text: "📅 Staj (1 gün önce)", ev: 5 }, { at: NOW - H, text: "geçmiş" }],
+    notes: [{ id: 5, kind: "tarih", day: "2026-11-24", text: "Staj başvurusu: Salı 24.11. Kaynak: mail" }, { kind: "tarih", day: "2026-11-01", text: "eski" }, { kind: "not", text: "x" }],
+    reminders: [{ key: "rem:1", at: NOW + H, text: "Hocaya mail at" }, { at: NOW + 2 * H, text: "📅 Staj (1 gün önce)", ev: 5 }, { at: NOW - H, text: "geçmiş" }],
     fitness: [{ startMs: NOW + 30 * H, start: "13:00", end: "14:30" }],
   }, NOW);
   assert.deepEqual(items.map((i) => [i.kind, i.text]), [
     ["hatirlatma", "Hocaya mail at"], ["fitness", "Fitness 13:00–14:30"], ["tarih", "Staj başvurusu: Salı 24.11"],
   ]);
+  assert.deepEqual(items.map((i) => i.key ?? i.id ?? null), ["rem:1", null, 5], "hatırlatma ve tarih silinebilsin diye kimliğiyle gelir");
+  assert.equal(upcomingItems({ fitness: [{ date: "2026-11-24", startMs: NOW + H, start: "13:00", end: "14:30" }] }, NOW)[0].date, "2026-11-24");
+});
+
+test("yaklaşanlar: tarih panelden silinir, hatırlatmaları da gider; başka not bu yoldan silinmez", async () => {
+  const { ctx, sent } = panelCtx();
+  await ctx.kv.put("mem:notes", JSON.stringify({ notes: [{ id: 5, kind: "tarih", day: "2026-11-24", text: "Staj" }, { id: 6, kind: "not", text: "kitap" }] }));
+  const dropped = [];
+  ctx.dropReminders = async (id) => { dropped.push(id); return 1; };
+  const del = (body, key = "dogru-anahtar") => handlePanel(req("/panel/date", { method: "DELETE", key, body }), ctx, SRC);
+  assert.equal((await del({ id: 5 }, "yanlis")).status, 401);
+  assert.equal((await del({ id: 6 })).status, 404, "tarih olmayan not silinmez");
+  assert.equal((await del({ id: 5 })).status, 200);
+  assert.deepEqual(JSON.parse(await ctx.kv.get("mem:notes")).notes.map((n) => n.id), [6]);
+  assert.deepEqual(dropped, [5]);
+  assert.ok(sent.some(([op]) => op === "notify"), "açık paneller yenilenir");
+  assert.equal((await del({ id: 5 })).status, 404, "ikinci kez silinmez");
+  const { PANEL_HTML: page } = await import("../src/panel_page.js");
+  const up = page.slice(page.indexOf("function renderUpcoming("), page.indexOf("function agoDays("));
+  assert.match(up, /delButton\("\/panel\/reminder", \{ key: u\.key \}\)/);
+  assert.match(up, /delButton\("\/panel\/date", \{ id: u\.id \}\)/);
+  assert.match(up, /delButton\("\/panel\/fitness", \{ date: u\.date \}\)/);
+});
+
+test("yaklaşanlar: fitness randevusu panelden sitede iptal edilir, sonuç yazı olarak döner", async () => {
+  const { ctx, sent } = panelCtx();
+  const del = (body, key = "dogru-anahtar") => handlePanel(req("/panel/fitness", { method: "DELETE", key, body }), ctx, SRC);
+  assert.equal((await del({ date: "2026-11-24" }, "yanlis")).status, 401);
+  assert.equal((await del({ date: "yarın" })).status, 400);
+  // Gün yılıyla birlikte komuta çevrilir (aralıkta ocak günü geçmiş sayılmasın)
+  const asked = [];
+  ctx.booked = { url: "https://fitness.example", fetch: async (url) => { asked.push(url); return new Response("", { status: 503 }); } };
+  ctx.now = Date.UTC(2026, 11, 28, 9);
+  const jan = (await (await del({ date: "2027-01-05" })).json()).text;
+  assert.doesNotMatch(jan, /geçmişte/, "ocak günü gelecek yıl sayılır");
+  assert.match(jan, /ulaşamadım/);
+  assert.ok(asked.length, "siteye soruldu");
+  ctx.booked = null;
+  ctx.now = NOW;
+  // Fitness kurulmamışsa Telegram'daki gibi kurulum notu döner, hiçbir şey iptal edilmez
+  const r = await (await del({ date: "2026-11-24" })).json();
+  assert.equal(r.ok, true);
+  assert.match(r.text, /henüz kurulmamış/);
+  assert.doesNotMatch(r.text, /</, "panelde düz yazı");
+  assert.ok(sent.some(([op]) => op === "notify"));
 });
 
 test("mail ve menü özetleri", () => {
@@ -128,7 +174,7 @@ const anything = new Proxy(function () {}, {
   construct: () => anything,
 });
 
-function runPage({ stored = null, fetch, extra = {} }) {
+function runPage({ stored = null, fetch, extra = {}, profileMenu = null }) {
   const initial = new Map();
   for (const m of PANEL_HTML.matchAll(/<[a-z]+\b[^>]*>/g)) {
     const id = /\sid="([^"]+)"/.exec(m[0])?.[1];
@@ -156,8 +202,8 @@ function runPage({ stored = null, fetch, extra = {} }) {
   const timers = [];
   const sandbox = {
     document: new Proxy({
-      getElementById: el, body: el("body"), hidden: false,
-      querySelectorAll: () => [], addEventListener() {},
+      getElementById: el, body: el("body"), hidden: false, title: "Jarvis",
+      querySelectorAll: q => profileMenu && q === "[data-go]" ? [profileMenu] : [], addEventListener() {},
     }, { get: (t, k) => (k in t ? t[k] : anything) }),
     localStorage: storage(store), sessionStorage: storage(new Map()),
     location: { hash: "", search: "", protocol: "https:", host: "jarvis.x.workers.dev", reload() {} },
@@ -171,7 +217,7 @@ function runPage({ stored = null, fetch, extra = {} }) {
   };
   sandbox.window = sandbox;
   vm.runInNewContext(/<script>([\s\S]*?)<\/script>/.exec(PANEL_HTML)[1], sandbox);
-  return { el, store, timers };
+  return { el, store, timers, doc: sandbox.document };
 }
 const settle = () => new Promise((r) => setTimeout(r, 20));
 
@@ -201,8 +247,10 @@ test("panel: bağlantı düşünce kod sorulmaz, kayıtlı girişle kendiliğind
 });
 
 test("panel: kod kutusu yalnızca anahtar yoksa ya da /panel yenile ile geçersizse çıkar", async () => {
-  const none = runPage({ fetch: async () => assert.fail("anahtarsız istek atılmaz") });
+  const asked = [];
+  const none = runPage({ fetch: async (url) => { asked.push(url); return new Response("{}", { status: 401 }); } });
   await settle();
+  assert.deepEqual(asked, ["/panel/session"], "anahtarsız yalnızca giriş çerezi sorulur");
   assert.ok(!none.el("gate").classList.contains("hidden") && !none.el("gate").classList.contains("wait"));
 
   const { ctx } = panelCtx();
@@ -211,6 +259,18 @@ test("panel: kod kutusu yalnızca anahtar yoksa ya da /panel yenile ile geçersi
   assert.ok(!old.el("gate").classList.contains("hidden") && !old.el("gate").classList.contains("wait"), "yenilenmiş anahtar: kod kutusu");
   assert.equal(old.store.get("jarvis-panel-key"), undefined, "geçersiz anahtar silinir");
   assert.match(old.el("gateText").textContent, /artık geçerli değil/);
+});
+
+test("panel: sayfanın hafızası silinse de giriş çerezinden geri gelir, kod sorulmaz", async () => {
+  const { ctx } = panelCtx();
+  // Tarayıcı çerezi kendisi ekler; burada her isteğe elle eklenir
+  const page = runPage({
+    fetch: async (url, opts = {}) => handlePanel(new Request(`https://jarvis.x.workers.dev${url}`, { ...opts, headers: { ...(opts.headers ?? {}), Cookie: "jarvis_giris=dogru-anahtar" } }), ctx, SRC),
+  });
+  await settle();
+  assert.ok(page.el("gate").classList.contains("hidden"), "kod kutusu çıkmaz");
+  assert.ok(!page.el("app").classList.contains("hidden"), "panel açılır");
+  assert.equal(page.store.get("jarvis-panel-key"), "dogru-anahtar", "anahtar yeniden kaydedilir");
 });
 
 test("panel sayfası kendi sürümünü taşır; harcama ve dosyalar bölümü yok", () => {
@@ -360,6 +420,105 @@ test("panelde sesli komut: kayıt yazıya çevrilir ve sohbet gibi cevaplanır",
   assert.match((await none.json()).replies[0], /açık değil/);
 });
 
+test("panelde mikrofon düğmesinin kaydı yalnızca yazıya çevrilir; sohbet sesli istenirse cevabın okunacak hâli döner", async () => {
+  const { ctx } = panelCtx();
+  const ran = [], heard = [];
+  const src = { ...SRC, voice: async () => { ran.push("voice"); return { text: "x", replies: [] }; }, transcribe: async (bytes) => { heard.push(bytes.length); return "yarın derslerim ne"; } };
+  const only = (s, body = wavBytes()) => handlePanel(new Request("https://j.example/panel/voice?yazi=1", {
+    method: "POST", headers: { Authorization: "Bearer dogru-anahtar", "Content-Type": "audio/wav" }, body,
+  }), ctx, s);
+  assert.deepEqual(await (await only(src)).json(), { text: "yarın derslerim ne" });
+  assert.deepEqual(ran, [], "sohbet çalışmadı");
+  assert.equal(heard.length, 1);
+  assert.match((await (await only({ ...src, transcribe: async () => "" })).json()).error, /bir şey duyamadım/);
+  assert.match((await (await only({ ...src, transcribe: async () => { throw new Error("x"); } })).json()).error, /yazıya çeviremedim/);
+  assert.match((await (await only({ ...src, transcribe: null })).json()).error, /açık değil/);
+  assert.equal((await only(src, "ogg değil wav")).status, 400);
+
+  const chat = (body) => handlePanel(req("/panel/chat", { method: "POST", key: "dogru-anahtar", body }), ctx, { ...SRC, chat: async () => ["📚 <b>Yarın</b> 2 ders: /dersler"] });
+  assert.deepEqual(await (await chat({ text: "yarın derslerim ne", sesli: true })).json(), { replies: ["📚 <b>Yarın</b> 2 ders: /dersler"], say: "Yarın 2 ders" });
+  assert.equal("say" in (await (await chat({ text: "yarın derslerim ne" })).json()), false);
+});
+
+test("panel: Google sesi istenirse cevabın sesi aynı yanıtta gelir; ses çıkmazsa cevap sessiz gider", async () => {
+  const { ctx } = panelCtx();
+  const calls = [];
+  let broken = false;
+  ctx.tts = async (text, voice) => { calls.push({ text, voice }); if (broken) throw new Error("x"); return "TVAz"; };
+  const src = { ...SRC, voice: async () => ({ text: "saat kaç", replies: ["14:02"], say: "14:02" }), chat: async () => ["Tamam."] };
+  const voice = (q) => handlePanel(new Request(`https://j.example/panel/voice${q}`, {
+    method: "POST", headers: { Authorization: "Bearer dogru-anahtar", "Content-Type": "audio/wav" }, body: wavBytes(),
+  }), ctx, src);
+  assert.deepEqual(await (await voice("?ses=Algieba")).json(), { text: "saat kaç", replies: ["14:02"], say: "14:02", audio: "TVAz" });
+  assert.deepEqual(calls, [{ text: "14:02", voice: "Algieba" }]);
+  assert.equal("audio" in (await (await voice("")).json()), false, "ses istenmediyse üretilmez");
+  assert.equal(calls.length, 1);
+  const chat = (body) => handlePanel(req("/panel/chat", { method: "POST", key: "dogru-anahtar", body }), ctx, src);
+  assert.equal((await (await chat({ text: "x", sesli: true, ses: "Kore" })).json()).audio, "TVAz");
+  assert.equal("audio" in (await (await chat({ text: "x", ses: "Kore" })).json()), false, "sesli değilse ses yok");
+  broken = true;
+  assert.deepEqual(await (await voice("?ses=Algieba")).json(), { text: "saat kaç", replies: ["14:02"], say: "14:02" });
+});
+
+test("panel: Google sesi yalnızca anahtarla ve Jarvis'te kuruluysa; ses listesi panel verisinde gelir", async () => {
+  const { ctx } = panelCtx();
+  const said = (body, key = "dogru-anahtar") => handlePanel(req("/panel/say", { method: "POST", key, body }), ctx, SRC);
+  assert.equal((await said({ text: "Merhaba" })).status, 404, "anahtar yoksa yok");
+  assert.deepEqual((await (await handlePanel(req("/panel/api", { key: "dogru-anahtar" }), ctx, SRC)).json()).voices, []);
+  const calls = [];
+  ctx.tts = async (text, voice) => { calls.push({ text, voice }); if (voice === "bozuk") throw new Error("x"); return "TVAz"; };
+  assert.equal((await said({ text: "Merhaba" }, null)).status, 401);
+  assert.equal((await said({ text: "Merhaba" }, "yanlis")).status, 401);
+  assert.equal(calls.length, 0, "anahtarsız ses üretilmez");
+  assert.deepEqual(await (await said({ text: " Merhaba ", voice: "Orus" })).json(), { audio: "TVAz" });
+  assert.deepEqual(calls, [{ text: "Merhaba", voice: "Orus" }]);
+  assert.equal((await said({ text: "   " })).status, 400);
+  assert.equal((await said({ text: "a", voice: "bozuk" })).status, 502);
+  await said({ text: "x".repeat(5000) });
+  assert.ok(calls.at(-1).text.length < 700, "uzun yazı kısaltılır");
+  const data = await (await handlePanel(req("/panel/api", { key: "dogru-anahtar" }), ctx, SRC)).json();
+  assert.equal(data.voices[0], "Algieba");
+});
+
+test("panel: Jarvis kendiliğinden yazınca zil çalar, arka plandaysa sekmede sayı çıkar; sorunun cevabı ve açılış çalmaz", async () => {
+  const { ctx } = panelCtx();
+  const t0 = Date.now() - 60000;
+  const log = [{ w: "me", t: "selam", at: t0 }, { w: "bot", t: "Merhaba", at: t0 + 1 }];
+  const audios = [];
+  class Audio { constructor(src) { this.src = src; this.plays = 0; audios.push(this); } play() { this.plays += 1; return Promise.resolve(); } pause() {} }
+  const page = runPage({
+    stored: "dogru-anahtar",
+    extra: { Audio, URL: { createObjectURL: () => "blob:zil" }, Blob, Float32Array, Int16Array, DataView, ArrayBuffer },
+    fetch: async (url, opts) => {
+      if (url === "/panel/chat" && !opts?.method) return new Response(JSON.stringify({ log }));
+      return handlePanel(new Request(`https://jarvis.x.workers.dev${url}`, opts), ctx, SRC);
+    },
+  });
+  const rings = () => audios.filter((a) => a.src === "blob:zil").reduce((n, a) => n + a.plays, 0);
+  const refresh = async () => { page.el("refresh").listeners.click.forEach((fn) => fn({})); await settle(); };
+  await settle();
+  assert.equal(rings(), 0, "açılışta eski konuşma çalmaz");
+  assert.equal(page.el("ringBtn").textContent, "Zil sesi: açık");
+  log.push({ w: "bot", t: "⏰ <b>Hatırlatma</b>\nKütüphane", at: Date.now() });
+  await refresh();
+  assert.equal(rings(), 1, "kendiliğinden gelen satır çalar");
+  log.push({ w: "me", t: "saat kaç", at: Date.now() + 1 }, { w: "bot", t: "14:02", at: Date.now() + 2 });
+  await refresh();
+  assert.equal(rings(), 1, "başka cihazdaki sorunun cevabı çalmaz");
+  page.doc.hidden = true;
+  log.push({ w: "bot", t: "📧 Yeni mail", at: Date.now() + 3 }, { w: "bot", t: "📅 Tarih buldum", at: Date.now() + 4 });
+  await refresh();
+  assert.equal(rings(), 2);
+  assert.equal(page.doc.title, "(2) Jarvis", "arka plandayken sekmede kaç tane geldiği yazar");
+  page.el("ringBtn").listeners.click.forEach((fn) => fn({}));
+  assert.equal(page.el("ringBtn").textContent, "Zil sesi: kapalı");
+  assert.equal(page.store.get("jarvis-zil"), "0");
+  log.push({ w: "bot", t: "🌧 Yarın yağmur", at: Date.now() + 5 });
+  await refresh();
+  assert.equal(rings(), 2, "zil kapalıyken çalmaz");
+  assert.equal(page.doc.title, "(3) Jarvis", "sayı yine artar");
+});
+
 test("panelde mikrofon düğmesi var, kayıt WAV olarak gider", async () => {
   const { PANEL_HTML } = await import("../src/panel_page.js");
   assert.match(PANEL_HTML, /id="mic"/);
@@ -369,9 +528,11 @@ test("panelde mikrofon düğmesi var, kayıt WAV olarak gider", async () => {
 
 // ---------- sesli cevap ve konuşma modu (sahte mikrofon ve sahte iPhone sesiyle) ----------
 
-function voicePage(answers) {
+// ua: tarayıcının kimliği (varsayılan iPhone: sesle araya girme orada kendiliğinden kapalı)
+function voicePage(answers, { clock = Date.now, chatAnswers = [], tts = null, ua = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)" } = {}) {
   const { ctx } = panelCtx();
-  const spoken = [], utters = [], contexts = [], streams = [], sent = [];
+  if (tts) ctx.tts = tts;
+  const spoken = [], utters = [], contexts = [], streams = [], sent = [], urls = [], chats = [], players = [];
   let cancels = 0;
   class Utter { constructor(text) { this.text = text; utters.push(this); } }
   const speechSynthesis = {
@@ -387,12 +548,20 @@ function voicePage(answers) {
     resume() {}
     close() { this.closed = true; }
   }
-  const navigator = { mediaDevices: { getUserMedia: async () => { const s = { stopped: false, getTracks: () => [{ stop: () => { s.stopped = true; } }] }; streams.push(s); return s; } } };
+  const navigator = { userAgent: ua, mediaDevices: { getUserMedia: async () => { const s = { stopped: false, getTracks: () => [{ stop: () => { s.stopped = true; } }] }; streams.push(s); return s; } } };
+  // Google sesini çalan ses öğesi (yalnızca Jarvis'te Google sesi varken verilir)
+  class Audio {
+    constructor() { this.played = []; this.paused = true; players.push(this); }
+    play() { this.played.push(this.src); this.paused = false; return Promise.resolve(); }
+    pause() { this.paused = true; }
+  }
+  const media = tts ? { Audio, URL: { createObjectURL: () => "blob:sessizlik" } } : {};
   const page = runPage({
     stored: "dogru-anahtar",
-    extra: { speechSynthesis, SpeechSynthesisUtterance: Utter, AudioContext, navigator, Blob, Float32Array, Int16Array, DataView, ArrayBuffer },
+    extra: { performance: { now: clock }, speechSynthesis, SpeechSynthesisUtterance: Utter, AudioContext, navigator, Blob, Float32Array, Int16Array, DataView, ArrayBuffer, ...media },
     fetch: async (url, opts) => {
-      if (url === "/panel/voice") { sent.push(opts.body); return new Response(JSON.stringify(answers.shift())); }
+      if (url.startsWith("/panel/voice")) { urls.push(url); sent.push(opts.body); const next = answers.shift(); if (next instanceof Error) throw next; if (next instanceof Promise) return next; return new Response(JSON.stringify(next)); }
+      if (url === "/panel/chat" && opts?.method === "POST") { chats.push(JSON.parse(opts.body)); return new Response(JSON.stringify(chatAnswers.shift())); }
       return handlePanel(new Request(`https://jarvis.x.workers.dev${url}`, opts), ctx, SRC);
     },
   });
@@ -404,47 +573,176 @@ function voicePage(answers) {
       node.onaudioprocess?.({ inputBuffer: { duration: 4096 / 48000, getChannelData: () => new Float32Array(4096).fill(a) } });
     }
   };
-  // Konuşma: önce oda sessizliği, sonra konuşma, sonra 1,3 saniyeyi aşan sessizlik
+  // Konuşma: önce oda sessizliği, sonra konuşma, sonra 1 saniyeyi aşan sessizlik
   const sentence = () => { feed(0.001, 3); feed(0.2, 3); feed(0.001, 16); };
   const runTimer = (ms) => { const t = page.timers.filter((x) => x.ms === ms).at(-1); assert.ok(t, `${ms} ms sayacı`); t.fn(); };
-  return { page, spoken, utters, contexts, streams, sent, fire, feed, sentence, runTimer, cancels: () => cancels };
+  // Mikrofona dokun, konuş, yeniden dokun (kayıt en az 0,6 saniye sürmeli)
+  const dictate = async () => {
+    fire("mic", "pointerdown");
+    await settle();
+    feed(0.2, 8);
+    await new Promise((r) => setTimeout(r, 650));
+    fire("mic", "pointerdown");
+    await settle();
+  };
+  return { page, spoken, utters, contexts, streams, sent, urls, chats, players, fire, feed, sentence, runTimer, dictate, cancels: () => cancels };
 }
 
-test("panel: basılı tutup sorunca cevap en iyi Türkçe sesle okunur; Sesli cevap kapanınca okunmaz", async () => {
+test("panel: mikrofona dokun, konuş, yeniden dokun: söylenen yazma çubuğuna yazılır, kendiliğinden gönderilmez", async () => {
   const v = voicePage([
-    { text: "yarın derslerim ne", replies: ["📚 <b>Yarın</b> 2 ders"], say: "Yarın 2 ders. İlki 08:00'de." },
-    { text: "saat kaç", replies: ["14:02"], say: "14:02" },
-  ]);
+    { text: "yarın derslerim ne" },
+    { text: "ve sınavım var mı" },
+    { text: "", error: "Ses kaydında bir şey duyamadım." },
+  ], { chatAnswers: [{ replies: ["📚 <b>Yarın</b> 2 ders"], say: "Yarın 2 ders. İlki 08:00'de." }] });
   await settle();
+  const input = v.page.el("chatInput");
+  input.value = "";
   assert.equal(v.page.el("voicePick").textContent, "Ses: Yelda (Gelişmiş)");
-  assert.equal(v.page.el("voiceReply").textContent, "Sesli cevap: açık");
+  await v.dictate();
+  assert.deepEqual(v.urls, ["/panel/voice?yazi=1"], "yalnızca yazıya çevrilir");
+  assert.equal(input.value, "yarın derslerim ne");
+  assert.match(v.page.el("micState").textContent, /Söylediğini yazdım/);
+  assert.ok(v.streams[0].stopped, "ikinci dokunuşta mikrofon kapanır");
+  assert.ok(v.contexts[0].closed);
+  assert.equal(v.chats.length, 0, "gönder'e basılmadan Jarvis'e gitmez");
+  assert.equal(v.spoken.length, 0);
+  assert.ok(!v.page.el("body").classList.contains("talking"), "mikrofon konuşma modunu açmaz");
+  // Bir kez daha söylenen yazının sonuna eklenir
+  await v.dictate();
+  assert.equal(input.value, "yarın derslerim ne ve sınavım var mı");
+  // Duyulmadıysa yazı değişmez, nedeni görünür
+  await v.dictate();
+  assert.equal(input.value, "yarın derslerim ne ve sınavım var mı");
+  assert.match(v.page.el("micState").textContent, /bir şey duyamadım/);
+  // Çok kısa dokunuş: kayıt gitmez
   v.fire("mic", "pointerdown");
   await settle();
-  v.feed(0.2, 8);
-  await new Promise((r) => setTimeout(r, 650));   // basılı tutma
-  v.fire("mic", "pointerup");
+  v.fire("mic", "pointerdown");
   await settle();
-  assert.equal(v.sent.length, 1);
+  assert.equal(v.urls.length, 3);
+  assert.match(v.page.el("micState").textContent, /Çok kısa/);
+  assert.equal(v.chats.length, 0);
+});
+
+test("panel: mikrofonla yazılan mesaj gönderilince cevap en iyi Türkçe sesle okunur; Sesli cevap kapalıysa ya da elle yazılmışsa okunmaz", async () => {
+  const v = voicePage([{ text: "yarın derslerim ne" }, { text: "saat kaç" }], {
+    chatAnswers: [
+      { replies: ["📚 <b>Yarın</b> 2 ders"], say: "Yarın 2 ders. İlki 08:00'de." },
+      { replies: ["14:02"], say: "14:02" },
+      { replies: ["Tamam."], say: "Tamam." },
+    ],
+  });
+  await settle();
+  const input = v.page.el("chatInput");
+  input.value = "";
+  await v.dictate();
+  v.fire("chatForm", "submit");
+  await settle();
+  assert.deepEqual(v.chats[0], { text: "yarın derslerim ne", sesli: true });
+  assert.equal(input.value, "");
   assert.deepEqual(v.spoken, [
     { text: "Yarın 2 ders.", voice: "Yelda (Gelişmiş)", lang: "tr-TR" },
     { text: "İlki 08:00'de.", voice: "Yelda (Gelişmiş)", lang: "tr-TR" },
   ]);
-  assert.ok(v.streams[0].stopped, "okumadan önce mikrofon kapanır");
-  assert.ok(v.contexts[0].closed);
-  assert.ok(!v.page.el("body").classList.contains("talking"), "basılı tutmak konuşma modunu açmaz");
   v.utters.at(-1).onend();
 
   v.fire("voiceReply", "click");
   assert.equal(v.page.el("voiceReply").textContent, "Sesli cevap: kapalı");
   assert.equal(v.page.store.get("jarvis-ses"), "0");
+  await v.dictate();
+  v.fire("chatForm", "submit");
+  await settle();
+  assert.deepEqual(v.chats[1], { text: "saat kaç" }, "sesli cevap kapalı");
+  v.fire("voiceReply", "click");
+  input.value = "elle yazdım";
+  v.fire("chatForm", "submit");
+  await settle();
+  assert.deepEqual(v.chats[2], { text: "elle yazdım" }, "elle yazılan okunmaz");
+  assert.equal(v.spoken.length, 2);
+});
+
+test("panel: Jarvis'te Google sesi varsa cevabı o okur, gelmezse telefonun sesi okur; Ses düğmesi sesler arasında geçer", async () => {
+  const said = [];
+  let broken = false;
+  const v = voicePage([
+    { text: "yarın derslerim ne", replies: ["📚 Yarın 2 ders"], say: "Yarın 2 ders." },
+    { text: "hava nasıl", replies: ["🌤 3°C"], say: "Şu an 3 derece." },
+  ], { tts: async (text, voice) => { if (broken) throw new Error("x"); said.push({ text, voice }); return "TVAz"; } });
+  await settle();
+  assert.equal(v.page.el("voicePick").textContent, "Ses: Algieba (Google)", "Google sesi varsayılan");
+  const player = v.players[0];
+  // Konuşma modu: Jarvis'e dokununca ses öğesi bir sessizlikle açılır (iPhone), cevap Google sesiyle çalınır
+  v.fire("core", "click");
+  await settle();
+  assert.equal(player.played[0], "blob:sessizlik");
+  v.sentence();
+  await settle();
+  assert.deepEqual(v.urls, ["/panel/voice?ses=Algieba"], "seçili ses Jarvis'e söylenir");
+  assert.deepEqual(said, [{ text: "Yarın 2 ders.", voice: "Algieba" }], "ses yanıtta gelmediyse ayrıca istenir");
+  assert.equal(player.played.at(-1), "data:audio/mpeg;base64,TVAz");
+  assert.equal(v.spoken.length, 0, "telefonun sesi susar");
+  assert.ok(v.page.el("body").classList.contains("j-talk"));
+  player.onended();
+  v.runTimer(250);
+  await settle();
+  assert.equal(v.streams.length, 2, "çalma bitince yeniden dinler");
+  // Google sesi gelmezse telefonun sesi okur
+  broken = true;
+  v.sentence();
+  await settle();
+  assert.deepEqual(v.spoken.map((x) => x.text), ["Şu an 3 derece."]);
+  v.utters.at(-1).onend();
   v.fire("mic", "pointerdown");
+  assert.ok(!v.page.el("body").classList.contains("talking"));
+  // Ses düğmesi: sıradaki Google sesine geçer ve onunla bir örnek okur
+  broken = false;
+  v.fire("voicePick", "click");
   await settle();
-  v.feed(0.2, 8);
-  await new Promise((r) => setTimeout(r, 650));
-  v.fire("mic", "pointerup");
+  assert.equal(v.page.el("voicePick").textContent, "Ses: Sadaltager (Google)");
+  assert.equal(v.page.store.get("jarvis-sesi"), "google:Sadaltager");
+  assert.deepEqual(said.at(-1), { text: "Merhaba, ben Jarvis. Bu sesle konuşacağım.", voice: "Sadaltager" });
+  for (let i = 0; i < 8; i += 1) v.fire("voicePick", "click");
+  assert.equal(v.page.el("voicePick").textContent, "Ses: Yelda", "Google seslerinden sonra telefonun sesleri gelir");
+});
+
+test("panel: cevabın sesi yanıtta geldiyse ayrıca istenmeden çalar; sessiz düğmesi konuşma modunda da okumayı keser", async () => {
+  const said = [];
+  const v = voicePage([
+    { text: "yarın derslerim ne", replies: ["📚 Yarın 2 ders"], say: "Yarın 2 ders.", audio: "SEFaSVI=" },
+    { text: "hava nasıl", replies: ["🌤 3°C"], say: "Şu an 3 derece.", audio: "SEFaSVI=" },
+  ], { tts: async (text, voice) => { said.push({ text, voice }); return "TVAz"; } });
   await settle();
-  assert.equal(v.sent.length, 2);
-  assert.equal(v.spoken.length, 2, "ikinci cevap okunmadı");
+  const mute = v.page.el("mute"), player = v.players[0], body = v.page.el("body");
+  assert.ok(!mute.classList.contains("off"));
+  v.fire("core", "click");
+  await settle();
+  v.sentence();
+  await settle();
+  assert.equal(player.played.at(-1), "data:audio/mpeg;base64,SEFaSVI=");
+  assert.equal(said.length, 0, "ses yanıtta geldi, ayrıca istenmedi");
+  // Okurken susturulur: okuma kesilir, menüdeki ayar da kapanır, Jarvis yeniden dinler
+  v.fire("mute", "click");
+  assert.ok(mute.classList.contains("off"));
+  assert.ok(player.paused, "okuma kesildi");
+  assert.equal(v.page.el("voiceReply").textContent, "Sesli cevap: kapalı");
+  assert.equal(v.page.store.get("jarvis-ses"), "0");
+  v.runTimer(250);
+  await settle();
+  assert.equal(v.streams.length, 2);
+  // Sessizken cevap yazıyla gelir, okunmaz, Jarvis hemen yeniden dinler; ses de istenmez
+  const played = player.played.length;
+  v.sentence();
+  await settle();
+  assert.equal(v.urls.at(-1), "/panel/voice");
+  assert.equal(player.played.length, played, "okunmadı");
+  assert.equal(v.spoken.length, 0);
+  assert.ok(!body.classList.contains("j-talk"));
+  v.runTimer(250);
+  await settle();
+  assert.equal(v.streams.length, 3, "hemen yeniden dinler");
+  v.fire("mute", "click");
+  assert.ok(!mute.classList.contains("off"));
+  assert.equal(v.page.el("voiceReply").textContent, "Sesli cevap: açık");
 });
 
 test("panel: konuşma modu sustuğunu anlar, cevabı okur, yeniden dinler; sessizlikte ve 'teşekkürler'de kapanır", async () => {
@@ -454,16 +752,15 @@ test("panel: konuşma modu sustuğunu anlar, cevabı okur, yeniden dinler; sessi
     { text: "hava nasıl", replies: ["🌤 3°C"], say: "Şu an 3 derece." },
   ]);
   await settle();
-  // Kısa dokunuş: konuşma modu
-  v.fire("mic", "pointerdown");
-  v.fire("mic", "pointerup");
+  // Jarvis'e dokunmak konuşma modunu başlatır
+  v.fire("core", "click");
   await settle();
   const body = v.page.el("body");
   assert.ok(body.classList.contains("talking"));
   assert.match(v.page.el("micState").textContent, /Konuşma modu: dinliyorum/);
   v.sentence();
   await settle();
-  assert.equal(v.sent.length, 1, "1,3 saniye susunca kendiliğinden gönderdi");
+  assert.equal(v.sent.length, 1, "sessizlikte kendiliğinden gönderdi");
   assert.ok(v.streams[0].stopped);
   assert.equal(v.contexts[0].closed, false, "konuşma sürerken ses bağlamı açık kalır");
   assert.deepEqual(v.spoken.map((x) => x.text), ["Yarın 2 ders."]);
@@ -484,7 +781,7 @@ test("panel: konuşma modu sustuğunu anlar, cevabı okur, yeniden dinler; sessi
   assert.ok(v.contexts[0].closed);
   assert.equal(v.page.timers.filter((t) => t.ms === 250).length, 1, "yeniden dinlemez");
 
-  // Büyük Jarvis'e dokunmak da konuşmayı başlatır; Jarvis konuşurken mikrofona dokunmak sözünü keser ve dinler
+  // Yeniden başlar; Jarvis konuşurken mikrofona dokunmak sözünü keser ve dinler
   v.fire("core", "click");
   await settle();
   assert.ok(body.classList.contains("talking"));
@@ -504,4 +801,801 @@ test("panel: konuşma modu sustuğunu anlar, cevabı okur, yeniden dinler; sessi
   assert.match(v.page.el("micState").textContent, /Bir şey duymadım/);
   assert.ok(v.contexts[1].closed);
   assert.equal(v.sent.length, 3);
+});
+
+test("panel: bilgisayarda Jarvis konuşurken sesle araya girilir; iPhone'da ayar kapalı başlar, menüden açılır", async () => {
+  const v = voicePage([
+    { text: "bana bir şey anlat", replies: ["Uzun bir cevap."], say: "Uzun bir cevap." },
+    { text: "dur bir saniye", replies: ["Buyurun."], say: "Buyurun." },
+    { text: "tamam teşekkürler", replies: ["Rica ederim."], say: "Rica ederim.", end: true },
+  ], { ua: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0" });
+  await settle();
+  const body = v.page.el("body");
+  assert.equal(v.page.el("bargeBtn").textContent, "Sesle araya gir: açık");
+  v.fire("core", "click");
+  await settle();
+  v.sentence();
+  await settle();
+  // Jarvis okurken mikrofon açık: yeni kayıt okumadan önce açıldı, Jarvis konuşuyor görünür
+  assert.deepEqual(v.spoken.map((x) => x.text), ["Uzun bir cevap."]);
+  assert.equal(v.streams.length, 2);
+  assert.ok(!v.streams[1].stopped);
+  assert.ok(body.classList.contains("j-talk"));
+  assert.match(v.page.el("micState").textContent, /Araya girmek için konuşman yeterli/);
+  // Okumanın yankısı (kısık ses) araya girme sayılmaz
+  const before = v.cancels();
+  v.feed(0.001, 3); v.feed(0.004, 6);
+  assert.equal(v.cancels(), before);
+  // Kullanıcı konuşmaya başlar: Jarvis susar, kayıt sürer; susunca söylediği gider
+  v.feed(0.2, 4);
+  assert.ok(v.cancels() > before, "okuma kesildi");
+  assert.ok(body.classList.contains("j-listen"));
+  assert.ok(!v.streams[1].stopped, "aynı kayıt sürer, sözün başı kaybolmaz");
+  v.feed(0.2, 2); v.feed(0.001, 16);
+  await settle();
+  assert.equal(v.sent.length, 2);
+  assert.equal(v.streams.length, 3, "ikinci cevap okunurken de mikrofon açık");
+  // Jarvis sözünü kesilmeden bitirince beklemeden dinler (yeniden mikrofon açılmaz, 250 ms beklenmez)
+  v.utters.at(-1).onend();
+  assert.ok(body.classList.contains("j-listen"));
+  assert.match(v.page.el("micState").textContent, /Konuşma modu: dinliyorum/);
+  assert.equal(v.streams.length, 3);
+  assert.equal(v.page.timers.filter((t) => t.ms === 250).length, 0);
+  // Vedalaşmada mikrofon okuma sırasında açılmaz; okuma bitince konuşma kapanır
+  v.sentence();
+  await settle();
+  assert.equal(v.streams.length, 3);
+  v.utters.at(-1).onend();
+  assert.ok(!body.classList.contains("talking"));
+  // Menüden kapatılır, ayar saklanır
+  v.fire("bargeBtn", "click");
+  assert.equal(v.page.el("bargeBtn").textContent, "Sesle araya gir: kapalı");
+  assert.equal(v.page.store.get("jarvis-araya-gir"), "0");
+
+  // iPhone'da kapalı başlar (hoparlörde ses kısılmasın); açılınca orada da çalışır
+  const phone = voicePage([{ text: "merhaba", replies: ["Merhaba."], say: "Merhaba." }]);
+  await settle();
+  assert.equal(phone.page.el("bargeBtn").textContent, "Sesle araya gir: kapalı");
+  phone.fire("bargeBtn", "click");
+  phone.fire("core", "click");
+  await settle();
+  phone.sentence();
+  await settle();
+  assert.equal(phone.streams.length, 2, "okurken mikrofon açık");
+});
+
+test("panel: bilgisayarda Jarvis ortada, bölüm ve sohbet kendi tarafında var olur, Jarvis öbür yana kayar", async () => {
+  const { PANEL_HTML: page } = await import("../src/panel_page.js");
+  const wideCss = page.slice(page.indexOf("@media (min-width: 1100px)"));
+  assert.match(wideCss, /\.deck \{ display: contents; \}/, "göstergeler Jarvis'in iki yanındaki sütunlara dağılır");
+  assert.match(wideCss, /\.deck \.cell\.rt \{ grid-column: 3;/);
+  assert.match(wideCss, /body\[data-side=l\] \.hero \{ transform: translateX\(/, "sol yüzey açılınca Jarvis sağa kayar");
+  assert.match(wideCss, /body\[data-side=r\] \.hero \{ transform: translateX\(/);
+  assert.match(wideCss, /body\[data-sheet=r\] \.sheet \{ left: var\(--sidew\); right: 0;/, "sağdaki göstergenin bölümü sağda açılır");
+  assert.match(wideCss, /\.sheet \{ -webkit-clip-path: inset\(0 0 100% 0\); clip-path: inset\(0 0 100% 0\); opacity: 0;/, "kapalı bölüm göstergeye değil, kendi yerine kırpılır");
+  assert.match(wideCss, /body\[data-mode\]\[data-view=log\] \.log \{ opacity: 1;/, "sohbet yalnızca açılınca görünür");
+  assert.equal([...page.matchAll(/class="cell[^"]* rt"/g)].length, 5, "sağ sütunda 5 gösterge (Notlar dahil)");
+  const park = page.slice(page.indexOf("function park("), page.indexOf("function park(") + 2500);
+  assert.match(park, /if \(!was\) Array\.prototype\.forEach\.call\(quickBits\(\), function \(x\) \{ core\.unmake\(/, "hızlı işlemler Jarvis kayınca parçacıklara dağılır");
+  assert.match(park, /else if \(!side\) setTimeout\([\s\S]*?quickBits\(\), function \(x\) \{ core\.make\(/, "Jarvis ortaya dönünce hızlı işlemler parçacıklarla toplanır");
+  assert.match(wideCss, /body\[data-side\] #welcomeCard, body\[data-side\] \.quickActions \{ visibility: hidden; filter: opacity\(0\);/);
+  const morph = page.slice(page.indexOf("function morph("), page.indexOf("function surface("));
+  assert.match(morph, /if \(wide\(\)\) \{[\s\S]*?core\.unmake\(old\)[\s\S]*?core\.make\(r, [\s\S]*?return;\s*\}/, "geniş ekranda çerçeve göstergeden uçmaz, yerinde kurulur");
+  const place = page.slice(page.indexOf("function place("), page.indexOf("function go("));
+  assert.match(place, /classList\.contains\("rt"\) \? "r" : "l"/);
+  assert.match(place, /core\.move\(a, c\.getBoundingClientRect\(\)\)/, "Jarvis'in yeri parçacıklarıyla değişir");
+  const fpos = page.slice(page.indexOf("function fpos("), page.indexOf("function drawFlight("));
+  assert.match(fpos, /s = Math\.sin\(Math\.PI \* e\), to = off \* \(1 - 0\.6 \* s\)/, "Jarvis yuvarlak kaymaz: parçacıklar yolda bir akışa toplanır");
+  assert.match(fpos, /fDe\[i\] = now \+ \(1 - p\) \* 110 \+ Math\.random\(\) \* 200;/, "parçacıklar dağınık kalkar, yapı hedefte inenlerle kurulur");
+  assert.doesNotMatch(page, /function hex(?:Path)?\(/, "eski köşeli çekirdek kullanılmaz");
+  assert.match(page, /drawOrb\(bg, fGrad, ga\[GLOBE\]\)/, "geçişte de küre çizilir");
+  assert.match(page, /if \(ev\.pointerType === "mouse"\) core\.corners\(r, true\);/, "fareyle gelinen göstergenin köşe işaretleri parçacıklardan kurulur");
+  assert.match(page, /function showChat\(\) \{\s*if \(wide\(\)\) \{ go\("log", true\); return; \}/, "bilgisayarda soru sorulunca sohbet açılır");
+  assert.match(page, /\["focus", "click", "input"\]\.forEach[\s\S]{0,140}showChat\(\)/, "sohbet çubuğuna basınca sohbet açılır");
+  assert.match(page, /if \(wide\(\) && hit\.closest\("#sheet, #chatlog"\)\) core\.spark\(/, "yüzeyin içindeki tuşa akış Jarvis'ten gelmez");
+  // Çekirdeğin işlevleri aynı yerde durur: yeni bir yardımcı çizim döngüsünün (frame) adını alınca Jarvis hiç çizilmiyordu
+  const start = page.indexOf("var core = (function");
+  const names = [...page.slice(start, page.indexOf("})();", start)).matchAll(/\bfunction (\w+)\(/g)].map((m) => m[1]);
+  assert.ok(names.includes("frame") && names.includes("edges"));
+  assert.deepEqual(names.filter((n, i) => names.indexOf(n) !== i), [], "çekirdekte aynı adlı iki işlev var");
+});
+
+test("panel: kaydırma çubuğu görünmez (Windows'un gri çubuğu siyah zemine uymuyor)", async () => {
+  const { PANEL_HTML } = await import("../src/panel_page.js");
+  assert.match(PANEL_HTML, /\* \{ scrollbar-width: none; \}/);
+  assert.match(PANEL_HTML, /\*::-webkit-scrollbar \{ display: none;/);
+});
+
+test("gün akışı Türkiye gününü, iç içe saatleri ve arka arkaya dersleri ayırır", () => {
+  const start = trToMs(2026, 11, 22);
+  const rows = dayFlow([
+    { startMs: start + 14*H, endMs: start + 15*H, code: "EE4005" },
+    { startMs: start + 15*H, endMs: start + 16*H, code: "EE4006" },
+  ], [{ startMs: start + 13*H, endMs: start + 14.5*H, ref: "private" }],
+  [{ at: start, text: "Bugün" }, { at: start - 1, text: "Dün" }],
+  [{ due: start + 24*H, name: "Yarın" }, { due: start + 15.5*H, name: "Rapor" }], NOW);
+  assert.deepEqual(rows.map(x => x.title), ["Bugün", "Fitness", "EE4005", "EE4006", "Rapor"]);
+  assert.deepEqual(rows.filter(x => x.conflict).map(x => x.title), ["Fitness", "EE4005"]);
+  assert.ok(!JSON.stringify(rows).includes("private"));
+  assert.deepEqual(dayFlow([], [], [], [], NOW), []);
+});
+
+test("gün akışı ders listesine geri döner ve görünüm değişimi istek yapmaz", async () => {
+  const { ctx } = panelCtx();
+  const data = await buildPanel(ctx, SRC);
+  assert.ok(data.dayFlow.some(x => x.title === "Not"));
+  assert.ok(data.dayFlow.some(x => x.title === "Ödev"));
+  let calls = 0;
+  const { el } = runPage({ stored: "test", fetch: async () => { calls++; return Response.json(data); } });
+  await settle();
+  const before = calls;
+  el("dayFlow").hidden = true;
+  el("flowToggle").onclick();
+  assert.equal(el("dayFlow").hidden, false);
+  assert.equal(el("lessons").hidden, true);
+  el("flowToggle").onclick();
+  assert.equal(el("dayFlow").hidden, true);
+  assert.equal(el("lessons").hidden, false);
+  assert.equal(calls, before);
+});
+
+test("eksik Canvas verisinde erişilen dersler gösterilir, sonuç önbelleğe girmez", async () => {
+  const { ctx, store } = panelCtx();
+  const part = await buildPanel(ctx, { ...SRC, canvas: async () => ({ ...await SRC.canvas(), missing: 1 }) });
+  assert.equal(part.canvas, false);
+  assert.equal(part.homework[0].name, "Ödev");
+  assert.equal(store.has("canvas"), false);
+  assert.equal((await buildPanel(ctx, SRC)).canvas, true);
+  assert.equal(store.has("canvas"), true);
+});
+
+test("panel: mikrofon konuşurken kelime kelime önizler, geciken sonuç taslağı değiştirmez", async () => {
+  const node = { connect() {}, disconnect() {} };
+  const calls = [];
+  let late;
+  class AudioContext {
+    sampleRate = 16000;
+    createMediaStreamSource() { return node; }
+    createScriptProcessor() { return node; }
+    close() {}
+  }
+  let now = Date.now();
+  const page = runPage({
+    stored: "dogru-anahtar",
+    extra: { AbortController, Blob, AudioContext, Date: class extends Date { static now() { return now; } },
+      navigator: { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [] }) } } },
+    fetch: async (url, opts) => {
+      if (!url.startsWith("/panel/voice")) return Response.json({});
+      calls.push([url, opts]);
+      if (calls.length === 2) return new Promise(resolve => { late = resolve; });
+      return Response.json({ text: calls.length === 1 ? "bugün ders" : "Bugün ders var mı?" });
+    }
+  });
+  const tap = () => page.el("mic").listeners.pointerdown[0]({ preventDefault() {} });
+  const speak = (v) => node.onaudioprocess({ inputBuffer: { duration: 1.3, getChannelData: () => new Float32Array(20800).fill(v) } });
+  const preview = page.el("micPreview"), input = page.el("chatInput");
+  input.value = "Taslak";
+  tap();
+  await settle();
+  speak(0);
+  await settle();
+  assert.equal(calls.length, 0);
+  speak(0.1);
+  await settle();
+  assert.equal(preview.textContent, "bugün");
+  page.timers.find(t => t.ms === 95).fn();
+  assert.equal(preview.textContent, "bugün ders");
+  assert.equal(input.value, "Taslak");
+  speak(0.2);
+  await settle();
+  speak(0.3);
+  await settle();
+  assert.equal(calls.length, 2);
+  now += 5000;
+  tap();
+  await settle();
+  assert.equal(calls[1][1].signal.aborted, true);
+  late(Response.json({ text: "yanlış" }));
+  await settle();
+  assert.equal(preview.textContent, "");
+  assert.equal(input.value, "Taslak Bugün ders var mı?");
+  assert.deepEqual(calls.map(([url]) => url), Array(3).fill("/panel/voice?yazi=1"));
+});
+
+test("konuşma: temiz sessizlikte 9 ses parçasında bitirir, sondaki sessizliği kısaltır", async () => {
+  const v = voicePage([{ text: "Merhaba", replies: ["Selam"], say: "Selam" }]);
+  v.fire("core", "click");
+  await settle();
+  v.feed(0.001, 3);
+  v.feed(0.2, 4);
+  v.feed(0.001, 8);
+  assert.equal(v.streams[0].stopped, false);
+  v.feed(0.001);
+  assert.equal(v.streams[0].stopped, true);
+  await settle();
+  assert.equal(v.sent.length, 1);
+  // 48 kHz -> 16 kHz. Baştaki 3, konuşma boyunca 4 ve sonda 3 parça kalır.
+  assert.equal(v.sent[0].size, 44 + 2 * Math.floor(10 * 4096 / 3));
+  const pcm = new Int16Array(await v.sent[0].arrayBuffer(), 44);
+  assert.ok(pcm[Math.floor(7 * 4096 / 3) - 1] > 6000, "son hece korunur");
+});
+
+test("konuşma: belirgin duraksamada ve ortam gürültüsünde bir saniye bekler", async () => {
+  for (const pause of [false, true]) {
+    const v = voicePage([{ text: "Yarın ders var mı", replies: ["Evet"], say: "Evet" }]);
+    v.fire("core", "click");
+    await settle();
+    v.feed(0.001, 3);
+    v.feed(0.2, 4);
+    if (pause) {
+      v.feed(0.001, 7);
+      v.feed(0.2, 4);
+    }
+    const volume = pause ? 0.001 : 0.009;
+    v.feed(volume, 11);
+    assert.equal(v.streams[0].stopped, false);
+    v.feed(volume);
+    await settle();
+    assert.equal(v.sent.length, 1);
+    if (!pause) assert.equal(v.sent[0].size, 44 + 2 * Math.floor(19 * 4096 / 3));
+  }
+});
+
+test("seslendirme ve geçmiş yazımı birlikte başlar, geçmiş hatası sesi kaybettirmez", async () => {
+  const { ctx } = panelCtx();
+  const started = [];
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  ctx.tts = async () => { started.push("ses"); await gate; return "TVAz"; };
+  const src = {
+    voice: async () => ({ text: "Selam", replies: ["Merhaba"], say: "Merhaba" }),
+    logVoice: async () => { started.push("kayıt"); await gate; throw new Error("KV"); },
+  };
+  const result = handlePanel(new Request("https://j.example/panel/voice?ses=Kore", {
+    method: "POST", headers: { Authorization: "Bearer dogru-anahtar" }, body: wavBytes(),
+  }), ctx, src);
+  await settle();
+  assert.deepEqual(started.sort(), ["kayıt", "ses"]);
+  release();
+  assert.equal((await (await result).json()).audio, "TVAz");
+});
+
+test("hafıza ekranı giriş ister, özel günlüğü döndürmez ve yalnız seçilen bilgiyi değiştirir", async () => {
+  const { ctx } = panelCtx();
+  const key = "dogru-anahtar", path = "/panel/profile";
+  const api = body => handlePanel(req(path, { key, method: body ? "POST" : "GET", body }), ctx, SRC);
+  const log = [{ u: "özel konuşma", a: "özel cevap" }];
+  await ctx.kv.put("ai:tanima", JSON.stringify({ fixed: ["Proje · Jarvis = aktif"], text: "- <İlk>\n- Son", log }));
+  for (const method of ["GET", "POST"]) {
+    assert.equal((await handlePanel(req(path, { method }), ctx, SRC)).status, 401);
+  }
+  const r = await api();
+  assert.match(r.headers.get("Cache-Control"), /no-store/);
+  const before = await r.json();
+  assert.deepEqual(before.learned, ["<İlk>", "Son"]);
+  assert.deepEqual(Object.keys(before).sort(), ["fixed", "learned", "limit", "maxLine", "revision"]);
+  const edit = await (await api({ revision: before.revision, action: "edit", index: 1, value: "Kısa cevap" })).json();
+  assert.deepEqual(edit.fixed, ["Proje · Jarvis = aktif", "Kısa cevap"]);
+  assert.deepEqual(edit.learned, ["Son"]);
+  assert.equal((await api({ revision: before.revision, action: "remove", index: 1 })).status, 409);
+  const fresh = await (await api({ revision: edit.revision, action: "remove", index: 0 })).json();
+  assert.deepEqual(fresh.fixed, ["Kısa cevap"]);
+  assert.deepEqual(fresh.learned, ["Son"]);
+  const added = await (await api({ revision: fresh.revision, action: "add", value: "  Yeni   proje " })).json();
+  assert.deepEqual(added.fixed, ["Kısa cevap", "Yeni proje"]);
+  assert.deepEqual(JSON.parse(await ctx.kv.get("ai:tanima")).log, log);
+});
+
+test("hafıza ekranında geçersiz istekler ve bozuk profil kayıtları değiştirmez", async () => {
+  const { ctx } = panelCtx();
+  const api = body => handlePanel(req("/panel/profile", { key: "dogru-anahtar", method: body ? "POST" : "GET", body }), ctx, SRC);
+  const { revision } = await (await api()).json();
+  for (const change of [{ action: "sil" }, { action: "remove", index: -1 }, { action: "edit", index: 0, value: "x" },
+    { action: "add", value: " " }, { action: "add", value: "x".repeat(141) }, { action: "add", value: "Proje · Jarvis =" }]) {
+    assert.equal((await api({ revision, ...change })).status, 400);
+  }
+  assert.equal(await ctx.kv.get("ai:tanima"), null);
+  await ctx.kv.put("ai:tanima", "bozuk");
+  assert.equal((await api()).status, 503);
+  assert.equal((await api({ action: "add", revision, value: "Test" })).status, 503);
+  assert.equal(await ctx.kv.get("ai:tanima"), "bozuk");
+});
+
+test("hafıza menüsü açılınca okur, silmeyi onaylatır, vazgeçince yazmaz", async () => {
+  const { ctx } = panelCtx();
+  await ctx.kv.put("ai:tanima", JSON.stringify({ text: "- <İlk>" }));
+  const calls = [], menu = { getAttribute: () => "s-profile", addEventListener: (_, fn) => { menu.open = fn; } };
+  const page = runPage({ stored: "dogru-anahtar", profileMenu: menu, fetch: async (url, opts) => {
+    if (url === "/panel/profile") calls.push(opts.method || "GET");
+    return handlePanel(new Request("https://example.org" + url, opts), ctx, SRC);
+  } });
+  await settle();
+  assert.deepEqual(calls, []);
+  const buttons = new Map();
+  let submit;
+  page.doc.createElement = tag => ({
+    appendChild() {}, setAttribute() {}, focus() {},
+    addEventListener(event, fn) {
+      if (event === "click") buttons.set(this.textContent, fn);
+      if (event === "submit") submit = () => fn({ preventDefault() {} });
+    },
+  });
+  page.el("profileRows").querySelectorAll = () => [];
+  menu.open();
+  await settle();
+  assert.deepEqual(calls, ["GET"]);
+  buttons.get("Sil")();
+  buttons.get("Vazgeç")();
+  assert.deepEqual(calls, ["GET"]);
+  buttons.get("Sil")();
+  submit();
+  await settle();
+  assert.deepEqual(calls, ["GET", "POST"]);
+  assert.equal(JSON.parse(await ctx.kv.get("ai:tanima")).text, "");
+  assert.equal(page.el("profileStatus").textContent, "Bilgi silindi.");
+});
+
+test("Şimdi ne yapayım düğmesi taslağı değiştirmeden sohbete tek soru gönderir", async () => {
+  const v = voicePage([], { chatAnswers: [{ replies: ["Önce rapora bak."] }] });
+  await settle();
+  const input = v.page.el("chatInput");
+  input.value = "Yarım kalan mesajım";
+  v.page.el("guideNow").disabled = false;
+  v.fire("guideNow", "click");
+  v.fire("guideNow", "click");
+  await settle();
+  assert.deepEqual(v.chats, [{ text: "Şimdi ne yapayım?" }]);
+  assert.equal(input.value, "Yarım kalan mesajım");
+  assert.equal(v.page.el("guideNow").disabled, false);
+});
+
+test("karşılama için giriş gerekir, gövdeden PC komutu verilemez", async () => {
+  const { ctx, sent } = panelCtx();
+  const post = key => handlePanel(req("/panel/welcome", { method: "POST", key, body: { is: "uyku" } }), ctx, SRC);
+  assert.equal((await post()).status, 401);
+  assert.equal(sent.length, 0);
+  assert.deepEqual(await (await post("dogru-anahtar")).json(), { show: false });
+  assert.deepEqual(sent, [["welcome", undefined]]);
+});
+
+test("karşılama isteğe bağlıdır, açık işi ve programı gösterir, kapatılabilir", async () => {
+  const { ctx } = panelCtx();
+  const data = await buildPanel(ctx, SRC);
+  const now = Date.now();
+  data.pc.welcome = true;
+  data.aklimda = [{ text: "İlk" }, { text: "<Son iş>" }];
+  data.dayFlow = [{ at: now - H, title: "Geçti" }, { at: now - H, end: now + H, title: "Ders" },
+    { at: now + 2 * H, title: "Fitness" }];
+  let claims = 0;
+  const page = runPage({ stored: "dogru-anahtar", fetch: async url => {
+    if (url === "/panel/welcome") return Response.json({ show: ++claims === 1 });
+    return Response.json(url === "/panel/api" ? data : {});
+  } });
+  const tap = id => page.el(id).listeners.click[0]();
+  await settle();
+  assert.equal(claims, 0);
+  page.doc.hidden = true;
+  tap("welcomeToggle");
+  await settle();
+  assert.equal(claims, 0);
+  page.doc.hidden = false;
+  tap("refresh");
+  await settle();
+  assert.equal(claims, 1);
+  assert.equal(page.store.get("jarvis-pc-welcome"), "1");
+  assert.equal(page.el("welcomeTask").textContent, "Aklımda · <Son iş>");
+  assert.match(page.el("welcomeEvent").textContent, /Şu an.*Ders[^]*Sırada.*Fitness/);
+  assert.ok(!page.el("welcomeCard").classList.contains("hidden"));
+  tap("welcomeClose");
+  assert.ok(page.el("welcomeCard").classList.contains("hidden"));
+  assert.equal(page.el("welcomeTask").textContent, "");
+  tap("welcomeToggle");
+  assert.equal(page.store.get("jarvis-pc-welcome"), "0");
+});
+
+test("kaldığım yer: düzenleme sırasında gelen yeni adım taslağı ezmez, eski kayıtla kaydetme reddedilir", async () => {
+  const { ctx } = panelCtx();
+  const data = await buildPanel(ctx, SRC);
+  data.resume = { id: "eski", text: "Önceki iş" };
+  const changes = [];
+  const page = runPage({ stored: "dogru-anahtar", fetch: async (url, options) => {
+    if (url === "/panel/resume") {
+      const body = JSON.parse(options.body);
+      changes.push(body);
+      if (body.expected !== data.resume.id) return Response.json({ conflict: true, item: data.resume }, { status: 409 });
+      data.resume = body.action === "done" ? null : { id: "guncel", text: body.text };
+      return Response.json({ item: data.resume });
+    }
+    return Response.json(url === "/panel/api" ? data : {});
+  } });
+  const fire = (id, event = "click") => page.el(id).listeners[event][0]({ preventDefault() {} });
+  await settle();
+  fire("resumeEdit");
+  const input = page.el("resumeInput");
+  assert.equal(input.value, "Önceki iş");
+  input.value = "Taslağım";
+  data.resume = { id: "yeni", text: "Telefondan" };
+  fire("refresh");
+  await settle();
+  assert.equal(input.value, "Taslağım");
+  fire("resumeForm", "submit");
+  await settle();
+  assert.equal(changes[0].expected, "eski");
+  assert.match(page.el("resumeState").textContent, /başka bir cihazda/);
+  assert.equal(page.el("resumeText").textContent, "Telefondan");
+  fire("resumeForm", "submit");
+  await settle();
+  assert.equal(page.el("resumeText").textContent, "Taslağım");
+  fire("resumeDone");
+  await settle();
+  assert.equal(changes[2].expected, "guncel");
+  assert.equal(data.resume, null);
+  assert.ok(page.el("resumeDone").classList.contains("hidden"));
+});
+
+test("bugün önerme sırasında karşılama kartı istenmez", async () => {
+  const { ctx, sent } = panelCtx();
+  const { muteToday } = await import("../src/rehber.js");
+  await muteToday(ctx);
+  const response = await handlePanel(req("/panel/welcome", { method: "POST", key: "dogru-anahtar", body: {} }), ctx, SRC);
+  assert.deepEqual(await response.json(), { show: false });
+  assert.deepEqual(sent, []);
+});
+
+for (const phone of [false, true]) {
+  test("ses süresi simülasyonu · beş tur, tekrar eden olay ve temizleme · " + (phone ? "iPhone" : "Windows"), async () => {
+    let now = 0;
+    const v = voicePage(Array(5).fill({ text: "gizli metin", say: "özel yanıt", replies: ["cevap"], audio: "TVAz" }), {
+      ua: phone ? "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)" : "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+      tts: phone ? async () => "TVAz" : null, clock: () => now,
+    });
+    await settle();
+    v.fire("voiceMeasure", "click");
+    v.fire("core", "click");
+    await settle();
+    for (const latency of [1200, 950, 1400, 1000, 1100]) {
+      v.feed(0.001, 3);
+      v.feed(0.2, 4);
+      now += 500;
+      v.feed(0.001, 6);
+      v.feed(0.2, 4);
+      v.feed(0.001, 14);
+      await settle();
+      now += latency;
+      if (phone) {
+        const player = v.players[0];
+        player.onplaying();
+        player.onplaying();
+        player.onended();
+        v.runTimer(250);
+      } else {
+        const u = v.utters.at(-1);
+        u.onstart();
+        u.onstart();
+        u.onend();
+      }
+      await settle();
+    }
+    const stats = v.page.el("voiceStats");
+    assert.equal(stats.textContent, "5/5 · 1200 · 950 · 1400 · 1000 · 1100 ms · Ortanca 1100 ms");
+    assert.equal(v.sent.length, 5);
+    assert.equal([...v.page.store.keys()].some(k => /voiceMeasure|voiceStats/.test(k)), false);
+    v.fire("voiceMeasure", "click");
+    assert.equal(stats.textContent, "");
+    assert.equal(stats.hidden, true);
+  });
+}
+
+test("sesli istek ağ hatasından sonra yinelenmez, tekrar konuşulabilir ve eski ölçüm sayılmaz", async () => {
+  const v = voicePage([new Error("offline"), { text: "yeni", say: "cevap" }]);
+  await settle();
+  v.fire("voiceMeasure", "click");
+  v.fire("core", "click");
+  await settle();
+  v.sentence();
+  await settle();
+  assert.equal(v.sent.length, 1);
+  assert.ok(v.streams[0].stopped);
+  assert.ok(!v.page.el("body").classList.contains("talking"));
+  v.fire("core", "click");
+  await settle();
+  v.sentence();
+  await settle();
+  assert.equal(v.sent.length, 2);
+  v.fire("voiceMeasure", "click");
+  v.fire("voiceMeasure", "click");
+  v.utters.at(-1).onstart();
+  assert.doesNotMatch(v.page.el("voiceStats").textContent, /1\/5/);
+});
+
+test("askıda kalan ses isteği mikrofonu kilitlemez, geç cevap çalınmaz", async () => {
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  const v = voicePage([pending, { text: "yeniden", say: "Yeni cevap" }]);
+  await settle();
+  v.fire("core", "click");
+  await settle();
+  v.sentence();
+  await settle();
+  v.runTimer(75000);
+  await settle();
+  assert.equal(v.sent.length, 1);
+  assert.ok(!v.page.el("body").classList.contains("talking"));
+  v.fire("core", "click");
+  await settle();
+  v.sentence();
+  await settle();
+  release(Response.json({ text: "eski", say: "Eski cevap" }));
+  await settle();
+  assert.deepEqual(v.spoken.map(x => x.text), ["Yeni cevap"]);
+  assert.equal(v.sent.length, 2);
+});
+
+test("küre küçük ve büyük tuvalde canlı parçacıklarla çizilir, geçişten sonra geri gelir", () => {
+  const start = PANEL_HTML.indexOf("var core = (function");
+  const source = PANEL_HTML.slice(start, PANEL_HTML.indexOf("  })();", start) + 7);
+  for (const width of [250, 620]) {
+    let now = 0, curves = 0, particles = 0, queue = [];
+    const states = new Set();
+    const host = { classList: { add() {}, contains: s => states.has(s) }, addEventListener() {} };
+    const ctx = {
+      save() {}, restore() {}, setTransform() {}, clearRect() {}, translate() {}, scale() {},
+      createRadialGradient: () => ({ addColorStop() {} }), moveTo() {}, beginPath() {}, stroke() {}, fillRect() {}, fill() {},
+      rect(x, y) { assert.ok(Number.isFinite(x + y)); particles++; },
+      quadraticCurveTo(x, y, endX, endY) {
+        assert.ok(Number.isFinite(x + y + endX + endY));
+        assert.ok(Math.hypot(x - endX, y - endY) <= 33, "kopan parçacıklar uzun çizgiyle bağlanmaz");
+        curves++;
+      },
+    };
+    const canvas = { clientWidth: width, getContext: () => ctx };
+    const doc = { body: host, createElement: () => ({}) };
+    const core = vm.runInNewContext(source + "; core", {
+      $: id => id.endsWith("Cv") ? canvas : host, wide: () => width > 400, mode: "panel", view: "chat",
+      document: doc, window: { innerWidth: 1200, innerHeight: 850, performance: { now: () => now }, requestAnimationFrame: fn => queue.push(fn) },
+      Math, Number, Date, Float32Array, Float64Array, Uint16Array, Uint8Array,
+    });
+    function frame(dt) {
+      now += dt;
+      curves = particles = 0;
+      queue.splice(0).forEach(fn => fn(now));
+    }
+    core.wake();
+    for (let i = 0; i < 14; i++) frame(68);
+    assert.ok(curves > 1500 && particles > 2000);
+    states.add("j-listen");
+    core.level(1);
+    core.burst();
+    frame(34);
+    assert.ok(curves > 0);
+    const box = { left: 0, top: 0, width, height: width };
+    const duration = core.move(box, { ...box, left: 600 });
+    assert.ok(duration > 400);
+    frame(50);
+    assert.ok(curves > 0);
+    frame(duration);
+    assert.ok(curves > 1500);
+    doc.hidden = true;
+    frame(20);
+    assert.equal(queue.length, 0);
+  }
+});
+
+test("hızlı işlemler fitness ve ulaşım kartlarını mesaj göndermeden açar", async () => {
+  const { ctx } = panelCtx();
+  const posts = [];
+  const page = runPage({
+    stored: "dogru-anahtar",
+    fetch: async (url, opts) => {
+      if (["/panel/fitness", "/panel/bus", "/panel/chat"].includes(url) && opts?.method === "POST") {
+        posts.push([url, JSON.parse(opts.body)]);
+        return Response.json(url === "/panel/bus" ? { stops: [] } : { error: "Bağlantı yok" });
+      }
+      return handlePanel(new Request("https://jarvis.test" + url, opts), ctx, SRC);
+    },
+  });
+  await settle();
+  page.el("chatInput").value = "Yarım kalan mesajım";
+  for (const [button, id] of [["fitnessNow","fitnessCard"], ["transportNow","busCard"]]) {
+    const dialog = page.el(id);
+    dialog.open = false;
+    dialog.showModal = () => { dialog.open = true; };
+    page.el(button).listeners.click[0]();
+    assert.equal(dialog.open, true);
+    await settle();
+    dialog.open = false;
+  }
+  assert.deepEqual(posts, [["/panel/fitness", { action: "open" }], ["/panel/bus", { action: "saved" }]]);
+  assert.equal(page.el("chatInput").value, "Yarım kalan mesajım");
+});
+
+test("pencere ilk karede gizli kalır, parçacıklarla açılır ve kapanınca maske temizlenir", () => {
+  const start = PANEL_HTML.indexOf("var core = (function");
+  const end = PANEL_HTML.indexOf("  })();", start) + 7;
+  const queue = [], motion = {matches:false};
+  let points = 0, mask, topLayer=false;
+  const classes=new Set(), attrs=new Set();
+  const host = {
+    classList:{add(){},contains(){return false;}}, addEventListener(){},
+    appendChild(n){n.parentNode=this;},
+  };
+  const box = {
+    ...host, tagName:"DIALOG", isConnected:true, open:true,
+    getBoundingClientRect:()=>({left:20,top:100,right:370,bottom:700,width:350,height:600}),
+    classList:{add:c=>classes.add(c),remove:c=>classes.delete(c)},
+    style:{setProperty(k,v){assert.equal(k,"--formed");mask=v;},removeProperty(){mask=undefined;}},
+  };
+  const ctx = {
+    setTransform(){}, clearRect(){},
+    fillRect(x,y){assert.ok(Number.isFinite(x+y)); points++;},
+  };
+  const canvas = {
+    parentNode:host, getContext:()=>ctx,
+    setAttribute:k=>attrs.add(k),removeAttribute:k=>attrs.delete(k),hasAttribute:k=>attrs.has(k),
+    showPopover(){topLayer=true;},hidePopover(){topLayer=false;},matches:()=>topLayer,
+  };
+  const env = {
+    $:id=>id.endsWith("Cv") ? canvas : host, wide:()=>false, setTimeout(){},
+    document:{body:host,createElement:()=>({}),querySelector:()=>box.open?box:null,querySelectorAll:()=>[box]},
+    window:{innerWidth:390,innerHeight:844,matchMedia:()=>motion,requestAnimationFrame:fn=>queue.push(fn)},
+  };
+  vm.runInNewContext(PANEL_HTML.slice(start,end)+";"+PARTICLE_PAGES,env);
+  const step = t=>queue.splice(0).forEach(fn=>fn(t));
+  env.revealPanel(box);
+  assert.ok(classes.has("assembling"));
+  assert.match(PANEL_HTML,/dialog\.assembling[^}]*mask-image:var\(--formed,linear-gradient\(transparent,transparent\)\)/);
+  assert.ok(topLayer);
+  assert.equal(canvas.parentNode,host);
+  assert.equal(queue.length,1);
+  for(let t=0;t<=320;t+=40) step(t);
+  assert.ok(points>100);
+  assert.equal(mask,undefined,"parçacıklar gelirken pencere hâlâ tamamen gizli");
+  for(let t=360;t<=640;t+=40) step(t);
+  assert.match(mask,/radial-gradient/);
+  const radius=()=>Number(mask.match(/transparent ([.0-9]+)%/)[1]);
+  const half=radius();
+  assert.ok(half>20 && half<50);
+  env.revealPanel(box,true);
+  step(680);
+  assert.ok(radius()>half,"veri yüklenince dalga geri sarmaz");
+  for(let t=720;t<=1320;t+=40) step(t);
+  assert.equal(classes.size,0);
+  assert.equal(mask,undefined);
+  assert.equal(topLayer,false);
+  assert.equal(attrs.size,0);
+  assert.equal(queue.length,0);
+  env.revealPanel(box);
+  step(1360);
+  box.open=false;
+  step(1400);
+  assert.equal(classes.size,0);
+  assert.equal(topLayer,false);
+  assert.equal(queue.length,0);
+  box.open=true;
+  motion.matches=true;
+  env.revealPanel(box);
+  assert.equal(queue.length,1,"Windows'ta animasyonlar kapalı olsa da (Chrome 'reduce' der) pencere parçacıklarla açılır");
+  assert.doesNotMatch(PANEL_HTML,/prefers-reduced-motion/,"sayfa hareket azaltmayı bilerek yok sayar");
+});
+
+test("panel: bilgisayarda pencere açılınca Jarvis sağa geçer, kapanınca pencere dağılır ve Jarvis ortaya döner", () => {
+  const watch = PANEL_HTML.slice(PANEL_HTML.indexOf("var dialogPark"), PANEL_HTML.indexOf("var dialogPark") + 1800);
+  assert.match(watch, /if \(open && !dialogPark && !body\.hasAttribute\("data-side"\) && wide\(\)\) \{ dialogPark = true; park\("l"\); \}/);
+  assert.match(watch, /else if \(!open && dialogPark\) \{ dialogPark = false; park\(""\); \}/);
+  assert.match(watch, /core\.unmake\(dialogBox\.get\(d\)/, "kapanan pencere parçacıklara dağılır");
+  assert.match(PANEL_HTML, /body\[data-side=l\] dialog:is\(#dayPanel, #busCard, #fitnessCard\) \{ right: var\(--sidew\); \}/, "pencere Jarvis'in sütununu örtmez");
+});
+
+async function browserPush({expired=false,changed=false,blocked=false,permission="granted",unauthorized=false,live=false,recover=false,brave=false}={}) {
+  const calls=[], pub=new Uint8Array(65);
+  pub[0]=4;
+  const sub=name=>({
+    options:{applicationServerKey:changed && name==="old" ? new Uint8Array(65).buffer : pub.buffer},
+    unsubscribe:async()=>{calls.push("unsubscribe");return true;},
+    toJSON:()=>({endpoint:name}),
+  });
+  const reg={
+    pushManager:{
+      getSubscription:async()=>blocked ? null : sub("old"),
+      subscribe:async opts=>{
+        calls.push("subscribe");
+        assert.deepEqual([...opts.applicationServerKey],[...pub]);
+        if (blocked && !(recover && calls.filter(x=>x==="subscribe").length===2)) throw new DOMException("unavailable","AbortError");
+        return sub("new");
+      },
+    },
+    showNotification:async(title,opts)=>calls.push(opts.tag || "local"),
+  };
+  const nodes={dayPanel:{open:true},notify:{addEventListener(_,cb){this.click=cb;}},pushReport:{},pushTestButton:{}};
+  const Notification={permission,requestPermission:async()=>{calls.push("permission");return "granted";}};
+  const env={
+    sock:live ? {
+      readyState:1,addEventListener(_,fn){this.fn=fn;},removeEventListener(){this.fn=null;},
+      send(t){calls.push(t); this.fn({data:"notice-ready"});},
+    }:null,
+    window:{Notification,PushManager:{}},Notification,key:"test",atob,
+    setTimeout:(fn,t)=>setTimeout(fn,t===900?1:t),clearTimeout,
+    navigator:{brave:brave ? {} : undefined,serviceWorker:{register:async()=>({active:null}),get ready(){calls.push("ready");return Promise.resolve(reg);}}},
+    $:id=>nodes[id],
+    fetch:async(url,opts)=>{
+      if(unauthorized) return new Response("",{status:401});
+      if(url==="/panel/push-key") return Response.json({publicKey:Buffer.from(pub).toString("base64url")});
+      const name=JSON.parse(opts.body).sub.endpoint;
+      calls.push(name);
+      return Response.json(expired && name==="old" ? {sent:false,expired:true} : {sent:true});
+    },
+  };
+  const source=(a,b)=>PANEL_HTML.slice(PANEL_HTML.indexOf(a),PANEL_HTML.indexOf(b,PANEL_HTML.indexOf(a)));
+  vm.runInNewContext(source("function b64ToBytes","var noticeLink")+source("async function registerPanelWorker","var swReady")+
+    "var swReady=registerPanelWorker();"+source("function notifyState","// Kayıtlı anahtar"),env);
+  await Promise.all([nodes.notify.click(),nodes.notify.click()]);
+  assert.equal(nodes.pushTestButton.disabled,false);
+  assert.ok(nodes.dayPanel.open);
+  return {calls,text:nodes.pushReport.textContent,env};
+}
+
+test("izin açıkken servis etkinleşmesini bekler, çift tıklamada tek deneme yapar",async()=>{
+  const result=await browserPush();
+  assert.deepEqual(result.calls,["ready","old"]);
+  assert.match(result.text,/bu cihazın bildirim servisine/);
+});
+test("süresi dolmuş veya anahtarı değişmiş kaydı bir kez yeniler",async()=>{
+  assert.deepEqual((await browserPush({expired:true})).calls,["ready","old","unsubscribe","subscribe","new"]);
+  assert.deepEqual((await browserPush({changed:true})).calls,["ready","unsubscribe","subscribe","new"]);
+});
+test("yerel test uzak başarı sayılmaz, izin ve oturum hataları ayrılır",async()=>{
+  const result=await browserPush({blocked:true});
+  assert.deepEqual(result.calls,["ready","subscribe","subscribe","local"]);
+  assert.match(result.text,/AbortError.*Yerel test.*doğrulanamadı/);
+  assert.match((await browserPush({permission:"denied"})).text,/izin ver/);
+  assert.match((await browserPush({unauthorized:true})).text,/oturumu geçersiz/);
+});
+
+test("AbortError geçiciyse tekrar abone olur, kalıcıysa açık bağlantıyı sınar",async()=>{
+  const ok=await browserPush({blocked:true,recover:true,live:true});
+  assert.deepEqual(ok.calls,["ready","subscribe","subscribe","new"]);
+  assert.equal(ok.env.liveNoticesEnabled(),false);
+  const {env,calls,text}=await browserPush({blocked:true,live:true});
+  assert.deepEqual(calls,["ready","subscribe","subscribe","notice-test","local"]);
+  assert.match(text,/Canlı bildirimler açık/);
+  assert.match(text,/Windows Ayarlar › Sistem › Bildirimler/,"tarayıcı gösterdim dese de Windows'ta kapalı olabilir");
+  assert.doesNotMatch(text,/Brave/);
+  assert.match((await browserPush({blocked:true,live:true,brave:true})).text,/brave:\/\/settings\/privacy/,"Brave'de push servisi açılmalı");
+  assert.match((await browserPush({blocked:true,brave:true})).text,/AbortError\).*brave:\/\/settings/);
+  const message={id:"123",title:"Jarvis",body:"Ders"};
+  await env.displayLiveNotice(message);
+  assert.equal(calls.at(-1),"jarvis-live-123");
+  const count=calls.length;
+  env.Notification.permission="denied";
+  await env.displayLiveNotice(message);
+  env.Notification.permission="granted";
+  env.useLiveNotices(false);
+  await env.displayLiveNotice(message);
+  assert.equal(calls.length,count);
+});
+
+test("panel: pencere açıkken Jarvis kesilmez ve imleci duyar", async () => {
+  const { GUN_STYLE } = await import("../src/gun_paneli.js");
+  assert.doesNotMatch(GUN_STYLE, /@media\(min-width:1100px\) \{\s*\.hero \{[^}]*overflow/, "kaydırma kutusu Jarvis'in ışığını düz çizgiyle keserdi");
+  assert.match(GUN_STYLE, /@media\(max-height:640px\) \{ \.hero \{ overflow-y:auto; \} \}/, "çok kısa ekranda tuşlar yine ulaşılır");
+  assert.match(PANEL_HTML, /--core: clamp\(220px, min\(calc\(100vh - 390px\),/, "hızlı işlem tuşları için Jarvis küçülür");
+  assert.match(PANEL_HTML, /if \(document\.querySelector\("dialog\[open\]"\)\) core\.feel\(ev\);/, "açık pencere sayfayı inert yapar, hareket Jarvis'e aktarılır");
+  assert.match(PANEL_HTML, /feel: function \(ev\) \{\s*var r = host\.getBoundingClientRect\(\);[\s\S]*?pOn = false; return; \}\s*feel\(ev\);/);
+});
+
+test("panel: Notlar kutusu girilen notları ve ders ortalamasını gösterir", async () => {
+  const courses = [{ id: 1, course_code: "EE452", enrollments: [{ computed_current_score: 87.456, computed_current_grade: "BA" }] }];
+  const assignments = new Map([[1, [
+    { name: "Lab 1", html_url: "https://canvas/lab1", points_possible: 100, submission: { score: 85, graded_at: "2026-11-10T09:00:00Z" } },
+    { name: "Quiz", html_url: "javascript:alert(1)", submission: { grade: "B+", graded_at: "2026-11-12T09:00:00Z" } },
+    { name: "Bekleyen", submission: {} },
+  ]]]);
+  const g = panelGrades(courses, assignments);
+  assert.deepEqual(g.graded.map((x) => [x.name, x.shown, x.url]), [["Quiz", "B+", ""], ["Lab 1", "85/100", "https://canvas/lab1"]], "en yeni not önde, https olmayan bağlantı düşer");
+  assert.deepEqual(g.totals, [{ course: "EE452", shown: "%87.46 (BA)" }]);
+  const { ctx } = panelCtx();
+  const data = await (await handlePanel(req("/panel/api", { key: "dogru-anahtar" }), ctx, { ...SRC, canvas: async () => ({ courses, assignments }) })).json();
+  assert.equal(data.grades.graded[0].shown, "B+");
+  assert.match(PANEL_HTML, /data-go="s-notlar"/);
+  assert.match(PANEL_HTML, /<section class="panel" id="s-notlar">/);
 });

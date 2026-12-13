@@ -31,11 +31,15 @@ export async function ask(ctx, messages, options) {
   return out;
 }
 
+// Ücretsiz günlük hak bittiğinde Workers AI'ın verdiği hata (kod 3036)
+export const isQuotaError = (err) => /\b3036\b|daily free allocation/i.test(String(err?.message ?? err ?? ""));
+
 // JSON kalıbıyla sorar; model kalıbı tutturamazsa kalıpsız bir kez daha sorar.
 export async function askJson(ctx, messages, schema, maxTokens) {
   try {
     return await ask(ctx, messages, { schema, maxTokens });
-  } catch {
+  } catch (err) {
+    if (isQuotaError(err)) throw err;
     return ask(ctx, messages, { maxTokens });
   }
 }
