@@ -305,6 +305,11 @@ export class PcHub {
   }
 
   // Botun kendi çağrıları (dışarıdan erişilemez: worker yalnızca /pc/pair, /pc/connect ve /pc/upload'ı buraya yönlendirir)
+  async notice(text, preview) {
+    await this.internal("feed",{texts:[text]});
+    await this.pushAll({title:"Jarvis",body:preview,url:"/panel?bildirim=1"}).catch(()=>{});
+  }
+
   async internal(op, body) {
     const storage = this.state.storage;
     if (op === "plans") {
@@ -341,23 +346,38 @@ export class PcHub {
       await storage.put("chatlog", log);
       return { ok: true, count: log.length };
     }
-    // Canvas ajanının Telegram'a gönderdiği bildirimler (index.js relayInbox): daha önce geçmemiş olanlar sohbete
-    // Jarvis'in satırı olarak yazılır ve döner. Hangisinin geçtiği zaman damgasıyla tutulur, aynısı iki kez gelmez.
-    if (op === "inbox") {
-      const seen = Number(await storage.get("inbox")) || 0;
-      const fresh = (Array.isArray(body.items) ? body.items : [])
-        .filter((x) => Number(x?.at) > seen && typeof x.t === "string" && x.t)
-        .sort((a, b) => a.at - b.at);
-      if (!fresh.length) return { added: [] };
-      await storage.put("inbox", Number(fresh.at(-1).at));
-      const items = fresh.map((x) => ({ w: "bot", t: x.t.slice(0, CHAT_TEXT_MAX), at: Date.now() }));
-      await storage.put("chatlog", [...((await storage.get("chatlog")) ?? []), ...items].slice(-CHAT_LOG_MAX));
-      await storage.delete("cache:data");
-      this.broadcast({ tip: "yenile" });
-      return { added: fresh.map((x) => x.t) };
+    // Aynı işlemde kayıt ve okuma imleci. Gecikmiş bir kaynağın mesajını başka bir kaynak tüketemez.
+    if (op === "inbox" || op === "feed") {
+      const added = await storage.transaction(async tx => {
+        let fresh;
+        if (op === "inbox") {
+          const seen = (await tx.get("inboxSources")) ?? {legacy:Number(await tx.get("inbox")) || 0};
+          fresh = [];
+          for (const x of body.items.slice().sort((a,b)=>a.at-b.at)) {
+            const source = x.source || "legacy";
+            if (x.at <= (seen[source] || 0)) continue;
+            seen[source] = x.at;
+            fresh.push(x.t);
+          }
+          if (!fresh.length) return [];
+          await tx.put("inboxSources",seen);
+        } else fresh = body.texts.filter(t=>typeof t==="string" && t);
+        const previous = (await tx.get("notices")) ?? [];
+        const at = Math.max(Date.now(), (previous.at(-1)?.at || 0)+1);
+        const items = fresh.map((t,i)=>({w:"bot", t:t.slice(0,CHAT_TEXT_MAX), at:at+i}));
+        const log = (await tx.get("chatlog")) ?? [];
+        await tx.put("chatlog",[...log,...items].slice(-CHAT_LOG_MAX));
+        await tx.put("notices",[...previous,...items].slice(-CHAT_LOG_MAX));
+        await tx.delete("cache:data");
+        return items.map(x=>x.t);
+      });
+      if (added.length) this.broadcast({ tip:"yenile" });
+      return {added};
     }
+    if (op === "notices") return {items:(await storage.get("notices")) ?? []};
     if (op === "chatclear") {
       await storage.delete("chatlog");
+      await storage.delete("notices");
       return { ok: true };
     }
     // Panelin verileri için kısa süreli depo (KV'nin günlük yazma ve listeleme sınırlarını harcamasın)
@@ -383,7 +403,7 @@ export class PcHub {
       return { ok: true };
     }
     // Panele giriş kodu. Kod bağlantının anahtarından türetilir (panel.js loginCode) ve /panel yenile yazılana kadar
-    // değişmez; burada yalnızca yanlış denemeler sayılır. 10 yanlıştan sonra giriş 15 dakika kilitlenir ve Telegram'a
+    // değişmez; burada yalnızca yanlış denemeler sayılır. 10 yanlıştan sonra giriş 15 dakika kilitlenir ve Jarvis'e
     // haber gider: kod tahminle bulunamaz, girişi deneyen biri varsa fark edilir.
     if (op === "lcheck") {
       const now = Date.now();
@@ -396,7 +416,7 @@ export class PcHub {
           return { ok: false };
         }
         await storage.put("login", { tries: 0, until: now + LOGIN_LOCK_MS });
-        await this.tg("🛡 Panele art arda 10 kez yanlış kod girildi; panel girişini 15 dakika kilitledim. Giriş yapmış cihazların etkilenmez. Sen değilsen <code>/panel yenile</code> yaz.");
+        await this.notice("🛡 Panele art arda 10 kez yanlış kod girildi; panel girişini 15 dakika kilitledim. Giriş yapmış cihazların etkilenmez. Sen değilsen <code>/panel yenile</code> yaz.", "Panel girişinde art arda 10 yanlış kod denemesi.");
         return { ok: false, locked: true };
       }
       await storage.delete("login");
@@ -427,7 +447,7 @@ export class PcHub {
       return { ok: true };
     }
     if (op === "push") {
-      return this.pushAll({ title: String(body.title ?? "Jarvis").slice(0, 80), body: String(body.body ?? "").slice(0, 400), url: "/panel" });
+      return this.pushAll({ title: String(body.title ?? "Jarvis").slice(0, 80), body: String(body.body ?? "").slice(0, 400), url: "/panel?bildirim=1" });
     }
     // Telefonumu bul: birkaç dakika boyunca aralıklarla sesli bildirim gönderilir (Durable Object alarmıyla).
     if (op === "find") {
@@ -477,7 +497,10 @@ export class PcHub {
       const day = dateKey(Date.now());
       const welcome = paired && online && await storage.get("pcStartDay") === day && await storage.get("pcWelcomeDay") !== day;
       const resume = body?.resume ? { resume: (await storage.get(RESUME_KEY)) ?? null } : {};
-      const plans = body?.plans ? {planner:await readPlans(storage,Date.now())} : {};
+      const plans = body?.plans ? {
+        planner:await readPlans(storage,Date.now()),
+        noticeAt:(await storage.get("notices"))?.at(-1)?.at ?? 0,
+      } : {};
       return { paired, online, ...plans, ...resume, ...(welcome ? { welcome: true } : {}) };
     }
     if (op === "send") {
@@ -550,7 +573,7 @@ export class PcHub {
     if (where) await storage.put("where", { ...where, at: Date.now() });
     if (await storage.get("announce")) {
       await storage.delete("announce");
-      await this.tg("🖥 Bilgisayarın Jarvis'e bağlandı. Denemek için: <code>/pc</code> ya da \"bilgisayarı kilitle\". Bütün komutlar: <code>/pc yardım</code>");
+      await this.notice("🖥 Bilgisayarın Jarvis'e bağlandı. Denemek için: <code>/pc</code> ya da \"bilgisayarı kilitle\". Bütün komutlar: <code>/pc yardım</code>", "Bilgisayarın Jarvis’e bağlandı.");
     }
     const lost = await storage.get("lost");
     if (lost?.on) {
@@ -651,7 +674,6 @@ export class PcHub {
       if (!r.online) break;
     }
     const [screen, camera, place, lock] = steps;
-    const quiet = isQuiet(Date.now());
     const lines = [`🚨 <b>Kayıp modu</b> · ${lost.n}. rapor · ${time}`];
     const said = (r) => (r?.reply ? esc(r.reply) : null);
     lines.push(said(place) ?? "📍 Bilgisayardan konum gelmedi.");
@@ -660,9 +682,7 @@ export class PcHub {
     for (const r of [screen, camera]) if (r?.reply && !lines.includes(esc(r.reply))) lines.push(esc(r.reply));   // fotoğraf gönderilemediyse nedeni
     lines.push(lock?.reply ? "🔒 Bilgisayarı kilitledim." : "🔒 Kilitleme cevabı gelmedi.");
     lines.push("", steps.length < 4 ? "Bilgisayarın bağlantısı koptu; yeniden bağlanınca devam ederim." : "15 dakika sonra yeniden bakarım. Bulunca: <code>/pc bulundu</code>");
-    // Önce uygulamaya bildirim; ulaştıysa Telegram mesajı sessiz gider (iki uygulama birden çalmasın)
-    const { sent } = await this.pushAll({ title: "🚨 Kayıp modu", body: `${lost.n}. rapor geldi (${time}). Ayrıntı Telegram'da.`, url: "/panel", tag: "kayip" });
-    await this.tg(lines.join("\n"), quiet || sent ? { disable_notification: true } : {});
+    await this.notice(lines.join("\n"), "🚨 Kayıp modu · " + lost.n + ". rapor hazır.");
     return true;
   }
 

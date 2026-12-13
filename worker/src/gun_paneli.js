@@ -2,6 +2,10 @@ export const GUN_STYLE = String.raw`
 #agendaBell { position:relative; }
 #agendaBadge { position:absolute; top:0; right:0; min-width:17px; padding:1px 4px; font:700 12px var(--hud); color:var(--bg); background:var(--sig); border-radius:12px; }
 #agendaBadge:empty { display:none; }
+#agendaBell.unread::before { content:""; position:absolute; width:8px; height:8px; border-radius:50%; background:var(--sig); left:3px; top:5px; }
+#dayPanel .noticeBody { white-space:pre-wrap; overflow-wrap:anywhere; margin-top:8px; }
+#dayPanel .noticeBody a { padding:0; text-decoration:underline; }
+#dayPanel summary { cursor:pointer; }
 #dayBrief { margin:9px auto 0; width:min(100%,410px); display:flex; padding:7px 12px; gap:12px; min-height:42px; background:var(--cell); border:1px solid var(--line-2); text-transform:none; letter-spacing:0; justify-content:space-between; }
 #dayBrief b { color:var(--sig); font:600 14px var(--hud); white-space:nowrap; }
 #dayBrief span { font:400 13px var(--sans); overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
@@ -53,6 +57,8 @@ export const GUN_SCRIPT = String.raw`
   var dayUI = (function(){
     var DAY=86400000, MIN=60000, box=$("dayPanel"), data, state, rows=[], base, now, page="today", day=0;
     var saved=false, busy=false, editing=false, area, status, epoch=0, lastAlarm="", currentRev=0;
+    var seen=0;
+    try {seen=Number(localStorage.getItem("jarvis-notice-seen")) || 0;} catch(e){}
     var kinds={lesson:"Ders",plan:"Plan",date:"Takvim",fitness:"Randevu",due:"Teslim",reminder:"Hatırlatma"};
     var titles={today:"Günüm",week:"Hafta",summary:"Özet",alerts:"Bildirimler"};
     function clock(t){return fTime.format(new Date(t));}
@@ -82,6 +88,7 @@ export const GUN_SCRIPT = String.raw`
     function evening(){return now>=base+18*60*MIN || now<base+5*60*MIN;}
     function refresh(d) {
       if(!d || !Number.isFinite(d.now)) return;
+      var updated=d.noticeAt && d.noticeAt>seen && d.noticeAt!==(data && data.noticeAt);
       data=d;
       now=d.now;
       base=dayStart(now);
@@ -98,11 +105,12 @@ export const GUN_SCRIPT = String.raw`
         next ? clock(next.at)+" · "+next.title : today.length ? today.length+" kayıt · "+count+" tamamlandı" : "Planını oluştur";
       var alarms=rows.filter(urgent), total=alarms.length+rows.filter(soon).length;
       $("agendaBadge").textContent=total ? String(total) : "";
+      $("agendaBell").classList.toggle("unread",d.noticeAt>seen);
       $("agendaBell").setAttribute("aria-label","Bildirim merkezi · "+total+" öncelikli kayıt");
       var token=alarms.map(function(x){return x.id;}).join("|");
       if(token && lastAlarm!==token) core.signal("alert");
       lastAlarm=token;
-      if(box.open===true && !editing && !busy && page!=="alerts") draw();
+      if(box.open===true && !editing && !busy && (page!=="alerts" || updated)) draw();
     }
     function open(view){
       if(!data) return;
@@ -300,8 +308,43 @@ export const GUN_SCRIPT = String.raw`
       }
       button(area,"Günümü aç",function(){open("today");},"dpGap");
     }
+    async function notices(view) {
+      var head=bar("Jarvis bildirimleri");
+      button(head,"Yenile",draw);
+      button(head,"Bildirim testi",function(){box.close();$("notify").click();});
+      var list=add(area,"div"), loading=add(list,"div","dpNote","Bildirimler yükleniyor…");
+      try {
+        var r=await fetch("/panel/notices",{headers:{Authorization:"Bearer "+key},cache:"no-store"});
+        var result=await r.json();
+        if(view!==epoch || editing || !box.open) return;
+        if(!r.ok || !Array.isArray(result.items)) throw Error();
+        var items=result.items.slice().reverse();
+        loading.textContent=items.length?"Son "+items.length+" mesaj":"Henüz bildirim yok.";
+        function show(start){
+          items.slice(start,start+5).forEach(function(x,i){
+            var row=add(list,"details","dpRow "+(x.at>seen?"tip":""));
+            var summary=add(row,"summary");
+            add(summary,"span","dpMeta",dateText(x.at)+" "+clock(x.at)+(x.at>seen?" · Yeni":""));
+            var body=add(row,"div","noticeBody");
+            body.appendChild(rich(x.t));
+            add(summary,"div",null,body.textContent.split("\n")[0].slice(0,100));
+            row.open=start===0 && i===0;
+          });
+          if(items.length>start+5){
+            var more=button(list,"Daha eski bildirimler",function(){more.remove();show(start+5);},"dpGap");
+          }
+        }
+        show(0);
+        if(items.length){
+          seen=Math.max(seen,items[0].at);
+          $("agendaBell").classList.remove("unread");
+          try{localStorage.setItem("jarvis-notice-seen",String(seen));}catch(e){}
+        }
+      } catch(e){loading.textContent="Bildirimler alınamadı. Tekrar dene.";}
+    }
     async function alerts(){
       var view=epoch;
+      notices(view);
       var due=rows.filter(urgent), upcoming=rows.filter(soon);
       function entry(x){
         var row=card(area,x.kind==="due"?"urgent":"soon",detail(x)+(x.kind==="due" && x.at<now?" · Gecikti":"")+" · "+dateText(x.at)+" "+clock(x.at),x.title);

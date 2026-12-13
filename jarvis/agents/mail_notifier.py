@@ -1,6 +1,6 @@
 """Okul maili ajanı.
 
-Zimbra gelen kutusuna IMAP ile bakar, yeni mailleri Telegram'a bildirir.
+Zimbra gelen kutusuna IMAP ile bakar, yeni mailleri Jarvis'e bildirir.
 Mailler okunmuş olarak işaretlenmez. Çalıştırma: python -m jarvis.agents.mail_notifier
 
 Repo herkese açık olduğu için kayıtlara gönderen, konu ya da adres yazılmaz; sadece sayılar yazılır.
@@ -20,7 +20,6 @@ from urllib.parse import urlparse
 from jarvis import menu as menu_mod
 from jarvis import panel_inbox, recent_mail
 from jarvis.agents.canvas_notifier import LOCAL_TZ, esc, skip_for_quiet_hours, strip_html
-from jarvis.channels import telegram
 from jarvis.state import State
 
 DEFAULT_HOST = "posta.agu.edu.tr"
@@ -451,20 +450,11 @@ def main():
     menu_dir = os.environ.get("MENU_IMAGE_DIR")
     try:
         canvas_host = urlparse(os.environ.get("CANVAS_BASE_URL") or "").hostname or ""
-        token = os.environ.get("CLOUDFLARE_API_TOKEN")
-        store = recent_mail.BotStore(token) if token else None
-        shown = []   # Telegram'a gidenler panele de gider: telefona bildirim olur, açık panelde zil çalar
-
-        def send(text):
-            telegram.send(text)
-            shown.append(text)
-
+        store = recent_mail.BotStore(os.environ["CLOUDFLARE_API_TOKEN"])
         state = State.for_agent("mail", store)
-        try:
-            sent = run(mailbox, send, state, on_message=lambda m: save_menu_image(m, menu_dir),
-                       canvas_host=canvas_host, store=store)
-        finally:
-            panel_inbox.relay(store, shown)
+        sent = run(mailbox, panel_inbox.sender(store, "mail"), state,
+                   on_message=lambda m: save_menu_image(m, menu_dir),
+                   canvas_host=canvas_host, store=store)
         # Elle tetiklenince ya da menüde bugünden sonrası kalmadıysa (yeni ayın listesi maille gelip işlenmedi)
         # gelen kutusundaki son yemek listesi okunur. Kendiliğinden olan arama saatte bir yapılır.
         reimport = os.environ.get("MENU_REIMPORT") == "true"

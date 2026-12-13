@@ -11,7 +11,7 @@ from jarvis.agents.canvas_notifier import LOCAL_TZ, Canvas, esc, is_submitted
 from jarvis.agents.canvas_notifier import parse_time as parse
 from jarvis import menu as menu_mod
 from jarvis import schedule as schedule_mod
-from jarvis.channels import telegram
+from jarvis import panel_inbox
 from jarvis.recent_mail import BotStore
 from jarvis.study_plan import daily_plan
 from jarvis import study_review
@@ -124,8 +124,8 @@ def run(canvas, send, now=None, store=None):
 
 def main():
     canvas = Canvas(os.environ["CANVAS_BASE_URL"], os.environ["CANVAS_TOKEN"])
-    token = os.environ.get("CLOUDFLARE_API_TOKEN")
-    run(canvas, telegram.send, store=BotStore(token, timeout=5) if token else None)
+    store = BotStore(os.environ["CLOUDFLARE_API_TOKEN"], timeout=10)
+    run(canvas, panel_inbox.sender(store, "morning"), store=store)
     print("Sabah özeti gönderildi")
 
 

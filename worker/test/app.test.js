@@ -4,7 +4,7 @@ import { b64url, encryptPayload, fromB64url, makeVapidKeys, trustedEndpoint, vap
 import { PcHub } from "../src/pc.js";
 import { readFileSync } from "node:fs";
 import { PANEL_CLOSED, PANEL_KEY, SERVICE_WORKER, cmdBul, cmdPanel, handlePanel, loginCode, panelClosed, plainText, reminderItems } from "../src/panel.js";
-import worker, { appFeed, appPusher, relayInbox } from "../src/index.js";
+import worker, { panelSender, appFeed, appPusher, relayInbox } from "../src/index.js";
 
 const enc = new TextEncoder();
 
@@ -68,7 +68,7 @@ function fakeState() {
   const data = new Map(), sockets = [];
   return {
     data, sockets,
-    storage: { async get(k) { return data.get(k); }, async put(k, v) { data.set(k, structuredClone(v)); }, async delete(k) { return data.delete(k); } },
+    storage: { async transaction(fn) {return fn(this);}, async get(k) { return data.get(k); }, async put(k, v) { data.set(k, structuredClone(v)); }, async delete(k) { return data.delete(k); } },
     getWebSockets: (tag) => sockets.filter((ws) => !tag || ws.tags.includes(tag)),
     getTags: (ws) => ws.tags,
   };
@@ -103,7 +103,8 @@ test("hub: giriş kodu her cihazda geçer, art arda 10 yanlışta giriş kilitle
   assert.deepEqual(await call(hub, "lcheck", { code: expect }), { ok: false }, "beklenen kod yoksa giriş olmaz");
   for (let i = 0; i < 8; i += 1) assert.deepEqual(await call(hub, "lcheck", { code: "ZZZZ-ZZZZ", expect }), { ok: false });
   assert.deepEqual(await call(hub, "lcheck", { code: "ZZZZ-ZZZZ", expect }), { ok: false, locked: true });
-  assert.match(told.join(), /10 kez yanlış kod/);
+  assert.deepEqual(told,[]);
+  assert.match((await call(hub,"notices")).items[0].t,/10 kez yanlış kod/);
   assert.deepEqual(await call(hub, "lcheck", { code: expect, expect }), { ok: false, locked: true }, "kilitliyken doğru kod da beklemeli");
   await call(hub, "lreset");
   assert.deepEqual(await call(hub, "lcheck", { code: expect, expect }), { ok: true }, "/panel yenile kilidi kaldırır");
@@ -204,16 +205,16 @@ test("Jarvis'in kendiliğinden gönderdiği mesajlar bildirime çevrilir", async
     return new Response(JSON.stringify({ sent: devices }));
   } }) } };
   const push = appPusher(env);
-  // Bildirim uygulamaya ulaşınca true: o zaman Telegram mesajı sessiz gider
+  // Bildirim uygulamaya ulaşınca true: kanal yalnız Jarvis
   assert.equal(await push("⏰ <b>Hatırlatma</b>\nKütüphane"), true);
   assert.equal(await push("tek satır"), true);
   devices = 0;
-  assert.equal(await push("3"), false, "uygulamaya ulaşılamadı: Telegram normal bildirir");
-  assert.equal(await push("4"), false, "bir turda en fazla 3 bildirim; fazlası Telegram'dan");
+  assert.equal(await push("3"), false, "uygulamaya ulaşılamadı: mesaj panelde kalır");
+  assert.equal(await push("4"), false, "bir turda en fazla 3 bildirim; fazlası gruplanır");
   assert.deepEqual(ops.map(([, b]) => b), [
     { title: "⏰ Hatırlatma", body: "Kütüphane" }, { title: "Jarvis", body: "tek satır" }, { title: "Jarvis", body: "3" },
   ]);
-  assert.equal(await appPusher({})("x"), false, "uygulama kurulu değilse Telegram bildirir");
+  assert.equal(await appPusher({})("x"), false, "uygulama kurulu değilse push gönderilmez");
 });
 
 test("panel: ortak sohbet geçmişi ve hatırlatma silme", async () => {
@@ -265,7 +266,7 @@ test("panel kapalıyken: sayfa yerine not, veri ve bildirim yok, /panel ve /bul 
   }
   assert.deepEqual(ops, [], "panel kapalıyken bilgisayar/uygulama merkezine (PcHub) hiç gidilmez");
 
-  // Jarvis'in kendi mesajları uygulamaya bildirim olarak gitmez: Telegram normal sesle bildirir
+  // Jarvis'in kendi mesajları uygulamaya bildirim olarak gitmez: Telegram yedeği yok
   assert.equal(await appPusher(env)("⏰ <b>Hatırlatma</b>\nKütüphane"), false);
   assert.deepEqual(ops, []);
 
@@ -337,4 +338,60 @@ test("Jarvis'in kendiliğinden gönderdikleri panelin sohbetine düşer ve açı
   await appFeed({ PC, PANEL: "kapali" }, ["x"]);
   await appFeed({}, ["x"]);
   assert.equal(hubCalls, before, "bir şey yoksa ya da panel kapalıysa çağrılmaz");
+});
+
+test("yalnız Jarvis: telefon izni yokken kayıt korunur, panel kaydı yoksa hatırlatma bekler", async()=>{
+  const hub=new PcHub(fakeState(),{});
+  const PC={idFromName:n=>n,get:()=>({fetch:(url,init)=>hub.fetch(new Request(url,init))})};
+  const env={PC,KV:fakeKv({[PANEL_KEY]:"key"})};
+  const send=panelSender(env);
+  assert.equal(await send("☀️ Günaydın"),true);
+  assert.equal(await panelSender({})("hatırlatma"),false);
+  assert.equal(await panelSender({PC},async()=>{throw Error("ağ");})("⏰ Teslim"),true);
+  const read=key=>handlePanel(req("/panel/notices",{key}),{kv:env.KV,pc:{call:(op,body)=>call(hub,op,body)}},{});
+  assert.equal((await read("wrong")).status,401);
+  const notices=(await (await read("key")).json()).items;
+  assert.deepEqual(notices.map(x=>x.t),["☀️ Günaydın","⏰ Teslim"]);
+  assert.deepEqual(notices,(await call(hub,"chatget")).log);
+  await call(hub,"chatclear");
+  assert.deepEqual((await call(hub,"notices")).items,[]);
+});
+
+test("eşzamanlı sabah, Canvas, mail ve gecikmiş akşam kuyrukları kayıpsız ve tek sefer okunur",async()=>{
+  const NOW=Date.now();
+  const hub=new PcHub(fakeState(),{});
+  const PC={idFromName:n=>n,get:()=>({fetch:(url,init)=>hub.fetch(new Request(url,init))})};
+  const KV=fakeKv();
+  for(const source of ["canvas","morning","mail","menu"]){
+    await KV.put("panel:inbox:"+source,JSON.stringify([{at:NOW,t:source}]));
+  }
+  const seen=[],push=async t=>seen.push(t);
+  assert.equal(await relayInbox({PC,KV},push,NOW),4);
+  await KV.put("panel:inbox:evening",JSON.stringify([{at:NOW-3600000,t:"evening"}]));
+  assert.equal(await relayInbox({PC,KV},push,NOW),1);
+  assert.equal(await relayInbox({PC,KV},push,NOW),0);
+  assert.deepEqual(seen.sort(),["canvas","evening","mail","menu","morning"]);
+  assert.equal((await call(hub,"notices")).items.length,5);
+});
+
+test("gerçek zamanlayıcı hatırlatmayı ve yeni notu Jarvis'e kaydeder, Telegram'a istek yapmaz",async()=>{
+  const now=Date.UTC(2026,11,13,8,47);
+  const state=fakeState(), hub=new PcHub(state,{}), calls=[];
+  const PC={idFromName:n=>n,get:()=>({fetch:(url,init)=>hub.fetch(new Request(url,init))})};
+  const due="rem:"+String(now-1000).padStart(15,"0")+":test";
+  const KV=fakeKv({[due]:"1","panel:inbox:canvas":JSON.stringify([{at:now-500,t:"📊 Not girildi · 55/100"}])});
+  KV.list=async ({prefix})=>({keys:KV.values.has(due) && due.startsWith(prefix) ? [{name:due,metadata:{text:"Başvuru"}}]:[],list_complete:true});
+  KV.delete=async k=>KV.values.delete(k);
+  const old=globalThis.fetch;
+  globalThis.fetch=async url=>{calls.push(String(url));return new Response("",{status:503});};
+  try {
+    const jobs=[];
+    await worker.scheduled({scheduledTime:now},{PC,KV,TELEGRAM_BOT_TOKEN:"test",TELEGRAM_CHAT_ID:"42"},{waitUntil:p=>jobs.push(p)});
+    await Promise.all(jobs);
+    const entries=(await call(hub,"notices")).items.map(x=>x.t);
+    assert.ok(entries.some(t=>t.includes("55/100")));
+    assert.ok(entries.some(t=>t.includes("Başvuru")));
+    assert.equal(KV.values.has(due),false);
+    assert.ok(!calls.some(url=>url.includes("api.telegram.org")));
+  } finally { globalThis.fetch=old; }
 });
