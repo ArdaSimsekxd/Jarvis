@@ -69,7 +69,7 @@ a:hover { text-decoration-color: var(--sig); }
 svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes fade { from { opacity: 0; } }
-@media (prefers-reduced-motion: no-preference) { dialog[open]::backdrop { animation: fade .85s ease both; } }
+dialog[open]::backdrop { animation: fade .85s ease both; }
 @keyframes rise { from { opacity: 0; transform: translateY(12px); } }
 @keyframes drop { from { opacity: 0; transform: translateY(-8px) scale(.98); } }
 @keyframes grow { from { transform: scaleX(0); } }
@@ -555,6 +555,9 @@ dialog.assembling {
   #welcomeCard, .quickActions { transition: filter .5s var(--ease) .3s, scale .6s var(--out) .3s; }
   body[data-side] #welcomeCard, body[data-side] .quickActions { visibility: hidden; filter: opacity(0); scale: .94; transition: none; }
   body[data-side] .greet, body[data-side] .date { filter: opacity(0); transition: filter .2s var(--ease); }
+  /* Pencere açıkken Jarvis sağ sütunda: pencere kalan alanın ortasında durur, karartma Jarvis'in sütununu örtmez */
+  body[data-side=l] dialog:is(#dayPanel, #busCard, #fitnessCard) { right: var(--sidew); }
+  body[data-side=l] dialog:is(#dayPanel, #busCard, #fitnessCard)::backdrop { background: linear-gradient(90deg, rgba(0, 0, 0, .8) calc(100% - clamp(250px, 21vw, 330px)), transparent 0); }
   .sheet { left: 0; right: var(--sidew); background: var(--side); border-right: 1px solid var(--line-2); box-shadow: 24px 0 48px rgba(0, 0, 0, .3); }
   body[data-sheet=r] .sheet { left: var(--sidew); right: 0; border-right: 0; border-left: 1px solid var(--line-2); box-shadow: -24px 0 48px rgba(0, 0, 0, .3); }
   .sheetbar { background: var(--side); }
@@ -969,7 +972,6 @@ ${GUN_STYLE}
     // Fizik: her parçacık yerine bir yayla çekilir, imleç yakınındakileri iter (biraz da döndürür ve sürükler)
     var px = 0, py = 0, pOn = false, pvx = 0, pvy = 0, down = null, moved = false;
     var signalAge=0, warning=false, voicePeak=0;
-    var gentle=window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     var lvl = 0, lvlT = 0, think = 0, R = 50, K = 0.045, DAMP = 0.86;
     // Bakış (gzx, gzy: -1..1) ve nişan: look 0 boşta gezinir, 1 imlece bakar, 2 bir kutuya kilitlenir.
     // hold: basılan kutuya, yazılan mesaja ya da cevaba kısa bir süre bakma; bitince imleç bir kutunun üstünde değilse (over)
@@ -982,7 +984,7 @@ ${GUN_STYLE}
       if (signalAge>0) signalAge--;
       voicePeak *= 0.88;
       var amp = b.contains("j-listen") ? lvlT : speaking ? Math.max(voicePeak, speechLevel()) : 0;
-      lvl += ((gentle ? 0 : amp) - lvl) * 0.25;
+      lvl += (amp - lvl) * 0.25;
       think += ((thinking ? 1 : 0) - think) * 0.08;
       // Boştayken bakış yavaşça gezinir; imleç Jarvis'in üstündeyse karşıya (sana) bakar
       var wx = tgx, wy = tgy;
@@ -1003,8 +1005,7 @@ ${GUN_STYLE}
       gr[TICKS] = 1 + lvl * 0.04; gr[SEG] = 1 + lvl * 0.07; gr[DOTS] = 1 + lvl * 0.05;
       ga[THINK] = think; ga[SCAN] *= 1 - think * 0.5;
       orbTime += 0.008 * (off ? 0.3 : 1 + think * 2);
-      var t = orbTime, radius = 144 * (1 + (gentle ? 0 :
-        lvl * 0.14 - think * 0.16 + (speaking ? 0.018 * Math.sin(now / 90) : 0.032 * Math.sin(t * 2.6))));
+      var t = orbTime, radius = 144 * (1 + lvl * 0.14 - think * 0.16 + (speaking ? 0.018 * Math.sin(now / 90) : 0.032 * Math.sin(t * 2.6)));
       pvx *= 0.7; pvy *= 0.7;
       for (i = 0; i < N; i++) {
         var gq = gp[i], tx, ty;
@@ -1464,7 +1465,7 @@ ${GUN_STYLE}
       // Bilgisayarda bölüm sağda yoktan var olur (r: bölümün kutusu, bar: üst şeridin yüksekliği).
       // quick: bir bölümden ötekine geçerken; çerçeve zaten açık, daha az parçacıkla yeniden kurulur.
       make: function (r, bar, quick, framed) {
-        if (gentle || !bg || !r || !(r.width > 0)) return;
+        if (!bg || !r || !(r.width > 0)) return;
         var gap = quick ? 11 : 7, pts = edges(r, bar, gap);
         if (framed) {
           seg(pts, r.left, r.top + 1, r.right, r.top + 1, gap);
@@ -1505,7 +1506,6 @@ ${GUN_STYLE}
       level: function (v) { lvlT = v; },
       word: function () { voicePeak=0.85; },
       signal: function (kind) {
-        if(gentle) return;
         warning=kind==="alert"; signalAge=60;
         if(!warning) flash=0.65;
         wake();
@@ -2542,7 +2542,7 @@ ${BUS_CARD}
         return;
       }
       if (v !== "chat") revealPanel(sh,from !== "chat");
-      else if (!lessMotion || !lessMotion.matches) core.unmake(sh.getBoundingClientRect());
+      else core.unmake(sh.getBoundingClientRect());
       if (from === "chat") {
         var box = cellOf(v);
         sh.style.transition = "none";
@@ -2594,6 +2594,25 @@ ${BUS_CARD}
     var d = core.move(a, c.getBoundingClientRect());   // .hero'nun transform'u geçişsiz: yeni yer hemen ölçülür
     moveTimer = setTimeout(function () { b.classList.remove("jmove"); }, (d || 0) + 150);   // .hero'nun transform'u geçişsiz: yeni yer hemen ölçülür
   }
+  // Pencereler (Günüm, Takvim, Fitness, Ulaşım): bilgisayarda açılınca Jarvis sağ sütuna geçer, pencere solda ve ortada parçacıklarla
+  // kurulur; kapanınca pencere yerinde parçacıklara dağılır, Jarvis ortaya döner. Sohbet ya da bölüm açıkken Jarvis zaten kenardadır.
+  var dialogPark = false, dialogBox = new WeakMap();
+  function keepBox(d) { var r = d.getBoundingClientRect(); if (r.width > 0) dialogBox.set(d, r); }
+  if (typeof MutationObserver === "function") new MutationObserver(function (recs) {
+    recs.forEach(function (m) {
+      var d = m.target;
+      if (d.tagName !== "DIALOG") return;   // <details> da open taşır
+      if (d.open) { window.requestAnimationFrame(function () { if (d.open) keepBox(d); }); return; }
+      core.unmake(dialogBox.get(d), 160);   // kapalı pencere ölçülemez: son görülen kutusu
+    });
+    var open = !!document.querySelector("dialog[open]"), body = document.body;
+    if (open && !dialogPark && !body.hasAttribute("data-side") && wide()) { dialogPark = true; park("l"); }
+    else if (!open && dialogPark) { dialogPark = false; park(""); }
+  }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["open"] });
+  document.querySelectorAll("dialog").forEach(function (d) {
+    // Kapat'a basmadan ya da Esc'ten hemen önce: içerik geldikçe pencerenin boyu değişir
+    ["pointerdown", "keydown"].forEach(function (e) { d.addEventListener(e, function () { keepBox(d); }, true); });
+  });
   // Profil yalnızca bu bölüm açıkken alınır. Gecikmiş istekler yeni ekranı değiştiremez.
   var profileSession = 0, profileBusy = false;
   function clearProfile() {

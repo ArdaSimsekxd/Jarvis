@@ -1474,7 +1474,16 @@ test("pencere ilk karede gizli kalır, parçacıklarla açılır ve kapanınca m
   box.open=true;
   motion.matches=true;
   env.revealPanel(box);
-  assert.equal(queue.length,0);
+  assert.equal(queue.length,1,"Windows'ta animasyonlar kapalı olsa da (Chrome 'reduce' der) pencere parçacıklarla açılır");
+  assert.doesNotMatch(PANEL_HTML,/prefers-reduced-motion/,"sayfa hareket azaltmayı bilerek yok sayar");
+});
+
+test("panel: bilgisayarda pencere açılınca Jarvis sağa geçer, kapanınca pencere dağılır ve Jarvis ortaya döner", () => {
+  const watch = PANEL_HTML.slice(PANEL_HTML.indexOf("var dialogPark"), PANEL_HTML.indexOf("var dialogPark") + 1800);
+  assert.match(watch, /if \(open && !dialogPark && !body\.hasAttribute\("data-side"\) && wide\(\)\) \{ dialogPark = true; park\("l"\); \}/);
+  assert.match(watch, /else if \(!open && dialogPark\) \{ dialogPark = false; park\(""\); \}/);
+  assert.match(watch, /core\.unmake\(dialogBox\.get\(d\)/, "kapanan pencere parçacıklara dağılır");
+  assert.match(PANEL_HTML, /body\[data-side=l\] dialog:is\(#dayPanel, #busCard, #fitnessCard\) \{ right: var\(--sidew\); \}/, "pencere Jarvis'in sütununu örtmez");
 });
 
 async function browserPush({expired=false,changed=false,blocked=false,permission="granted",unauthorized=false,live=false,recover=false}={}) {
