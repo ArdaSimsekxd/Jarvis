@@ -21,6 +21,15 @@ const PART_MAX = 3000;                  // bir Telegram mesajına giden yazı; s
 
 const two = (n) => String(n).padStart(2, "0");
 
+// Konuşma bir gün saklanır; son mesajın üzerinden bu kadar saat geçtiyse modellere söylenir (yeni mesaj yeni bir konu olabilir)
+export const GAP_HOURS = 2;
+
+// Son konuşmanın üzerinden geçen tam saat. Saati kaydedilmemiş (eski) geçmişte 0.
+export function sinceLast(history, nowMs) {
+  const t = Array.isArray(history) ? Number(history.at(-1)?.t) : NaN;
+  return Number.isFinite(t) && nowMs > t ? Math.floor((nowMs - t) / 3600000) : 0;
+}
+
 // Kullanıcı Jarvis'le bir insanla konuşur gibi konuşur: cevaplarda komut önerilmez.
 export const NO_COMMANDS = "- Asla komut önerme: \"/\" ile başlayan hiçbir şey (ör. /mailler oku 3), komut ya da işlem adı (fitness_liste gibi) yazma; \"... yazabilirsin\" gibi yönlendirme yapma. Sonuçlarda böyle ipuçları varsa at. Kullanıcı bir şeyi merak ederse ya da devamını isterse bunu sana normal cümleyle söylemesi yeter; gerekirse \"istersen tamamını okuyayım\" gibi doğal bir cümle kur.";
 
@@ -33,13 +42,14 @@ const SHOWN = "- Yazdığın Telegram'da gösterilir: kalın için **kelime**, m
 const SPOKEN = "- Bu konuşma sesli: cevabın yüksek sesle okunacak. Kısa tut: gündelik sohbette bir iki cümle, bir şey anlatman ya da birkaç bilgiyi aktarman gerekirse en fazla dört beş kısa cümle; ayrıntıyı isterse sorar. Madde listesi, kalın yazı, kod, emoji ve bağlantı kullanma; konuşur gibi düz cümleler kur.";
 
 // draft: planlayıcının bu mesaj için yazdığı kısa cevap (ör. eksik bilgiyi soran bir soru); sohbet modeli onu kendi sözleriyle yazar
-// voice: sesli konuşma (cevap okunacak)
-export function chatPrompt(nowMs, about = "", persona = "", draft = "", voice = false) {
+// voice: sesli konuşma (cevap okunacak); gap: son konuşmanın üzerinden geçen saat (sinceLast)
+export function chatPrompt(nowMs, about = "", persona = "", draft = "", voice = false, gap = 0) {
   const p = trParts(nowMs);
   return [
     "Sen Jarvis'sin: Kayseri'de Abdullah Gül Üniversitesi'nde okuyan bir öğrencinin kişisel asistanı ve konuşma arkadaşısın. Onunla Telegram'da konuşuyorsun.",
     "Bir komut botu değilsin: onu tanıyan, dinleyen, düşünen ve fikrini söyleyen biri gibi konuş.",
     `Şu an: ${WEEKDAYS[p.wd]} ${dateKey(nowMs)} ${two(p.hh)}:${two(p.mm)} (Türkiye saati).`,
+    ...(gap >= GAP_HOURS ? [`Son konuşmanız ${gap} saat önceydi: yeni mesaj büyük ihtimalle yeni bir konu. Önceki konuşmayı ancak kullanıcı ona dönerse ya da bağlantı açıksa sürdür.`] : []),
     "",
     "Nasıl cevap vereceksin:",
     "- Ne demek istediğini anla: yalnızca kelimelere değil, mesajın altındaki duyguya ve ihtiyaca da karşılık ver (yorgunluk, stres, sevinç, kararsızlık). Mesaj belirsizse en makul anlamıyla cevap ver; gerçekten anlaşılmıyorsa doğal bir dille ne demek istediğini sor.",
@@ -204,7 +214,10 @@ export async function chatAnswer(ctx, { message, content, history, persona = "",
     const about = await aboutUser(ctx, message).catch(() => "");
     const left = CHAT_BUDGET_MS - (Date.now() - started);
     if (left < MIN_CHAT_MS) return "";
-    const messages = [{ role: "system", content: chatPrompt(ctx.now, about, persona, draft, ctx.voice) }, ...pastTurns(history), { role: "user", content: content ?? message }];
+    const messages = [
+      { role: "system", content: chatPrompt(ctx.now, about, persona, draft, ctx.voice, sinceLast(history, ctx.now)) },
+      ...pastTurns(history), { role: "user", content: content ?? message },
+    ];
     const text = String((await ctx.ai.talk(messages, { maxTokens: CHAT_MAX_TOKENS, timeoutMs: left - 1000 })) ?? "").trim();
     if (!text) console.error("sohbet cevabı boş geldi");
     return text;

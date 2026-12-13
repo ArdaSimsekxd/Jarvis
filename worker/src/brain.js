@@ -10,7 +10,7 @@ import { WEEKDAYS, WEEKDAY_KEYS, dateKey, esc, fmtDateTime, listNumber, plain, s
 import { confirmMove, cancelDays, fitnessRequest, loadState } from "./fitness.js";
 import { loadMemory, matchNotes, noteCaption, noteData, noteLine, pickNotes } from "./memory.js";
 import { DISTRICTS } from "./pharmacy.js";
-import { CHAT_TURNS, NO_COMMANDS, chatAnswer, chatParts, speakResults } from "./sohbet.js";
+import { CHAT_TURNS, GAP_HOURS, NO_COMMANDS, chatAnswer, chatParts, sinceLast, speakResults } from "./sohbet.js";
 import { addFollowup } from "./takip.js";
 
 export const MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
@@ -20,7 +20,7 @@ export const VISION_FALLBACK = "@cf/meta/llama-3.2-11b-vision-instruct";
 export const PENDING_KEY = "ai:pending";   // onay bekleyen iş
 export const HISTORY_KEY = "ai:history";   // son mesajlar: "onu 4'e al" gibi devam cümleleri ve sohbetin akışı için
 const PENDING_TTL = 10 * 60;
-const HISTORY_TTL = 2 * 60 * 60;   // 2 saat yazılmazsa konuşma kendiliğinden sıfırlanır (/yeni ile hemen)
+const HISTORY_TTL = 24 * 60 * 60;   // bir gün yazılmazsa konuşma kendiliğinden sıfırlanır (/yeni ile hemen)
 const PLAN_TURNS = 4;              // planlayıcı yalnızca son 4 mesajı kısaltılmış görür; sohbet modeli daha fazlasını (CHAT_TURNS)
 const PLAN_TURN_CHARS = 300;
 const MAX_INPUT = 1000;
@@ -255,6 +255,12 @@ function calendar(nowMs) {
   return lines.join("\n");
 }
 
+// Konuşmaya uzun bir ara verildiyse planlayıcı bilsin: eski bir teklife "evet" denmiyor olabilir, konu değişmiş olabilir
+function gapText(history, nowMs) {
+  const hours = sinceLast(history, nowMs);
+  return hours >= GAP_HOURS ? `son mesaj ${hours} saat önceydi, yeni mesaj yeni bir konu olabilir; ` : "";
+}
+
 export function plannerPrompt(nowMs, history = [], persona = false) {
   const p = trParts(nowMs);
   // Uzun cevabın başı ve sonu kalır: sondaki teklif ("hatırlatayım mı?") kısa bir "evet"in neye olduğunu gösterir
@@ -265,7 +271,7 @@ export function plannerPrompt(nowMs, history = [], persona = false) {
   };
   const recent = history.slice(-PLAN_TURNS);
   const past = recent.length
-    ? `\n\nÖnceki konuşma (yalnızca bağlam için):\n${recent.map((h) => `Kullanıcı: ${cut(h.u)}\nJarvis: ${leakedAction(h.a) ? "(cevap verildi)" : cut(h.a)}`).join("\n")}`
+    ? `\n\nÖnceki konuşma (${gapText(history, nowMs)}yalnızca bağlam için):\n${recent.map((h) => `Kullanıcı: ${cut(h.u)}\nJarvis: ${leakedAction(h.a) ? "(cevap verildi)" : cut(h.a)}`).join("\n")}`
     : "";
   return `Sen Jarvis'sin: bir üniversite öğrencisinin Telegram'daki kişisel asistanısın. Kullanıcının mesajını okuyup ne istediğini belirlersin.
 
@@ -805,7 +811,7 @@ async function answerFromMemory(ctx, message, query, persona = false) {
 // planlayıcı bunların yalnızca son 4'ünü, kısaltılmış görür (plannerPrompt).
 async function remember(ctx, history, user, answer, decision = null) {
   const short = (s, n) => stripTags(s).replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim().slice(0, n);
-  const next = [...history, { u: short(user, 600), a: short(answer, 1200), ...(decision ? { decision } : {}) }].slice(-CHAT_TURNS);
+  const next = [...history, { u: short(user, 600), a: short(answer, 1200), t: ctx.now, ...(decision ? { decision } : {}) }].slice(-CHAT_TURNS);
   // İki farklı anahtar. Birinin yazılamaması diğerini veya yanıtı engellemez.
   await Promise.allSettled([
     Promise.resolve().then(() => ctx.kv.put(HISTORY_KEY, JSON.stringify(next), { expirationTtl: HISTORY_TTL })),

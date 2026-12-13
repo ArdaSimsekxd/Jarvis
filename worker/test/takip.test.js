@@ -145,7 +145,7 @@ test("takip: \"yarın hocaya mail atacağım\" denince cevabın altında takip n
   await handleMessage({ chat: { id: 42 }, text: "yarın hocaya mail atacağım" }, ctx);
   assert.deepEqual(ctx.sent, ["Kolay gelsin.", "👁 <i>Takipteyim: yarın akşam soracağım.</i>"]);
   assert.equal((await state(ctx.kv)).items[0].q, "Hocaya mail atabildin mi?");
-  assert.deepEqual(JSON.parse(ctx.kv.values.get(HISTORY_KEY)), [{ u: "yarın hocaya mail atacağım", a: "Kolay gelsin." }]);   // not geçmişe girmez
+  assert.deepEqual(JSON.parse(ctx.kv.values.get(HISTORY_KEY)), [{ u: "yarın hocaya mail atacağım", a: "Kolay gelsin.", t: ctx.now }]);   // not geçmişe girmez
 
   // Hatırlatma istendiyse ayrıca takip edilmez
   const ctx2 = chatCtx([{ islemler: [{ ad: "hatirlatma_ekle", tarih: "2026-12-06", saat: "10:00", metin: "hocaya mail" }], cevap: "", takip_soru: "Hocaya mail atabildin mi?" }]);
