@@ -551,7 +551,9 @@ dialog.assembling {
   .cstate { transition: color .3s var(--ease), filter .5s var(--ease); }
   body.jmove .halo, body.jmove .cstate { filter: opacity(0); transition: none; }
   #welcomeCard { max-height: 22vh; overflow-y: auto; }
-  body[data-side] #welcomeCard, body[data-side] .quickActions { visibility: hidden; }
+  /* Hızlı işlemler de sütunlar gibi: Jarvis kayınca hemen gizlenir (parçacıkları park() dağıtır), dönünce parçacıklar inerken belirir */
+  #welcomeCard, .quickActions { transition: filter .5s var(--ease) .3s, scale .6s var(--out) .3s; }
+  body[data-side] #welcomeCard, body[data-side] .quickActions { visibility: hidden; filter: opacity(0); scale: .94; transition: none; }
   body[data-side] .greet, body[data-side] .date { filter: opacity(0); transition: filter .2s var(--ease); }
   .sheet { left: 0; right: var(--sidew); background: var(--side); border-right: 1px solid var(--line-2); box-shadow: 24px 0 48px rgba(0, 0, 0, .3); }
   body[data-sheet=r] .sheet { left: var(--sidew); right: 0; border-right: 0; border-left: 1px solid var(--line-2); box-shadow: -24px 0 48px rgba(0, 0, 0, .3); }
@@ -2581,6 +2583,10 @@ ${BUS_CARD}
     var col = function (s) { return Array.prototype.filter.call(cells, function (x) { return x.classList.contains("rt") === (s === "l"); }); };
     if (!was) col(side).forEach(function (x) { core.unmake(x.getBoundingClientRect(), 24); });
     else if (!side) col(was).forEach(function (x) { var r = x.getBoundingClientRect(); setTimeout(function () { core.make(r, 0, true); }, 280); });
+    // Jarvis'in altındaki hızlı işlemler (Fitness, Ulaşım…) her tuşuyla ayrı dağılır; dönüşte Jarvis ortaya oturunca ölçülüp toplanır
+    var quickBits = function () { return document.querySelectorAll("#welcomeCard, .quickActions .mini"); };
+    if (!was) Array.prototype.forEach.call(quickBits(), function (x) { core.unmake(x.getBoundingClientRect(), 14); });
+    else if (!side) setTimeout(function () { if (b.hasAttribute("data-side")) return; Array.prototype.forEach.call(quickBits(), function (x) { core.make(x.getBoundingClientRect(), 0, true); }); }, 280);
     $("hero").style.setProperty("--hs", String(hs));
     if (side) b.setAttribute("data-side", side); else b.removeAttribute("data-side");
     b.classList.add("jmove");

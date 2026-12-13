@@ -875,6 +875,10 @@ test("panel: bilgisayarda Jarvis ortada, bölüm ve sohbet kendi tarafında var 
   assert.match(wideCss, /\.sheet \{ -webkit-clip-path: inset\(0 0 100% 0\); clip-path: inset\(0 0 100% 0\); opacity: 0;/, "kapalı bölüm göstergeye değil, kendi yerine kırpılır");
   assert.match(wideCss, /body\[data-mode\]\[data-view=log\] \.log \{ opacity: 1;/, "sohbet yalnızca açılınca görünür");
   assert.equal([...page.matchAll(/class="cell[^"]* rt"/g)].length, 4, "sağ sütunda 4 gösterge");
+  const park = page.slice(page.indexOf("function park("), page.indexOf("function park(") + 2500);
+  assert.match(park, /if \(!was\) Array\.prototype\.forEach\.call\(quickBits\(\), function \(x\) \{ core\.unmake\(/, "hızlı işlemler Jarvis kayınca parçacıklara dağılır");
+  assert.match(park, /else if \(!side\) setTimeout\([\s\S]*?quickBits\(\), function \(x\) \{ core\.make\(/, "Jarvis ortaya dönünce hızlı işlemler parçacıklarla toplanır");
+  assert.match(wideCss, /body\[data-side\] #welcomeCard, body\[data-side\] \.quickActions \{ visibility: hidden; filter: opacity\(0\);/);
   const morph = page.slice(page.indexOf("function morph("), page.indexOf("function surface("));
   assert.match(morph, /if \(wide\(\)\) \{[\s\S]*?core\.unmake\(old\)[\s\S]*?core\.make\(r, [\s\S]*?return;\s*\}/, "geniş ekranda çerçeve göstergeden uçmaz, yerinde kurulur");
   const place = page.slice(page.indexOf("function place("), page.indexOf("function go("));
