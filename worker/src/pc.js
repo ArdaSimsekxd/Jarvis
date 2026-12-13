@@ -1,7 +1,11 @@
+import { changePlans, readPlans } from "./plan.js";
+import { pickerState } from "./fitness_picker.js";
 // Bilgisayarı yöneten Jarvis. Windows'ta arka planda çalışan küçük program (pc/jarvis_pc.py), bu dosyadaki
 // Durable Object'e (PcHub) WebSocket ile bağlanır. Bot bir iş gönderir, program yapar ve sonucu yazar.
 // Program bağlantıyı kendisi açtığı için modemde ayar gerekmez. Yalnızca programın tanıdığı işler yapılır.
-import { esc, isQuiet, plain, trParts } from "./logic.js";
+import { dateKey, esc, isQuiet, plain, trParts } from "./logic.js";
+import { changeGoal } from "./hedef.js";
+import { changeResume, RESUME_KEY } from "./resume.js";
 import { PANEL_KEY } from "./panel.js";
 import { addUse } from "./kota.js";
 import { makeVapidKeys, sendPush, trustedEndpoint } from "./webpush.js";
@@ -20,7 +24,8 @@ const LOST_WAIT_MS = 40 * 1000;          // kayıp modunda kamera ve konum için
 const MAX_UPLOAD = 45 * 1024 * 1024;     // Telegram botları en fazla 50 MB dosya gönderebilir
 const MAX_PHOTO = 9 * 1024 * 1024;       // fotoğraf olarak gönderilebilecek en büyük boy (üstü dosya olarak gider)
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";   // 32 harf: karışan 0/O, 1/I yok
-const LOGIN_TTL_MS = 15 * 60 * 1000;     // uygulamaya giriş kodu 15 dakika geçerli
+const LOGIN_TRIES = 10;                  // panele bu kadar yanlış kod girilince giriş kilitlenir
+const LOGIN_LOCK_MS = 15 * 60 * 1000;    // kilit 15 dakika sürer
 const MAX_SUBS = 5;                      // bildirim alabilecek en fazla cihaz
 const FIND_MS = 3 * 60 * 1000;           // telefonumu bul: 3 dakika boyunca
 const FIND_EVERY_MS = 20 * 1000;         // 20 saniyede bir bildirim
@@ -300,8 +305,25 @@ export class PcHub {
   }
 
   // Botun kendi çağrıları (dışarıdan erişilemez: worker yalnızca /pc/pair, /pc/connect ve /pc/upload'ı buraya yönlendirir)
+  async notice(text, preview) {
+    await this.internal("feed",{texts:[text]});
+    await this.pushAll({title:"Jarvis",body:preview,url:"/panel?bildirim=1"}).catch(()=>{});
+  }
+
   async internal(op, body) {
     const storage = this.state.storage;
+    if (op === "plans") {
+      const result = await changePlans(storage, body, Date.now());
+      if (result.planner) this.broadcast({tip:"yenile"});
+      return result;
+    }
+    if (op === "fitnessPicker") return pickerState(storage, body);
+    if (op === "goal") return changeGoal(storage, body);
+    if (op === "resume") {
+      const result = await changeResume(storage, body);
+      if (!result.error && body.action !== "get") this.broadcast({ tip: "yenile" });
+      return result;
+    }
     if (op === "pair") {
       const code = pairCode();
       await storage.put("pair", { code: cleanCode(code), exp: Date.now() + PAIR_TTL_MS, tries: 0 });
@@ -310,6 +332,7 @@ export class PcHub {
     if (op === "unpair") {
       const had = Boolean(await storage.get("token"));
       await storage.delete("token");
+      await storage.delete("pcStartDay");
       this.closeAll(4001, "bağlantı kaldırıldı");
       return { paired: had };
     }
@@ -323,8 +346,38 @@ export class PcHub {
       await storage.put("chatlog", log);
       return { ok: true, count: log.length };
     }
+    // Aynı işlemde kayıt ve okuma imleci. Gecikmiş bir kaynağın mesajını başka bir kaynak tüketemez.
+    if (op === "inbox" || op === "feed") {
+      const added = await storage.transaction(async tx => {
+        let fresh;
+        if (op === "inbox") {
+          const seen = (await tx.get("inboxSources")) ?? {legacy:Number(await tx.get("inbox")) || 0};
+          fresh = [];
+          for (const x of body.items.slice().sort((a,b)=>a.at-b.at)) {
+            const source = x.source || "legacy";
+            if (x.at <= (seen[source] || 0)) continue;
+            seen[source] = x.at;
+            fresh.push(x.t);
+          }
+          if (!fresh.length) return [];
+          await tx.put("inboxSources",seen);
+        } else fresh = body.texts.filter(t=>typeof t==="string" && t);
+        const previous = (await tx.get("notices")) ?? [];
+        const at = Math.max(Date.now(), (previous.at(-1)?.at || 0)+1);
+        const items = fresh.map((t,i)=>({w:"bot", t:t.slice(0,CHAT_TEXT_MAX), at:at+i}));
+        const log = (await tx.get("chatlog")) ?? [];
+        await tx.put("chatlog",[...log,...items].slice(-CHAT_LOG_MAX));
+        await tx.put("notices",[...previous,...items].slice(-CHAT_LOG_MAX));
+        await tx.delete("cache:data");
+        return items.map(x=>x.t);
+      });
+      if (added.length) this.broadcast({ tip:"yenile" });
+      return {added};
+    }
+    if (op === "notices") return {items:(await storage.get("notices")) ?? []};
     if (op === "chatclear") {
       await storage.delete("chatlog");
+      await storage.delete("notices");
       return { ok: true };
     }
     // Panelin verileri için kısa süreli depo (KV'nin günlük yazma ve listeleme sınırlarını harcamasın)
@@ -349,21 +402,28 @@ export class PcHub {
       this.broadcast({ tip: "yenile" });
       return { ok: true };
     }
-    // Ana ekrandaki uygulamaya giriş kodu (iPhone'da uygulamanın Safari'den ayrı bir hafızası var)
-    if (op === "lcode") {
-      const code = pairCode();
-      await storage.put("login", { code: cleanCode(code), exp: Date.now() + LOGIN_TTL_MS, tries: 0 });
-      return { code };
-    }
+    // Panele giriş kodu. Kod bağlantının anahtarından türetilir (panel.js loginCode) ve /panel yenile yazılana kadar
+    // değişmez; burada yalnızca yanlış denemeler sayılır. 10 yanlıştan sonra giriş 15 dakika kilitlenir ve Jarvis'e
+    // haber gider: kod tahminle bulunamaz, girişi deneyen biri varsa fark edilir.
     if (op === "lcheck") {
-      const pending = await storage.get("login");
-      if (!pending || pending.exp < Date.now()) return { ok: false, expired: true };
-      if (cleanCode(body.code) !== pending.code) {
-        pending.tries += 1;
-        if (pending.tries >= PAIR_TRIES) await storage.delete("login");
-        else await storage.put("login", pending);
-        return { ok: false };
+      const now = Date.now();
+      const guard = (await storage.get("login")) ?? {};
+      if ((guard.until ?? 0) > now) return { ok: false, locked: true };
+      if (!body.expect || cleanCode(body.code) !== cleanCode(body.expect)) {
+        const tries = (guard.tries ?? 0) + 1;
+        if (tries < LOGIN_TRIES) {
+          await storage.put("login", { tries });
+          return { ok: false };
+        }
+        await storage.put("login", { tries: 0, until: now + LOGIN_LOCK_MS });
+        await this.notice("🛡 Panele art arda 10 kez yanlış kod girildi; panel girişini 15 dakika kilitledim. Giriş yapmış cihazların etkilenmez. Sen değilsen <code>/panel yenile</code> yaz.", "Panel girişinde art arda 10 yanlış kod denemesi.");
+        return { ok: false, locked: true };
       }
+      await storage.delete("login");
+      return { ok: true };
+    }
+    // /panel yenile: yanlış deneme sayacı ve kilit sıfırlanır (yeni kod hemen girilebilsin)
+    if (op === "lreset") {
       await storage.delete("login");
       return { ok: true };
     }
@@ -371,10 +431,22 @@ export class PcHub {
     if (op === "pushsub") {
       const sub = body.sub;
       if (!sub || !trustedEndpoint(sub.endpoint) || !sub.keys?.p256dh || !sub.keys?.auth) return { ok: false };
-      const subs = ((await storage.get("subs")) ?? []).filter((x) => x.endpoint !== sub.endpoint);
-      subs.push({ endpoint: sub.endpoint, keys: { p256dh: String(sub.keys.p256dh), auth: String(sub.keys.auth) } });
+      const entry = { endpoint: sub.endpoint, keys: { p256dh: String(sub.keys.p256dh), auth: String(sub.keys.auth) } };
+      // Deneme yalnızca isteği yapan tarayıcıya gider. Başka bir cihazın başarısı sonucu değiştirmesin.
+      let status;
+      if (body.test) {
+        const message = { title: "Jarvis", body: "Bu cihaz deneme bildirimini aldı.", url: "/panel?bildirim=1" };
+        status = await sendPush(entry, message, await this.vapid(), PUSH_SUBJECT, this.pushFetch ?? fetch).catch(() => 0);
+        if (status === 404 || status === 410) {
+          await this.internal("pushunsub", { endpoint: entry.endpoint });
+          return { ok: true, sent: false, expired: true, status };
+        }
+        if (!(status >= 200 && status < 300)) return { ok: true, sent: false, status };
+      }
+      const subs = ((await storage.get("subs")) ?? []).filter((x) => x.endpoint !== entry.endpoint);
+      subs.push(entry);
       await storage.put("subs", subs.slice(-MAX_SUBS));
-      return { ok: true };
+      return body.test ? { ok: true, sent: true } : { ok: true };
     }
     if (op === "pushclear") {
       await storage.delete("subs");
@@ -387,7 +459,7 @@ export class PcHub {
       return { ok: true };
     }
     if (op === "push") {
-      return this.pushAll({ title: String(body.title ?? "Jarvis").slice(0, 80), body: String(body.body ?? "").slice(0, 400), url: "/panel" });
+      return this.pushAll({ title: String(body.title ?? "Jarvis").slice(0, 80), body: String(body.body ?? "").slice(0, 400), url: "/panel?bildirim=1" });
     }
     // Telefonumu bul: birkaç dakika boyunca aralıklarla sesli bildirim gönderilir (Durable Object alarmıyla).
     if (op === "find") {
@@ -420,9 +492,28 @@ export class PcHub {
       return { paired, online };
     }
     if (op === "where") return { where: (await storage.get("where")) ?? null, lost: Boolean((await storage.get("lost"))?.on) };
+    if (op === "welcome") {
+      // Aynı anda iki panel açılsa bile yalnız bir tanesi bugünün kartını alır.
+      if (!this.sockets().length) return { show: false };
+      const day = dateKey(Date.now());
+      return storage.transaction(async tx => {
+        if (!(await tx.get("token")) || await tx.get("pcStartDay") !== day ||
+            await tx.get("pcWelcomeDay") === day) return { show: false };
+        await tx.put("pcWelcomeDay", day);
+        return { show: true };
+      });
+    }
     if (op === "status") {
       await this.dropOldFiles();
-      return { paired: Boolean(await storage.get("token")), online: this.sockets().length > 0 };
+      const paired = Boolean(await storage.get("token")), online = this.sockets().length > 0;
+      const day = dateKey(Date.now());
+      const welcome = paired && online && await storage.get("pcStartDay") === day && await storage.get("pcWelcomeDay") !== day;
+      const resume = body?.resume ? { resume: (await storage.get(RESUME_KEY)) ?? null } : {};
+      const plans = body?.plans ? {
+        planner:await readPlans(storage,Date.now()),
+        noticeAt:(await storage.get("notices"))?.at(-1)?.at ?? 0,
+      } : {};
+      return { paired, online, ...plans, ...resume, ...(welcome ? { welcome: true } : {}) };
     }
     if (op === "send") {
       if (!(await storage.get("token"))) return { paired: false };
@@ -484,12 +575,17 @@ export class PcHub {
   // Bilgisayar bağlandı: yaklaşık yeri saklanır (kayıp modu için), kayıp modu açıksa rapor kurulur.
   async connected(request) {
     const storage = this.state.storage;
+    // Eski ajanlar başlangıç bilgisini göndermez. Onlarda günün ilk bağlantısı esas alınır.
+    if (request.headers.get("X-Jarvis-Start") !== "0") {
+      const day = dateKey(Date.now());
+      if (await storage.get("pcStartDay") !== day) await storage.put("pcStartDay", day);
+    }
     this.broadcast({ tip: "pc", online: true });
     const where = parseWhere(request.headers.get(WHERE_HEADER));
     if (where) await storage.put("where", { ...where, at: Date.now() });
     if (await storage.get("announce")) {
       await storage.delete("announce");
-      await this.tg("🖥 Bilgisayarın Jarvis'e bağlandı. Denemek için: <code>/pc</code> ya da \"bilgisayarı kilitle\". Bütün komutlar: <code>/pc yardım</code>");
+      await this.notice("🖥 Bilgisayarın Jarvis'e bağlandı. Denemek için: <code>/pc</code> ya da \"bilgisayarı kilitle\". Bütün komutlar: <code>/pc yardım</code>", "Bilgisayarın Jarvis’e bağlandı.");
     }
     const lost = await storage.get("lost");
     if (lost?.on) {
@@ -500,6 +596,10 @@ export class PcHub {
   }
 
   async webSocketMessage(ws, message) {
+    if (message === "notice-test" && (this.state.getTags?.(ws) ?? []).includes("app")) {
+      try { ws.send("notice-ready"); } catch { /* bağlantı kapandı */ }
+      return;
+    }
     if (message === "ping") {
       try { ws.send("pong"); } catch { /* kapandı */ }
       return;
@@ -534,6 +634,8 @@ export class PcHub {
 
   // Bütün kayıtlı cihazlara bildirim. Silinmiş abonelikler (404/410) bırakılır.
   async pushAll(data) {
+    // Aboneliği olmayan bir panel de canlı olabilir. Sessiz kayıtlar ve cihaz testleri buradan geçmez.
+    if (!data.bul) this.broadcast({tip:"live-notice",id:crypto.randomUUID(),title:data.title,body:data.body});
     const storage = this.state.storage;
     const subs = (await storage.get("subs")) ?? [];
     if (!subs.length) return { sent: 0 };
@@ -590,7 +692,6 @@ export class PcHub {
       if (!r.online) break;
     }
     const [screen, camera, place, lock] = steps;
-    const quiet = isQuiet(Date.now());
     const lines = [`🚨 <b>Kayıp modu</b> · ${lost.n}. rapor · ${time}`];
     const said = (r) => (r?.reply ? esc(r.reply) : null);
     lines.push(said(place) ?? "📍 Bilgisayardan konum gelmedi.");
@@ -599,9 +700,7 @@ export class PcHub {
     for (const r of [screen, camera]) if (r?.reply && !lines.includes(esc(r.reply))) lines.push(esc(r.reply));   // fotoğraf gönderilemediyse nedeni
     lines.push(lock?.reply ? "🔒 Bilgisayarı kilitledim." : "🔒 Kilitleme cevabı gelmedi.");
     lines.push("", steps.length < 4 ? "Bilgisayarın bağlantısı koptu; yeniden bağlanınca devam ederim." : "15 dakika sonra yeniden bakarım. Bulunca: <code>/pc bulundu</code>");
-    // Önce uygulamaya bildirim; ulaştıysa Telegram mesajı sessiz gider (iki uygulama birden çalmasın)
-    const { sent } = await this.pushAll({ title: "🚨 Kayıp modu", body: `${lost.n}. rapor geldi (${time}). Ayrıntı Telegram'da.`, url: "/panel", tag: "kayip" });
-    await this.tg(lines.join("\n"), quiet || sent ? { disable_notification: true } : {});
+    await this.notice(lines.join("\n"), "🚨 Kayıp modu · " + lost.n + ". rapor hazır.");
     return true;
   }
 

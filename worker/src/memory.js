@@ -192,6 +192,7 @@ export async function cmdNot(args, ctx) {
   if (url && ctx.pageTitle) title = await ctx.pageTitle(url).catch(() => "");
   const note = await addNote(ctx.kv, makeNote({ kind: url ? "link" : "not", text, url, title }, ctx.now));
   if (!note) return `🧠 Hafıza dolu (${MAX_NOTES} not). Yer açmak için /hafiza ile bakıp eskileri <code>/hafiza sil 12</code> gibi silebilirsin.`;
+  ctx.record?.("note", "ok");
   return `🧠 Hafızaya kaydettim (<b>#${note.id}</b>)${title ? `: ${esc(title)}` : ""}`;
 }
 
@@ -205,6 +206,7 @@ export async function cmdHafiza(args, ctx) {
   if (del) {
     const gone = await removeNote(ctx.kv, +del[1]);
     if (!gone) return `#${del[1]} numaralı bir not yok. Liste için: /hafiza`;
+    ctx.record?.("forget", "ok");
     const dropped = gone.kind === "tarih" && ctx.dropReminders ? await ctx.dropReminders(gone.id) : 0;
     return `🗑 Hafızadan silindi: <b>#${gone.id}</b> ${esc(short(gone, 80))}${dropped ? `\n${dropped} hatırlatması da iptal edildi.` : ""}`;
   }

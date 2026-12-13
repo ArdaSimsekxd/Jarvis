@@ -83,6 +83,43 @@ class MailNotifierTest(unittest.TestCase):
         mn.run(box, sent.append, state_mod.State("mail"), on_message)
         return sent
 
+    def test_empty_fetch_retries_without_repeating_delivered_mail(self):
+        box = FakeMailbox({})
+        self.run_once(box)
+        box.mails = {i: make("a@b.c", f"Konu {i}") for i in range(1, 4)}
+        fetch = box.fetch
+        sent = []
+        with mock.patch.object(box, "fetch", side_effect=lambda u: None if u == 2 else fetch(u)):
+            with self.assertRaises(RuntimeError):
+                mn.run(box, sent.append, state_mod.State("mail"))
+        self.assertEqual(len(sent), 1)
+        self.assertIn("Konu 1", sent[0])
+        retry = self.run_once(box)
+        self.assertEqual(len(retry), 2)
+        self.assertIn("Konu 2", retry[0])
+        self.assertIn("Konu 3", retry[1])
+        self.assertEqual(self.run_once(box), [])
+
+    def test_expunge_between_search_and_fetch(self):
+        box = FakeMailbox({})
+        self.run_once(box)
+        box.mails = {1: make("a@b.c", "Silinen"), 2: make("a@b.c", "Kalan")}
+        with mock.patch.object(box, "fetch", return_value=None):
+            with self.assertRaises(RuntimeError):
+                self.run_once(box)
+        del box.mails[1]
+        sent = self.run_once(box)
+        self.assertEqual(len(sent), 1)
+        self.assertIn("Kalan", sent[0])
+
+    def test_same_batch_deduplicates_by_message_id_not_subject(self):
+        box = FakeMailbox({})
+        self.run_once(box)
+        msg = make("a@b.c", "Duyuru")
+        box.mails = {1: msg, 2: msg, 3: make("a@b.c", "Duyuru")}
+        self.assertEqual(len(self.run_once(box)), 2)
+        self.assertEqual(self.run_once(box), [])
+
     def test_flow(self):
         box = FakeMailbox({5: make("Eski <eski@agu.edu.tr>", "Eski mail")})
         sent = self.run_once(box)
@@ -322,6 +359,18 @@ class RecentMailTest(unittest.TestCase):
         self.assertLessEqual(len(rec["text"]), recent_mail.TEXT_CHARS + 1)
         self.assertIsNone(mn.mail_record(1, make("x@agu.edu.tr", ""))["at"])       # tarihi olmayan mail
         self.assertEqual(mn.mail_record(1, make("x@agu.edu.tr", ""))["subject"], "(konusuz)")
+
+    def test_changed_uidvalidity_replaces_previous_mail_list(self):
+        box = FakeMailbox({44: make("a@b.c", "Eski")})
+        store = FakeStore()
+        self.run_once(box, store)
+        box.uidvalidity += 1
+        box.mails = {1: make("a@b.c", "Yeni")}
+        self.run_once(box, store)
+        self.assertEqual([m["uid"] for m in self.stored(store)], [1])
+        box.mails[2] = make("a@b.c", "Son")
+        self.run_once(box, store)
+        self.assertEqual([m["uid"] for m in self.stored(store)], [1, 2])
 
     def test_first_sync_loads_latest_then_only_new_mails_are_added(self):
         box = FakeMailbox({uid: make("a@agu.edu.tr", f"Mail {uid}", "içerik") for uid in range(1, 21)})

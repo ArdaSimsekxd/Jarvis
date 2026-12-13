@@ -59,6 +59,34 @@ class MenuMailTest(unittest.TestCase):
         self.assertIsNone(mn.save_menu_image(mail("Yemek listesi", [100_000]), None))
         self.assertIsNone(mn.save_menu_image(mail("Toplantı", [100_000]), out))
 
+    def test_menu_ran_out(self):
+        menu = {"days": {"2026-12-01": ["aralık"], "2026-12-31": ["aralık"]}}
+        self.assertFalse(mn.menu_ran_out(menu, date(2026, 12, 9)))
+        self.assertFalse(mn.menu_ran_out(menu, date(2026, 12, 31)))
+        self.assertTrue(mn.menu_ran_out(menu, date(2027, 1, 1)))
+        self.assertTrue(mn.menu_ran_out({"days": {}}, date(2026, 12, 9)))
+
+    def test_fetch_latest_menu_reads_each_mail_once(self):
+        class Box:
+            def __init__(self, mails):
+                self.mails = mails
+
+            def latest_with(self, keyword, predicate):
+                return next((m for m in reversed(self.mails) if keyword in m["Subject"].lower() and predicate(m)), None)
+
+        class FakeState:
+            data = {}
+
+        out, state = tempfile.mkdtemp(), FakeState()
+        aralik = mail("Aralık ayı yemek listesi", [100_000])
+        box = Box([aralik, mail("Toplantı", [100_000])])
+        self.assertTrue(mn.fetch_latest_menu(box, state, out))
+        self.assertIsNone(mn.fetch_latest_menu(box, state, out), "aynı liste her turda yeniden okunmaz")
+        self.assertTrue(mn.fetch_latest_menu(box, state, out, force=True), "elle tetiklenince okunur")
+        box.mails.append(mail("Ocak ayı yemek listesi", [100_000]))
+        self.assertTrue(mn.fetch_latest_menu(box, state, out), "yeni ayın listesi gelince okunur")
+        self.assertIsNone(mn.fetch_latest_menu(Box([]), FakeState(), out))
+
 
 if __name__ == "__main__":
     unittest.main()

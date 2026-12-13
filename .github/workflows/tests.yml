@@ -1,0 +1,39 @@
+name: Testler
+
+# Her PR'da iki test takımı çalışır; bozuk değişiklik main'e girmeden görünür.
+# Kurulum işi (deploy-worker.yml) testleri yalnızca main'de, birleşmeden sonra çalıştırıyordu.
+# Gizli anahtar kullanılmaz: testler sahte ctx ve sahte KV ile çalışır.
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - name: Worker testleri
+        working-directory: worker
+        run: node --test
+
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Python testleri
+        run: python -m unittest discover tests

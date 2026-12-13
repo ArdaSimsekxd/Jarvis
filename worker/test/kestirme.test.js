@@ -145,7 +145,7 @@ test("kestirme: bağlantı anahtarsız ya da yanlış anahtarla çalışmaz", as
   assert.equal(res.status, 403);
 });
 
-test("kestirme: alarm tetikleyicisi Telegram'a yazar, sesli okunacak yazıyı döndürür, 2 saat tekrar etmez", async () => {
+test("kestirme: alarm tetikleyicisi Jarvis'e yazar, sesli okunacak yazıyı döndürür, 2 saat tekrar etmez", async () => {
   const { ctx, sources, sent, kv } = setup();
   const res = await handleKestirme(req("/kestirme/uyandim?k=gizli"), ctx, sources);
   assert.equal(res.status, 200);
@@ -245,14 +245,14 @@ test("siri: yanlış anahtarla soru dinlenmez; boş soru, vedalaşma ve hata yap
   assert.equal(await (await handleAsk(ask("/kestirme/sor?k=gizli", post('{"metin":"iyi geceler"}')), flat.ctx, flat.fn)).text(), "İyi geceler.");
 });
 
-test("siri: uzun cevabın başı okunur, tamamı Telegram'a yazılır", async () => {
+test("siri: uzun cevabın başı okunur, tamamı panelde kalır", async () => {
   const list = Array.from({ length: 30 }, (_, i) => `• ${i + 1}. ödev: yeterince uzun bir ödev adı burada`).join("\n");
   const s = siri([[`📝 <b>Ödevler</b>\n${list}`]]);
   const text = await (await handleAsk(ask("/kestirme/sor?k=gizli", post('{"metin":"ödevlerim"}')), s.ctx, s.fn)).text();
   assert.match(text, /^Ödevler\n1\. ödev/);
-  assert.match(text, /\nTamamını Telegram'a yazdım\.$/);
+  assert.match(text, /\nTamamını Jarvis sohbetinde görebilirsin\.$/);
   assert.ok(text.length < 700);
-  assert.deepEqual(s.sent, [`📝 <b>Ödevler</b>\n${list}`]);
+  assert.deepEqual(s.sent, []);
 });
 
 test("siri: worker /kestirme/sor yolunu soruyu cevaplayan sohbete bağlar", async () => {
@@ -273,6 +273,7 @@ test("siri: /siri kurulum adımlarını ve kestirmelerle aynı anahtarlı bağla
   assert.match(text, /Girdi İste/);
   assert.match(text, /anahtar <b>metin<\/b>/);
   assert.match(text, /Metni Seslendir/);
+  assert.match(text, /<b>Sürekli konuşma<\/b>[^\n]*<b>Yinele<\/b>[^\n]*<b>Bu Kestirmeyi Durdur<\/b>/);
   assert.match(await cmdKestirme("", { kv, origin: "https://jarvis.example" }), /\/siri$/);
   assert.equal(kv.values.get(KESTIRME_KEY), key, "aynı anahtar");
   assert.deepEqual(toSteps([{ ad: "siri" }], at(5, 10)).map((x) => [x.command, x.args]), [["siri", ""]]);

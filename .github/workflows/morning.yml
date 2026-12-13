@@ -50,8 +50,7 @@ jobs:
         env:
           CANVAS_BASE_URL: ${{ vars.CANVAS_BASE_URL || 'https://canvas.agu.edu.tr' }}
           CANVAS_TOKEN: ${{ secrets.CANVAS_TOKEN }}
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           DERS_PROGRAMI: ${{ secrets.DERS_PROGRAMI }}
         run: |
           python -m jarvis.agents.morning_summary

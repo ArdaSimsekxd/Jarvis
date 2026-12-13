@@ -10,7 +10,8 @@ import sys
 
 from jarvis import menu as menu_mod
 from jarvis import menu_ocr
-from jarvis.channels import telegram
+from jarvis import panel_inbox
+from jarvis.recent_mail import BotStore
 
 MONTHS = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran",
           "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"]
@@ -23,6 +24,10 @@ def set_output(name, value):
             f.write(f"{name}={value}\n")
 
 
+def notify(text):
+    panel_inbox.sender(BotStore(os.environ["CLOUDFLARE_API_TOKEN"]), "menu")(text)
+
+
 def main(argv):
     image = argv[0]
     dry_run = "--dry-run" in argv
@@ -30,7 +35,7 @@ def main(argv):
     if not days:
         print("Resimden yemek listesi okunamadı.")
         if not dry_run:
-            telegram.send("🍽 Konusunda \"yemek\" geçen resimli bir mail geldi ama içinden liste okuyamadım. "
+            notify("🍽 Konusunda \"yemek\" geçen resimli bir mail geldi ama içinden liste okuyamadım. "
                           "Yeni ayın menüsüyse resmi Claude'a atman yeterli.")
         return 0
 
@@ -53,7 +58,7 @@ def main(argv):
         f.write("\n")
     set_output("changed", "true")
     set_output("label", label)
-    telegram.send(f"🍽 <b>{label} yemek listesi</b> maille geldi ve işlendi ({len(days)} gün). "
+    notify(f"🍽 <b>{label} yemek listesi</b> maille geldi ve işlendi ({len(days)} gün). "
                   f"Bakmak için /yemek yazabilirsin.")
     return 0
 

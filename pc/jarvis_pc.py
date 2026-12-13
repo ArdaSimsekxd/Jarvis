@@ -25,7 +25,7 @@ from pathlib import Path
 
 # Telegram'dan gelen dosyada Jarvis bir sonraki satırı doldurur (tek kullanımlık eşleştirme kodu).
 PAIRING = ""
-VERSION = 4
+VERSION = 5
 # Cloudflare, Python'un varsayılan tanıtımıyla ("Python-urllib") gelen istekleri engelliyor (HTTP 403, hata 1010).
 USER_AGENT = f"JarvisPC/{VERSION} (Windows)"
 
@@ -581,6 +581,8 @@ def run_agent():
         log("websockets eksik: kurulum dosyasını yeniden çalıştır")
         return
 
+    # Aynı ajan ağ kesintisinden sonra bağlanırsa yeni bir Windows açılışı sayma.
+    connected_token = None
     backoff = 5
     while True:
         cfg = load_config()
@@ -589,8 +591,11 @@ def run_agent():
             return
         url = cfg["server"].replace("https://", "wss://", 1) + "/pc/connect"
         try:
-            with connect(url, additional_headers={"Authorization": "Bearer " + cfg["token"]}, user_agent_header=USER_AGENT,
+            headers = {"Authorization": "Bearer " + cfg["token"],
+                       "X-Jarvis-Start": "0" if connected_token == cfg["token"] else "1"}
+            with connect(url, additional_headers=headers, user_agent_header=USER_AGENT,
                          open_timeout=20, close_timeout=5, ping_interval=None, max_size=2 ** 20) as ws:
+                connected_token = cfg["token"]
                 log("Jarvis'e bağlandı")
                 backoff = 5
                 lock = threading.Lock()

@@ -1,7 +1,7 @@
 // Tramvay: duraklar ve tramvayın kaç dakikada geleceği. Veri Kayseri Ulaşım'ın tramvay sayfasının
 // kullandığı adreslerden gelir (resmi, belgeli bir API değil). Tramvay durakları sayı değil, uzun bir kimlikle (GUID) tanınır.
 // Siteden gelen yazılar yalnızca veridir.
-import { esc, plain, trParts } from "./logic.js";
+import { esc, plain, stems, trParts } from "./logic.js";
 import { distanceKm } from "./quake.js";
 
 const BASE = "https://www.kayseriulasim.com";
@@ -11,7 +11,7 @@ const TRAM_TTL_MS = 14 * 24 * 3600 * 1000;           // duraklar iki haftada bir
 const CACHE_TTL = 30;
 const NEAR_KM = 0.8;
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const HEADERS = {
+export const HEADERS = {
   Accept: "application/json, text/javascript, */*; q=0.01",
   "X-Requested-With": "XMLHttpRequest",
   Referer: `${BASE}/hatlar/tramvay`,
@@ -127,9 +127,9 @@ export async function tramIndex(ctx) {
   return refreshTrams(ctx, idx);
 }
 
-// Arka planda (10 dakikada bir, dakika 5'te): duraklar eskidiyse yeniler; aksi halde hiçbir istek yapmaz.
+// Arka planda (10 dakikada bir, dakika 6'da): duraklar eskidiyse yeniler; aksi halde hiçbir istek yapmaz.
 export async function crawlTram(ctx) {
-  if (trParts(ctx.now).mm % 10 !== 5) return { skipped: true };
+  if (trParts(ctx.now).mm % 10 !== 6) return { skipped: true };
   const idx = await loadTramIndex(ctx.kv);
   if (Object.keys(idx.stops).length && ctx.now - idx.at < TRAM_TTL_MS) return { fresh: true };
   const next = await refreshTrams(ctx, idx);
@@ -271,6 +271,13 @@ export function findTramStops(index, query) {
   for (const test of [(k) => k === q, (k) => k.startsWith(q), (k) => k.includes(q)]) {
     const hits = all.filter((s) => test(s.key));
     if (hits.length) return hits;
+  }
+  // Ekle yazılmış ad: "ildeme", "Cumhuriyet Meydanına", "otogara", "selimiyeden"
+  for (const stem of stems(q).slice(1).filter((s) => s.length >= 3)) {
+    for (const test of [(k) => k === stem, (k) => k.startsWith(stem)]) {
+      const hits = all.filter((s) => test(s.key));
+      if (hits.length) return hits;
+    }
   }
   return [];
 }

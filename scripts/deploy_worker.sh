@@ -46,7 +46,7 @@ npx --yes wrangler@4 deploy
 jq -n --arg TELEGRAM_BOT_TOKEN "$TELEGRAM_BOT_TOKEN" --arg TELEGRAM_CHAT_ID "$TELEGRAM_CHAT_ID" --arg WEBHOOK_SECRET "$WEBHOOK_SECRET" \
   --arg GH_TOKEN "${DISPATCH_TOKEN:-}" --arg CANVAS_TOKEN "${CANVAS_TOKEN:-}" --arg CANVAS_BASE_URL "${CANVAS_BASE_URL:-}" \
   --arg SCHEDULE "${DERS_PROGRAMI:-}" --arg BOOKED_USERNAME "${BOOKED_USERNAME:-}" --arg BOOKED_PASSWORD "${BOOKED_PASSWORD:-}" \
-  --arg TAVILY_API_KEY "${TAVILY_API_KEY:-}" --arg TRACK17_KEY "${TRACK17_KEY:-}" \
+  --arg TAVILY_API_KEY "${TAVILY_API_KEY:-}" --arg TRACK17_KEY "${TRACK17_KEY:-}" --arg GOOGLE_TTS_KEY "${GOOGLE_TTS_KEY:-}" \
   '$ARGS.named | with_entries(select(.value != ""))' > "$RUNNER_TEMP/secrets.json"
 npx --yes wrangler@4 secret bulk "$RUNNER_TEMP/secrets.json"
 rm -f "$RUNNER_TEMP/secrets.json"
@@ -89,6 +89,8 @@ curl -sS "$TG/setMyCommands" -H "Content-Type: application/json" -d '{"commands"
   {"command":"tramvay","description":"Tramvay kaç dakikada gelir: /tramvay ildem"},
   {"command":"kisilik","description":"Jarvis konuşma tarzı: aç ya da kapat"},
   {"command":"yeni","description":"Yeni sohbet: önceki konuşmayı unut"},
+  {"command":"tanima","description":"Jarvis seni nasıl tanıyor"},
+  {"command":"hatalar","description":"Yanlış anladığım mesajlar"},
   {"command":"bul","description":"Telefonumu bul: iPhone çalar"},
   {"command":"mailler","description":"Okul mailine gelen son mailler"},
   {"command":"yemek","description":"Bugünün yemek menüsü"},
