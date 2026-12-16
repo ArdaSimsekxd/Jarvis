@@ -18,11 +18,12 @@ export function readConfig(env = process.env) {
   return { accountId, token };
 }
 
-export function makeModel({ accountId, token, cacheDir, maxCalls, fetchFn = fetch }) {
+// Jarvis'in 20 sn'lik AI_TIMEOUT_MS'inden kısa: geç gelen cevap bir sonraki vakanın hanesine yazılmasın
+export function makeModel({ accountId, token, cacheDir, maxCalls, fetchFn = fetch, timeoutMs = 19000 }) {
   mkdirSync(cacheDir, { recursive: true });
   // Repo herkese açık: hata metnine adres, hesap kimliği ya da anahtar girmesin
   const clean = (text) => String(text ?? "").replace(/https?:\/\/\S+/g, "").split(accountId).join("***").split(token).join("***").trim();
-  let ms = [], errors = [], neurons = 0;
+  let ms = [], errors = [], neurons = 0, skip = false;
   const m = {
     calls: 0, neurons: 0, stopped: false, maxCalls,
     async run(model, input) {
@@ -30,22 +31,28 @@ export function makeModel({ accountId, token, cacheDir, maxCalls, fetchFn = fetc
       try {
         return JSON.parse(readFileSync(file, "utf8")).result;
       } catch {}   // yok ya da bozuk: yeniden iste
-      const started = Date.now();
+      if (m.calls >= m.maxCalls) {   // bütçe yalnız yeni çağrıyı durdurur; önbellekteki vakalar bedava
+        skip = true;
+        throw new Error("çağrı bütçesi doldu");
+      }
+      const started = Date.now(), signal = AbortSignal.timeout(timeoutMs);
       let res, body;
       try {
         res = await fetchFn(`https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/run/${model}`, {
           method: "POST",
           headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
           body: JSON.stringify(input),
+          signal,
         });
         body = await res.json().catch(() => null);
       } catch (err) {
-        const e = new Error(`ağ hatası: ${clean(err?.message)}`);
+        const e = new Error(signal.aborted ? `zaman aşımı (${timeoutMs} ms)` : `ağ hatası: ${clean(err?.message)}`);
         errors.push(e.message);
         throw e;
       }
       if (!res.ok || body?.success === false) {
-        const e = new Error(`HTTP ${res.status}: ${clean(body?.errors?.[0]?.message) || "bilinmeyen hata"}`);
+        const code = body?.errors?.[0]?.code;
+        const e = new Error(`HTTP ${res.status}${code ? ` (${code})` : ""}: ${clean(body?.errors?.[0]?.message) || "bilinmeyen hata"}`);
         errors.push(e.message);
         if (isQuotaError(e)) m.stopped = true;
         throw e;
@@ -60,8 +67,8 @@ export function makeModel({ accountId, token, cacheDir, maxCalls, fetchFn = fetc
       return result;
     },
     take() {
-      const out = { ms, errors, neurons };
-      ms = []; errors = []; neurons = 0;
+      const out = { ms, errors, neurons, skip };
+      ms = []; errors = []; neurons = 0; skip = false;
       return out;
     },
   };
@@ -119,19 +126,19 @@ export async function runCase(c, model, { modelId = MODEL } = {}) {
   try {
     replies = (await converse(c.msg, ctx, run)).map((r) => (typeof r === "string" ? r : String(r?.caption ?? r?.text ?? "")));
   } catch (err) {
-    const t = model.take();
+    const { skip, ...t } = model.take();
     return { id: c.id, cat: c.cat, outcome: "error", observed: { steps, pending: false }, replies: [], ...t, errors: [...t.errors, String(err?.message ?? err)] };
   }
   const observed = { steps, pending: (await kv.get(PENDING_KEY)) !== null, replies };
-  const { ms, errors, neurons } = model.take();
-  const outcome = errors.length ? "error" : scoreCase(c.expect, observed);
+  const { ms, errors, neurons, skip } = model.take();
+  const outcome = skip ? "skipped" : errors.length ? "error" : scoreCase(c.expect, observed);
   return { id: c.id, cat: c.cat, outcome, observed: { steps, pending: observed.pending }, replies, ms, errors, neurons };
 }
 
 export async function runAll(cases, model, opts = {}) {
   const results = [];
   for (const c of cases) {
-    if (model.stopped || model.calls >= model.maxCalls) {
+    if (model.stopped) {
       results.push({ id: c.id, cat: c.cat, outcome: "skipped", observed: null, replies: [], ms: [], errors: [], neurons: 0 });
       continue;
     }

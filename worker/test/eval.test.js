@@ -144,3 +144,34 @@ test("değerlendirme: örnek vakalar geçerli ve kategoriler dolu", () => {
   assert.ok(cases.some((c) => c.cat === "onay" && c.expect.confirm === true));
   assert.ok(cases.some((c) => c.history?.length));
 });
+
+test("değerlendirme: yavaş istek zaman aşımında iptal edilir, sonraki vakaya sızmaz", async () => {
+  const calls = [];
+  const fetchFn = (url, init) => new Promise((resolve, reject) => {
+    calls.push(init);
+    init.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+    setTimeout(() => resolve(new Response(JSON.stringify(okBody()))), 200);
+  });
+  const m = makeModel({ accountId: ACCOUNT, token: TOKEN, cacheDir: mkdtempSync(join(tmpdir(), "jeval-")), maxCalls: 30, fetchFn, timeoutMs: 20 });
+  await assert.rejects(m.run("@cf/x", input), /zaman aşımı/);
+  assert.ok(calls[0].signal, "istek iptal sinyali taşımalı");
+  assert.equal(m.calls, 0);
+});
+
+test("değerlendirme: bütçe bitse de önbellekteki vaka çalışır", async () => {
+  const f = stubFetch(() => ({ body: okBody() }));
+  const dir = mkdtempSync(join(tmpdir(), "jeval-"));
+  const c = { id: "b", cat: "x", msg: "selam b", expect: { say: true } };
+  await runCase(c, makeModel({ accountId: ACCOUNT, token: TOKEN, cacheDir: dir, maxCalls: 30, fetchFn: f.fn }));
+  const before = f.calls.length;
+  const [r] = await runAll([c], makeModel({ accountId: ACCOUNT, token: TOKEN, cacheDir: dir, maxCalls: 0, fetchFn: f.fn }));
+  assert.equal(r.outcome, "pass", JSON.stringify(r));
+  assert.equal(f.calls.length, before);
+});
+
+test("değerlendirme: 3036 kodu metinde olmasa da kota hatası sayılır", async () => {
+  const f = stubFetch({ status: 429, body: { success: false, errors: [{ code: 3036, message: "limit reached" }] } });
+  const m = model(f.fn);
+  await assert.rejects(m.run("@cf/x", input), /3036/);
+  assert.equal(m.stopped, true);
+});
