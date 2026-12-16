@@ -133,3 +133,14 @@ test("değerlendirme: bütçe dolunca yeni vaka başlamaz", async () => {
   const rs = await runAll(cases, model(f.fn, 1));
   assert.equal(rs[1].outcome, "skipped");
 });
+
+test("değerlendirme: örnek vakalar geçerli ve kategoriler dolu", () => {
+  const cases = parseCases(readFileSync(new URL("../eval/cases.example.jsonl", import.meta.url), "utf8"), "cases.example.jsonl");
+  assert.ok(cases.length >= 28, `${cases.length} vaka`);
+  const cats = new Set(cases.map((c) => c.cat));
+  for (const cat of ["yemek", "dersler", "odevler", "hatirlatma", "fitness", "otobus", "mail", "internet", "eksik-bilgi", "onay", "coklu", "sohbet", "takip"]) {
+    assert.ok(cats.has(cat), `${cat} kategorisi boş`);
+  }
+  assert.ok(cases.some((c) => c.cat === "onay" && c.expect.confirm === true));
+  assert.ok(cases.some((c) => c.history?.length));
+});

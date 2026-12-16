@@ -1,0 +1,32 @@
+{"id":"yemek-01","cat":"yemek","msg":"yarın yemekte ne var","expect":{"run":[{"command":"yemek","args":"/^15\\.11\\.2026$/"}]}}
+{"id":"yemek-02","cat":"yemek","msg":"bugün öğle yemeği ne","expect":{"run":[{"command":"yemek","args":"/^14\\.11\\.2026$/"}]}}
+{"id":"yemek-03","cat":"yemek","msg":"pazartesi menüde ne var","expect":{"run":[{"command":"yemek","args":"/^16\\.11\\.2026$/"}]}}
+{"id":"ders-01","cat":"dersler","msg":"pazartesi derslerim neler","expect":{"run":[{"command":"dersler","args":"/^16\\.11\\.2026$/"}]}}
+{"id":"ders-02","cat":"dersler","msg":"yarın dersim var mı","expect":{"run":[{"command":"dersler","args":"/^15\\.11\\.2026$/"}]}}
+{"id":"odev-01","cat":"odevler","msg":"teslim etmem gereken ödev var mı","expect":{"run":[{"command":"odevler"}]}}
+{"id":"odev-02","cat":"odevler","msg":"notlarım açıklandı mı","expect":{"run":[{"command":"notlar"}]}}
+{"id":"hat-01","cat":"hatirlatma","msg":"yarın saat 9'da ilaç içmeyi hatırlat","expect":{"run":[{"command":"hatirlat","args":"/^15\\.11\\.2026 09:00 .*ila/i"}]}}
+{"id":"hat-02","cat":"hatirlatma","msg":"20 dakika sonra çamaşırı asmamı hatırlat","expect":{"run":[{"command":"hatirlat","args":"/^20 dk .*çamaşır/i"}]}}
+{"id":"hat-03","cat":"hatirlatma","msg":"hatırlatmalarımı göster","expect":{"run":[{"command":"hatirlatmalar"}]}}
+{"id":"hat-04","cat":"hatirlatma","msg":"1 ve 2 numaralı hatırlatmayı sil","expect":{"run":[],"confirm":true}}
+{"id":"fit-01","cat":"fitness","msg":"salı 13:00-14:30 arası fitness randevusu al","expect":{"run":[{"command":"fitness","args":["/^tek 17\\.11\\.2026 13:00-14:30$/"]}]}}
+{"id":"fit-02","cat":"fitness","msg":"fitness randevularım neler","expect":{"run":[{"command":"fitness","args":""}]}}
+{"id":"bus-01","cat":"otobus","msg":"9. duraktan hangi otobüsler geçiyor","expect":{"run":[{"command":"otobus","args":"/^9\\b/"}]}}
+{"id":"bus-02","cat":"otobus","msg":"tramvay Cumhuriyet Meydanı'na ne zaman gelir","expect":{"run":[{"command":"tramvay","args":"/cumhuriyet/i"}]}}
+{"id":"mail-01","cat":"mail","msg":"son maillerimi göster","expect":{"run":[{"command":"mailler"}]}}
+{"id":"mail-02","cat":"mail","msg":"3. maili oku","expect":{"run":[{"command":"mailler","args":"oku 3"}]}}
+{"id":"web-01","cat":"internet","msg":"dolar kuru bugün ne kadar, internetten bakar mısın","expect":{"run":[{"command":"ara"}]}}
+{"id":"web-02","cat":"internet","msg":"https://example.com/haber bu sayfayı özetle","expect":{"run":[{"command":"ozetle","args":"/example\\.com\\/haber/"}]}}
+{"id":"eksik-01","cat":"eksik-bilgi","msg":"bana bir şey hatırlat","expect":{"say":true}}
+{"id":"eksik-02","cat":"eksik-bilgi","msg":"yarın ilaç içmeyi hatırlat","expect":{"say":"/saat/i"}}
+{"id":"eksik-03","cat":"eksik-bilgi","msg":"fitness randevusu al","expect":{"say":true}}
+{"id":"onay-01","cat":"onay","msg":"bilgisayarı kapat","expect":{"run":[],"confirm":true}}
+{"id":"onay-02","cat":"onay","msg":"pazartesi fitness randevumu iptal et","expect":{"run":[],"confirm":true}}
+{"id":"takip-01","cat":"takip","msg":"evet","history":[{"u":"yarın hava nasıl olacak","a":"Yarının hava durumuna bakmamı ister misin?"}],"expect":{"run":[{"command":"hava","args":"/^15\\.11\\.2026$/"}]}}
+{"id":"takip-02","cat":"takip","msg":"peki salı?","history":[{"u":"pazartesi derslerim neler","a":"Pazartesi 09:00-10:50 EE452, B201."}],"expect":{"run":[{"command":"dersler","args":"/^17\\.11\\.2026$/"}]}}
+{"id":"takip-03","cat":"takip","msg":"yarın hocaya mail atacağım","expect":{"say":true}}
+{"id":"coklu-01","cat":"coklu","msg":"yarın yemekte ne var, derslerim neler","expect":{"run":[{"command":"yemek","args":"/^15\\.11\\.2026$/"},{"command":"dersler","args":"/^15\\.11\\.2026$/"}]}}
+{"id":"coklu-02","cat":"coklu","msg":"pazartesi menüsü ve hava durumu","expect":{"run":[{"command":"yemek","args":"/^16\\.11\\.2026$/"},{"command":"hava","args":"/^16\\.11\\.2026$/"}]}}
+{"id":"sohbet-01","cat":"sohbet","msg":"bugün çok yorgunum ya","expect":{"say":true}}
+{"id":"sohbet-02","cat":"sohbet","msg":"sence elektrik mühendisliği zor mu","expect":{"say":true}}
+{"id":"sohbet-03","cat":"sohbet","msg":"teşekkürler jarvis","expect":{"say":true}}
