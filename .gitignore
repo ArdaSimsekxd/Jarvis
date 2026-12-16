@@ -2,3 +2,8 @@ state/
 .env
 __pycache__/
 *.pyc
+
+# planlayıcı değerlendirmesi: önbellek, sonuçlar ve gerçek mesajlar
+worker/eval/.cache/
+worker/eval/results/
+worker/eval/cases.local.jsonl
