@@ -40,6 +40,10 @@ export async function askJson(ctx, messages, schema, maxTokens) {
     return await ask(ctx, messages, { schema, maxTokens });
   } catch (err) {
     if (isQuotaError(err)) throw err;
+    // Canlıda hangi yolun çalıştığı görülsün diye; hata metni loglanmaz, içinde kullanıcı mesajı olabilir
+    const text = String(err?.message ?? "");
+    const why = text.match(/\b\d{4}\b/)?.[0] ?? (/zaman aşımı/.test(text) ? "zaman aşımı" : /boş cevap/.test(text) ? "boş cevap" : "başka hata");
+    console.warn("JSON şeması kullanılamadı, şemasız soruldu:", why);
     return ask(ctx, messages, { maxTokens });
   }
 }
