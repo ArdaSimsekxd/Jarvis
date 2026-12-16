@@ -32,6 +32,7 @@ import { cmdAklimda } from "./aklimda.js";
 import { MAX_ANI_BYTES, aniCaption, cmdAni, loadAni, saveAni, savedText } from "./ani.js";
 import { checkNotifications, checkPushDevices, cmdDurum, lastRun } from "./durum.js";
 import { checkWeather, cmdHava } from "./hava.js";
+import { sendNem } from "./nemlendirici.js";
 import { cmdKestirme, cmdSiri, handleAsk, handleKestirme } from "./kestirme.js";
 import { cleanTranscript, cloudSpeech, goodbyeReply, isGoodbye, sayText, speechHint } from "./ses.js";
 import { muteRequest, muteToday } from "./rehber.js";
@@ -1042,6 +1043,7 @@ export default {
       checkPushDevices({ ...c, send: sender(env) }).catch((err) => console.error("bildirim cihazı kontrol edilemedi", err?.message)),
       selfCheck(c).catch((err) => console.error("kendini deneme çalışmadı", err?.message)),
       checkWeather(c).catch((err) => console.error("hava uyarısı çalışmadı", err?.message)),
+      sendNem(c).catch((err) => console.error("nemlendirici hatırlatması gitmedi", err?.message)),
       think(c, (text) => rememberOwn(c, text)).catch((err) => console.error("inisiyatif çalışmadı", err?.message)),
       sendFollowups(c, (text) => rememberOwn(c, text)).catch((err) => console.error("takip çalışmadı", err?.message)),
       learnUser(c).catch((err) => console.error("tanıma notu güncellenemedi", err?.message)),

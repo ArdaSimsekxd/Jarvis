@@ -188,6 +188,7 @@ Bölümlerin içinde:
 ## Hava ve iPhone tetikleyicileri
 
 - **Hava:** `/hava` (ya da "hava nasıl?") Kayseri'nin şu anki hava durumunu ve günün kalanını gösterir; `/hava yarın`, `/hava cuma` 7 gün ileriye kadar. Tahmin [Open-Meteo](https://open-meteo.com)'dan gelir (ücretsiz, anahtar gerekmez, yapay zekâ kotası harcamaz). Jarvis önemli bir durum olunca kendiliğinden de yazar: sabah 07:00'de bugün, akşam 21:00'de yarın için. Önemli sayılanlar: 0,5 cm'den çok kar, dondurucu yağmur, buzlanma (0°C ve altı, önceki 12 saatte yağış olmuşsa), günde 10 mm'den ya da saatte 4 mm'den çok yağmur, gök gürültülü fırtına, 60 km/sa üstü rüzgâr hamlesi ve -10°C altı. Eşikler `worker/src/hava.js` içinde.
+- **Nemlendirici:** Jarvis her gün 09:00'da ve 23:00'te nemlendiriciyi hatırlatır. Salı ve cuma akşamı mesaja "1", çarşamba akşamı "2" eklenir. Komutu yok; saatler `worker/src/nemlendirici.js` içinde.
 - **iPhone tetikleyicileri:** iPhone'daki **Kestirmeler** uygulaması bir şey olunca Jarvis'e haber verir, Jarvis de o ana uygun kısa bir mesaj yazar:
   - **Alarmı kapatınca:** günaydın, hava (önemli bir durum varsa uyarısıyla), bugünkü dersler ve derslikleri, fitness, bugün teslim edilecekler, geciken ödev sayısı, bugünkü hatırlatmalar, Aklımda.
   - **Okula varınca:** şu anki ya da sıradaki ders, dersliği ve kaç dakika sonra başladığı, öğle menüsü (14:00'ten önce), günün kalanındaki hava uyarıları.
@@ -543,6 +544,7 @@ worker/src/bus.js             Otobüs geliş süreleri, en yakın durak, hattın
 worker/src/cargo.js           Kargo takibi (bağlantı + hatırlatma; anahtar varsa 17TRACK)
 worker/src/durum.js           /durum: işlerin son çalışması (GitHub API), yapay zekâ, bilgisayar, eksik kurulumlar
 worker/src/hava.js            Hava durumu (Open-Meteo): /hava, önemli durumlarda sabah ve akşam uyarısı
+worker/src/nemlendirici.js    Nemlendirici hatırlatması: her gün 09:00 ve 23:00 (salı/cuma +1, çarşamba +2)
 worker/src/kestirme.js        iPhone tetikleyicileri (Kestirmeler): alarm, okula varış, eve varış; "Hey Siri, Jarvis"
 worker/src/ses.js             Ses: Whisper ipuçları ve süzgeci, vedalaşma sözleri, cevabın sesli okunacak hâli, Google'ın Türkçe sesi
 worker/src/inisiyatif.js      İnisiyatif: günde 4 kez durumu gözden geçirir, gerekirse kendiliğinden yazar
