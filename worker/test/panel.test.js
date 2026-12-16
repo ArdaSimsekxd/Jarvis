@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import vm from "node:vm";
 import {
-  MAX_PANEL_AUDIO, PANEL_KEY, announcementCards, buildPanel, cmdPanel, dayFlow, isWav, greeting, handlePanel, homeworkItems, lessonDays, mailList, menuItems, panelGrades, upcomingItems,
+  MAX_PANEL_AUDIO, PANEL_KEY, WAKE_KEY, announcementCards, buildPanel, cmdPanel, dayFlow, isWav, greeting, handlePanel, homeworkItems, lessonDays, mailList, menuItems, panelGrades, upcomingItems,
 } from "../src/panel.js";
 import { PANEL_HTML, PANEL_VERSION } from "../src/panel_page.js";
 import { parseSchedule, trToMs } from "../src/logic.js";
@@ -1598,4 +1598,30 @@ test("panel: Notlar kutusu girilen notları ve ders ortalamasını gösterir", a
   assert.equal(data.grades.graded[0].shown, "B+");
   assert.match(PANEL_HTML, /data-go="s-notlar"/);
   assert.match(PANEL_HTML, /<section class="panel" id="s-notlar">/);
+});
+
+test("panel: uyandırma modeli girişsiz verilmez", async () => {
+  const { ctx } = panelCtx();
+  await ctx.kv.put(WAKE_KEY, '{"w":[1]}');
+  const res = await handlePanel(req("/panel/uyandirma"), ctx, SRC);
+  assert.equal(res.status, 401);
+  assert.deepEqual(await res.json(), { error: "yetkisiz" });
+});
+
+test("panel: uyandırma modeli yoksa 404", async () => {
+  const { ctx } = panelCtx();
+  const res = await handlePanel(req("/panel/uyandirma", { key: "dogru-anahtar" }), ctx, SRC);
+  assert.equal(res.status, 404);
+  assert.deepEqual(await res.json(), { error: "yok" });
+});
+
+test("panel: uyandırma modeli KV'den gelir", async () => {
+  const { ctx } = panelCtx();
+  const model = '{"w":[1,2,3]}';
+  await ctx.kv.put(WAKE_KEY, model);
+  const res = await handlePanel(req("/panel/uyandirma", { key: "dogru-anahtar" }), ctx, SRC);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("Content-Type"), "application/json");
+  assert.equal(res.headers.get("Cache-Control"), "private, max-age=3600");
+  assert.equal(await res.text(), model);
 });

@@ -17,6 +17,7 @@ import { ICON_180, ICON_512 } from "./app_icons.js";
 import { CLOUD_VOICES, MAX_SPOKEN, sayText } from "./ses.js";
 
 export const PANEL_KEY = "panel:key";
+export const WAKE_KEY = "wake:model";   // Eğitilmiş uyandırma modeli; Jarvis yalnız okur, yazmaz
 // Panel (telefondaki uygulama ve bilgisayardaki sayfa) wrangler.toml'daki PANEL = "kapali" satırıyla kapatılır;
 // satır silinince eskisi gibi açılır.
 export const panelClosed = (env) => env?.PANEL === "kapali";
@@ -513,6 +514,12 @@ export async function handlePanel(request, ctx, src) {
         "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY",
       },
     });
+  }
+  if (path === "/panel/uyandirma" && request.method === "GET") {
+    if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
+    const model = await ctx.kv.get(WAKE_KEY);
+    if (model === null) return json({ error: "yok" }, 404);
+    return new Response(model, { headers: { "Content-Type": "application/json", "Cache-Control": "private, max-age=3600" } });
   }
   if (path === "/panel/api" && request.method === "GET") {
     if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
