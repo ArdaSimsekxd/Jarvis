@@ -91,6 +91,16 @@ test("JSON şema reddedilince yalnız hata türü loglanır, mesaj içeriği log
   assert.ok(lines.every(l => !l.includes("gizli")));
 });
 
+test("JSON şemalı cevabın yalnız türü loglanır", async t => {
+  const log = t.mock.method(console, "log", () => {});
+  const ctx = { ai: { chat: async () => ({ islemler: [], cevap: "gizli" }) } };
+  await askJson(ctx, [], {}, 5);
+  ctx.ai.chat = async () => '{"islemler":[],"cevap":"gizli"}';
+  await askJson(ctx, [], {}, 5);
+  const lines = log.mock.calls.map(c => c.arguments.join(" "));
+  assert.deepEqual(lines, ["JSON şemalı cevabın türü: object", "JSON şemalı cevabın türü: string"]);
+});
+
 test("fotoğrafta günlük kota bittiğinde yedek model çağrılmaz", async t => {
   let calls = 0;
   const sent = [];
