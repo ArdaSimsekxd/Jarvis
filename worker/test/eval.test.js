@@ -46,3 +46,90 @@ test("değerlendirme: özet ve iki çalıştırmanın karşılaştırması", () 
   const cmp = compareRuns(a, b);
   assert.deepEqual([cmp.fixed, cmp.broken], [["2", "3"], ["1"]]);
 });
+
+// --- koşucu (runner.js): ağ yerine sahte fetch, geçici önbellek klasörü ---
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { makeModel, readConfig, runAll, runCase } from "../eval/runner.js";
+
+const ACCOUNT = "hesap123abc", TOKEN = "gizli-anahtar-xyz";
+const okBody = (response = { islemler: [], yorum: "", cevap: "Merhaba." }) => ({ success: true, result: { response } });
+
+function stubFetch(answer) {
+  const calls = [];
+  const fn = async (url, init) => {
+    calls.push({ url, init });
+    const { status = 200, body } = typeof answer === "function" ? answer(calls.length) : answer;
+    return new Response(JSON.stringify(body), { status });
+  };
+  return { fn, calls };
+}
+
+const model = (fetchFn, maxCalls = 30) => makeModel({ accountId: ACCOUNT, token: TOKEN, cacheDir: mkdtempSync(join(tmpdir(), "jeval-")), maxCalls, fetchFn });
+const input = { messages: [{ role: "user", content: "selam" }], max_tokens: 10 };
+
+test("değerlendirme: önbellekteki cevap için istek atılmaz", async () => {
+  const f = stubFetch({ body: okBody() });
+  const m = model(f.fn);
+  const a = await m.run("@cf/x", input);
+  const b = await m.run("@cf/x", input);
+  assert.deepEqual(a, b);
+  assert.equal(f.calls.length, 1);
+  assert.equal(m.calls, 1);
+  assert.match(f.calls[0].url, /accounts\/hesap123abc\/ai\/run\/@cf\/x$/);
+  assert.equal(f.calls[0].init.headers.Authorization, `Bearer ${TOKEN}`);
+});
+
+test("değerlendirme: bozuk önbellek dosyası yeniden istenir", async () => {
+  const f = stubFetch({ body: okBody() });
+  const dir = mkdtempSync(join(tmpdir(), "jeval-"));
+  const m1 = makeModel({ accountId: ACCOUNT, token: TOKEN, cacheDir: dir, maxCalls: 30, fetchFn: f.fn });
+  await m1.run("@cf/x", input);
+  const [file] = readdirSync(dir);
+  writeFileSync(join(dir, file), "{yarım");
+  const m2 = makeModel({ accountId: ACCOUNT, token: TOKEN, cacheDir: dir, maxCalls: 30, fetchFn: f.fn });
+  await m2.run("@cf/x", input);
+  assert.equal(f.calls.length, 2);
+  assert.doesNotThrow(() => JSON.parse(readFileSync(join(dir, file), "utf8")));
+});
+
+test("değerlendirme: nesne olarak gelen cevap aynen aktarılır", async () => {
+  const f = stubFetch({ body: okBody({ islemler: [{ ad: "yemek", tarih: "2026-11-15" }], yorum: "", cevap: "" }) });
+  const c = { id: "y", cat: "yemek", msg: "yarın yemekte ne var", expect: { run: [{ command: "yemek", args: "/15.11.2026/" }] } };
+  const r = await runCase(c, model(f.fn));
+  assert.equal(r.outcome, "pass", JSON.stringify(r));
+});
+
+test("değerlendirme: kota hatasında durur, kalanlar atlanır", async () => {
+  const f = stubFetch({ status: 429, body: { success: false, errors: [{ message: "3036: daily free allocation exceeded" }] } });
+  const cases = ["a", "b", "c"].map((id) => ({ id, cat: "x", msg: "yarın yemekte ne var", expect: { run: [{ command: "yemek" }] } }));
+  const m = model(f.fn);
+  const rs = await runAll(cases, m);
+  assert.deepEqual(rs.map((r) => r.outcome), ["error", "skipped", "skipped"]);
+  assert.equal(m.stopped, true);
+});
+
+test("değerlendirme: hata metninde hesap kimliği ve anahtar yok", async () => {
+  const url = `https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/ai/run/@cf/x token=${TOKEN}`;
+  const f = stubFetch({ status: 500, body: { success: false, errors: [{ message: `bağlantı koptu ${url}` }] } });
+  const r = await runCase({ id: "e", cat: "x", msg: "yarın yemekte ne var", expect: { run: [] } }, model(f.fn));
+  assert.equal(r.outcome, "error");
+  assert.ok(r.errors.length);
+  for (const e of r.errors) {
+    assert.match(e, /^HTTP 500/);
+    assert.ok(!e.includes(ACCOUNT) && !e.includes(TOKEN), e);
+  }
+});
+
+test("değerlendirme: eksik ayar açık mesajla durur", () => {
+  assert.throws(() => readConfig({}), /CLOUDFLARE_ACCOUNT_ID/);
+  assert.deepEqual(readConfig({ CLOUDFLARE_ACCOUNT_ID: "a", CLOUDFLARE_API_TOKEN: "t" }), { accountId: "a", token: "t" });
+});
+
+test("değerlendirme: bütçe dolunca yeni vaka başlamaz", async () => {
+  const f = stubFetch(() => ({ body: okBody() }));
+  const cases = ["a", "b"].map((id) => ({ id, cat: "x", msg: `selam ${id}`, expect: { say: true } }));
+  const rs = await runAll(cases, model(f.fn, 1));
+  assert.equal(rs[1].outcome, "skipped");
+});

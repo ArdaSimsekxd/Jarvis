@@ -213,7 +213,7 @@ async function countUse(env, use) {
 }
 
 // Yapay zekâ (Cloudflare Workers AI). schema verilirse cevap o JSON kalıbına zorlanır.
-async function aiChat(env, messages, { schema, maxTokens = 500 } = {}) {
+export async function aiChat(env, messages, { schema, maxTokens = 500 } = {}) {
   const out = await withTimeout(aiRun(env, env.AI_MODEL || MODEL, {
     messages,
     max_tokens: maxTokens,
