@@ -1,6 +1,6 @@
 # "Jarvis" wake word: design
 
-Date: 2026-12-17 · Status: draft, waiting for owner approval
+Date: 2026-12-17 · Status: approved by the owner
 
 ## Intent and why
 
