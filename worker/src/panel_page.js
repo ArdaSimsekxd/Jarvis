@@ -1,3 +1,4 @@
+import { WAKE_DETECTOR } from "./uyandirma.js";
 import { PARTICLE_PAGES } from "./parcacik.js";
 import { GUN_SCRIPT, GUN_STYLE } from "./gun_paneli.js";
 import { BUS_CARD, BUS_STYLE } from "./bus_card.js";
@@ -1533,6 +1534,7 @@ ${GUN_STYLE}
   // ---------- panel: Jarvis'in altındaki gösterge ızgarası. Her hücre kendi bölümünü açar ----------
   // Değer değişince rakam bir kez titreşir (ekran tazelenmesi gibi); değişmeyen değer kıpırdamaz.
 ${PARTICLE_PAGES}
+${WAKE_DETECTOR}
   var lastData = null, KINDS = { tarih: "Tarih", hatirlatma: "Hatırlatma", fitness: "Fitness" };
   function put(id, text, cls) {
     var n = $(id), t = String(text), was = n.textContent;
