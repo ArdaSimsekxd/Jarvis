@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { handleMessage } from "../src/index.js";
 import {
-  AI_DOWN, HISTORY_KEY, PENDING_KEY, PLAN_SCHEMA, leakedAction, mailNumber, parsePlan, plannerPrompt, rescueAction, stopRescue, toSteps,
+  AI_DOWN, HISTORY_KEY, PENDING_KEY, PLAN_SCHEMA, converse, leakedAction, mailNumber, parsePlan, plannerPrompt, rescueAction, stopRescue, toSteps,
 } from "../src/brain.js";
 import { STATE_KEY } from "../src/fitness.js";
 import { MAIL_KEY, formatMails, listNumber, splitText, stems, trToMs } from "../src/logic.js";
@@ -202,11 +202,12 @@ test("işlem ve özel sorgu birlikteyken sonuçlar yeniden yazılmaz", async () 
 });
 
 test("işlem sonucu ve geçmiş doğrudan komuttan gelir", async () => {
+  // saati açık ilk istek kural yolundan kurulur, modele sorulmaz
   const ctx = fakeCtx([
-    plan([{ ad: "hatirlatma_ekle", tarih: "2026-11-15", saat: "14:00", metin: "dişçi" }]),
     plan([{ ad: "hatirlatma_ekle", tarih: "2026-11-15", metin: "dişçi" }]),
   ], NOW, ["Tamamdır, yarın **15:00**te dişçiyi hatırlatacağım."]);
   await handleMessage(msg("yarın 14'te dişçim var, hatırlat"), ctx);
+  assert.equal(ctx.asked.length, 0);
   assert.match(ctx.sent[0], /14:00.*hatırlatacağım/);
   assert.equal(ctx.talked.length, 0);
   assert.equal([...ctx.kv.store.keys()].filter((k) => k.startsWith("rem:")).length, 1);
@@ -775,4 +776,38 @@ test("geçmiş yazımı beklerken tanıma günlüğü ilerler, kayıt hatası ya
   assert.ok(logged);
   assert.equal(ctx.sent.length, 1);
   assert.match(ctx.sent[0], /Tavuk sote/);
+});
+
+test("hatırlatma: açık saatli istek modele sorulmadan kurulur", async () => {
+  const cases = [
+    ["yarın saat 9'da ilaç içmeyi hatırlat", "15.11.2026 09:00 ilaç iç"],
+    ["Yarın 14:30'da hocaya mail atmamı hatırlatır mısın", "15.11.2026 14:30 hocaya mail at"],
+    ["pazartesi 10'da kütüphaneye gitmeyi hatırlat", "16.11.2026 10:00 kütüphaneye git"],
+    ["saat 18'de çamaşırları toplamayı hatırlat", "14.11.2026 18:00 çamaşırları topla"],
+    ["20 dakika sonra çamaşırı asmamı hatırlat", "20 dk çamaşırı as"],
+    ["2 saat sonra su içmeyi hatırlat bana", "2 saat su iç"],
+  ];
+  for (const [msg, args] of cases) {
+    const ctx = fakeCtx([]), runs = [];
+    await converse(msg, ctx, async (c) => { runs.push(c); return "✅ Tamam"; });
+    assert.deepEqual(runs, [{ command: "hatirlat", args }], msg);
+    assert.equal(ctx.asked.length, 0, msg);
+  }
+});
+
+test("hatırlatma: belirsiz ya da başka anlamdaki istekler kurala girmez", async () => {
+  // "3'te" sabah mı öğleden sonra mı belli değil; "neydi hatırlat" hafıza sorusu
+  for (const msg of ["yarın 3'te ders çalışmayı hatırlat", "dün ne konuştuğumuzu hatırlat", "geçen hafta 10'da ne yaptım hatırlat"]) {
+    const ctx = fakeCtx([plan([])]), runs = [];
+    await converse(msg, ctx, async (c) => { runs.push(c); return "tamam"; });
+    assert.ok(!runs.some((c) => c.command === "hatirlat"), msg);
+    assert.equal(ctx.asked.length >= 1, true, msg);
+  }
+});
+
+test("hatırlatma: hiçbir şey kurulmadıysa sohbet modeli 'uyaracağım' diyemez", async () => {
+  const ctx = fakeCtx([plan([{ ad: "hava", tarih: "2026-11-15" }])], NOW, ["Anlaşıldı efendim, yarın sabah 10:00'da su içmeniz için sizi uyaracağım."]);
+  const out = await converse("yarın sabah su içmeyi hatırlat", ctx, async () => "☀️ Yarın 12°C, güneşli");
+  assert.ok(out.every((t) => !/uyaraca/.test(String(t))), JSON.stringify(out));
+  assert.match(String(out[0]), /işlem yapmadım/);
 });

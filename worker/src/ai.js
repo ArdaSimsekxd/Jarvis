@@ -37,16 +37,9 @@ export const isQuotaError = (err) => /\b3036\b|daily free allocation/i.test(Stri
 // JSON kalıbıyla sorar; model kalıbı tutturamazsa kalıpsız bir kez daha sorar.
 export async function askJson(ctx, messages, schema, maxTokens) {
   try {
-    const out = await ask(ctx, messages, { schema, maxTokens });
-    // object: model şemaya uydu; string: şema yok sayıldı, model serbest yazdı. İçerik loglanmaz.
-    console.log("JSON şemalı cevabın türü:", typeof out);
-    return out;
+    return await ask(ctx, messages, { schema, maxTokens });
   } catch (err) {
     if (isQuotaError(err)) throw err;
-    // Canlıda hangi yolun çalıştığı görülsün diye; hata metni loglanmaz, içinde kullanıcı mesajı olabilir
-    const text = String(err?.message ?? "");
-    const why = text.match(/\b\d{4}\b/)?.[0] ?? (/zaman aşımı/.test(text) ? "zaman aşımı" : /boş cevap/.test(text) ? "boş cevap" : "başka hata");
-    console.warn("JSON şeması kullanılamadı, şemasız soruldu:", why);
     return ask(ctx, messages, { maxTokens });
   }
 }

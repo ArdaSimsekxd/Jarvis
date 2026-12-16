@@ -6,7 +6,7 @@ import { learnedRead, noteMiss } from "./hatalar.js";
 import { noteTurn } from "./tanima.js";
 import { ask, askJson, looseJson } from "./ai.js";
 import { mentionedLine, mentionedStop, splitLine, stopCode } from "./bus.js";
-import { PENDING_KEY, WEEKDAYS, WEEKDAY_KEYS, dateKey, esc, fmtDateTime, listNumber, plain, stems, trParts, trToMs } from "./logic.js";
+import { PENDING_KEY, WEEKDAYS, WEEKDAY_KEYS, dateKey, esc, fmtDateTime, listNumber, parseDay, plain, stems, trParts, trToMs } from "./logic.js";
 import { confirmMove, cancelDays, fitnessRequest, loadState } from "./fitness.js";
 import { loadMemory, matchNotes, noteCaption, noteData, noteLine, pickNotes } from "./memory.js";
 import { DISTRICTS } from "./pharmacy.js";
@@ -399,6 +399,35 @@ function parseIsoDay(value) {
   if (!m) return null;
   const ms = trToMs(+m[1], +m[2], +m[3]);
   return dateKey(ms) === value ? ms : null;   // 2026-02-31 gibi tarihleri ele
+}
+
+// Saati açık hatırlatma istekleri modele sorulmaz: şemalı planlayıcı bunları "hava"ya çevirebiliyor (eval: hat-01).
+// Belirsiz olanlar (dakikasız 1-7 arası saat, sabah/akşam, geçmiş zaman) planlayıcıya kalır.
+const REMIND_END = /(?:\s+bana)?\s+hatırlat(?:ır mısın|abilir misin|ırsın)?(?:\s+bana)?[.!?\s]*$/;
+const REMIND_DAY = "bugün|yarın|pazartesi|salı|çarşamba|perşembe|cuma|cumartesi|pazar";
+export function reminderRequest(message, nowMs) {
+  const low = String(message ?? "").toLocaleLowerCase("tr").replace(/[’`]/g, "'").replace(/\s+/g, " ").trim();
+  if (!REMIND_END.test(low)) return null;
+  const head = low.replace(REMIND_END, "");
+  const what = (rest) => {
+    if (/(?:^| )(?:ne|neydi|dun|gecen)(?: |$)/.test(plain(rest))) return "";
+    const words = rest.split(" ");
+    const last = words.at(-1).replace(/m[ae](?:y[ıi]|m[ıi]|n[ıi]|s[ıi]n[ıi])$/, "");
+    if (last.length >= 2) words[words.length - 1] = last;
+    return words.join(" ").replace(/[,;:]+$/, "").trim();
+  };
+  const rel = /^(\d{1,3}) ?(dakika|dk|saat) sonra (.+)$/.exec(head);
+  if (rel) {
+    const text = what(rel[3]);
+    return +rel[1] >= 1 && text ? `${+rel[1]} ${rel[2] === "saat" ? "saat" : "dk"} ${text}` : null;
+  }
+  const abs = new RegExp(`^(?:(${REMIND_DAY}) )?(?:saat )?(\\d{1,2})(?:[:.](\\d{2}))? ?'?(?:da|de|ta|te) (.+)$`).exec(head);
+  if (!abs) return null;
+  const h = +abs[2], m = abs[3] ? +abs[3] : 0, text = what(abs[4]);
+  if (!text || h > 23 || m > 59 || (!abs[3] && h < 8)) return null;
+  const day = parseDay(abs[1] ?? "", nowMs);
+  if (day === null || day + (h * 60 + m) * 60000 <= nowMs) return null;
+  return `${dayArg(day)} ${two(h)}:${two(m)} ${text}`;
 }
 
 function dayArg(ms) {
@@ -856,7 +885,7 @@ function taskTitle(step, index, count) {
 // İşlem çalışmadığında iki modelden gelen başarı iddialarını da engelle.
 function unsupportedClaim(message, answer, advice = false) {
   const topic = /\b(?:hatirlat\w*|not\w*|hafiza\w*|randevu\w*|fitness|rezervasyon\w*|aklimda\w*|kaydet\w*|takvim\w*|iptal|sil)\b/;
-  const claim = /\b(?:kurdum|kuruldu|kaydettim|kaydedildi|hatirlatacagim|hatirlatici ayarladim|sildim|silindi|ekledim|eklendi|ayarladim|ayarlandi|iptal ettim|iptal edildi|not aldim|randevu\w* aldim|rezervasyon\w* yaptim)\b/;
+  const claim = /\b(?:kurdum|kuruldu|kaydettim|kaydedildi|hatirlatacagim|hatirlatirim|uyaracagim|uyaririm|haber verecegim|hatirlatici ayarladim|sildim|silindi|ekledim|eklendi|ayarladim|ayarlandi|iptal ettim|iptal edildi|not aldim|randevu\w* aldim|rezervasyon\w* yaptim)\b/;
   return (advice || topic.test(plain(message))) && claim.test(plain(answer).replace(/[*_]/g, ""));
 }
 
@@ -913,6 +942,14 @@ export async function converse(input, ctx, run, { context = "", quiet = false, s
       return [await askConfirm(ctx, { fitnessDays: fitness.days, args: fitness.args, label: fitness.label })];
     }
     return [await run({ command: "fitness", args: fitness.args })];
+  }
+  const reminder = !context && !skip.includes("hatirlatma_ekle") && reminderRequest(message, ctx.now);
+  if (reminder) {
+    // geçmişe girer: "onu 15'e al" gibi devam cümleleri anlaşılsın
+    const answer = await run({ command: "hatirlat", args: reminder });
+    const stored = await readJson(ctx.kv, HISTORY_KEY);
+    await remember(ctx, Array.isArray(stored) ? stored : [], message, answer);
+    return [answer];
   }
   const numbered = !context && /^(\d{1,2}\.?(?:(?: ve |, ?)\d{1,2}\.?)+) (?:numarali )?hatirlatma(?:lari|larimi|yi) sil[.!?]*$/.exec(text);
   if (numbered) return [await confirmReminders(ctx, numbered[1].match(/\d+/g))];
@@ -1091,10 +1128,15 @@ export async function converse(input, ctx, run, { context = "", quiet = false, s
     }
   }
 
-  const spoken = ran && onlyReads && !done.length ? await speakResults(ctx, {
+  let spoken = ran && onlyReads && !done.length ? await speakResults(ctx, {
     message, done: done.map(stripTags), data: reads.map(stripTags), elsewhere,
     history, persona: persona ? PERSONA : "", started,
   }) : "";
+  // Yalnızca bilgi okundu; anlatım "hatırlatacağım" diyorsa yalan olur (eval: hatırlatma isteği "hava"ya gitti)
+  if (spoken && unsupportedClaim(message, spoken)) {
+    spoken = "";
+    done.unshift("Bu mesajla işlem yapmadım. İstediğin işlemi ve ayrıntılarını tekrar yazar mısın?");
+  }
   const parts = spoken ? chatParts(spoken) : [];
   if (spoken) {
     if (reads.length) for (const part of parts) hidden.add(part);   // okunan veriye (mail, Canvas) dayanıyor: geçmişe girmez
