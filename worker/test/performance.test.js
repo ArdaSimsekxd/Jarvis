@@ -74,6 +74,23 @@ test("JSON şema hatası tekrar denenir, kota hatası tekrar denenmez", async ()
   assert.equal(await askJson(ctx, [], {}, 5), "ok");
 });
 
+test("JSON şema reddedilince yalnız hata türü loglanır, mesaj içeriği loglanmaz", async t => {
+  const warn = t.mock.method(console, "warn", () => {});
+  const ctx = { ai: { chat: async (_, opts) => { if (opts.schema) throw new Error("5021: gizli kullanıcı mesajı"); return "ok"; } } };
+  await askJson(ctx, [{ role: "user", content: "gizli kullanıcı mesajı" }], {}, 5);
+  ctx.ai.chat = async (_, opts) => (opts.schema ? "" : "ok");
+  await askJson(ctx, [], {}, 5);
+  ctx.ai.chat = async (_, opts) => { if (opts.schema) throw new Error("zaman aşımı"); return "ok"; };
+  await askJson(ctx, [], {}, 5);
+  const lines = warn.mock.calls.map(c => c.arguments.join(" "));
+  assert.deepEqual(lines, [
+    "JSON şeması kullanılamadı, şemasız soruldu: 5021",
+    "JSON şeması kullanılamadı, şemasız soruldu: boş cevap",
+    "JSON şeması kullanılamadı, şemasız soruldu: zaman aşımı",
+  ]);
+  assert.ok(lines.every(l => !l.includes("gizli")));
+});
+
 test("fotoğrafta günlük kota bittiğinde yedek model çağrılmaz", async t => {
   let calls = 0;
   const sent = [];
