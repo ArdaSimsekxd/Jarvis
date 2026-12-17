@@ -1631,10 +1631,10 @@ test("panel: uyandırma modeli KV'den gelir", async () => {
 
 const WAKE_FIXTURE = JSON.parse(fs.readFileSync(new URL("./fixtures/uyandirma.json", import.meta.url), "utf8")).model;
 
-async function wakePage({ model = WAKE_FIXTURE, hover = true, ctxState = "running" } = {}) {
+async function wakePage({ model = WAKE_FIXTURE, hover = true, ctxState = "running", defer = false } = {}) {
   const { ctx } = panelCtx();
   if (model) await ctx.kv.put(WAKE_KEY, JSON.stringify(model));
-  const fetched = [], urls = [], media = [], contexts = [];
+  const fetched = [], urls = [], media = [], contexts = [], streams = [], pending = [];
   class AudioContext {
     constructor(opts) { this.opts = opts; this.state = ctxState; this.nodes = []; this.resumed = 0; this.destination = {}; contexts.push(this); }
     createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
@@ -1642,7 +1642,12 @@ async function wakePage({ model = WAKE_FIXTURE, hover = true, ctxState = "runnin
     resume() { this.resumed += 1; return Promise.resolve(); }
     close() { this.closed = true; return Promise.resolve(); }
   }
-  const navigator = { userAgent: "Mozilla/5.0 (Windows NT 10.0)", mediaDevices: { getUserMedia: async (c) => { media.push(c); return { getTracks: () => [{ stop() {} }] }; } } };
+  const navigator = { userAgent: "Mozilla/5.0 (Windows NT 10.0)", mediaDevices: { getUserMedia: (c) => {
+    media.push(c);
+    const track = { stopped: 0, stop() { track.stopped += 1; } }, st = { track, getTracks: () => [track] };
+    streams.push(st);
+    return defer ? new Promise((r) => pending.push(() => r(st))) : Promise.resolve(st);
+  } } };
   const docListeners = {};
   const page = runPage({
     stored: "dogru-anahtar",
@@ -1660,7 +1665,7 @@ async function wakePage({ model = WAKE_FIXTURE, hover = true, ctxState = "runnin
     const c = contexts.find((x) => x.opts?.sampleRate === 16000);
     for (let i = 0; i < n; i += 1) c.nodes[0].onaudioprocess({ inputBuffer: { getChannelData: () => new Float32Array(2048).fill(0.01) } });
   };
-  return { page, fire, feed, fetched, urls, media, contexts };
+  return { page, fire, feed, fetched, urls, media, contexts, streams, pending };
 }
 
 test("uyandırma: model yoksa düğme gizli", async () => {
@@ -1726,4 +1731,18 @@ test("uyandırma: yanlış uyanma kaydı ağa gitmez", async () => {
   w.fire("wakeWrong", "click");
   assert.equal(w.fetched.length, calls, "ağ çağrısı yok");
   assert.equal(w.urls.length, urls + 1, "tek nesne adresi");
+});
+
+test("uyandırma: hızlı aç-kapa mikrofonu açık bırakmaz", async () => {
+  const w = await wakePage({ defer: true });
+  w.fire("wakeBtn", "click");   // aç
+  w.fire("wakeBtn", "click");   // kapa
+  w.fire("wakeBtn", "click");   // yeniden aç
+  assert.equal(w.pending.length, 2, "iki izin isteği askıda (ilk aç ve yeniden aç)");
+  w.pending.forEach((r) => r());
+  await settle();
+  const live = w.streams.filter((s) => s.track.stopped === 0);
+  assert.equal(live.length, 1, "tek canlı akış");
+  assert.equal(live[0], w.streams.at(-1), "canlı olan son istek");
+  assert.equal(w.contexts.filter((c) => !c.closed).length, 1, "tek açık ses bağlamı");
 });

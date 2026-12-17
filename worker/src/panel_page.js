@@ -2983,11 +2983,11 @@ ${BUS_CARD}
   bargeLabel();
   // ---------- uyandırma sözü: masaüstünde açık sekmede "Jarvis" denince konuşma modu başlar; ses tarayıcıdan çıkmaz ----------
   var UY = "jarvis-uyandirma", uyOn = false, uyTried = false, uyDet = null, uyKeep = [], uyKeepN = 0, uyClip = null, uyTimer = null;
-  var uyStream = null, uyAc = null, uyProc = null, uyResume = null;
+  var uyStream = null, uyAc = null, uyProc = null, uyResume = null, uyGen = 0;
   function uyLabel() { $("wakeBtn").textContent = "Uyandırma sözü: " + (uyOn ? "açık" : "kapalı"); }
   function uyHideWrong() { clearTimeout(uyTimer); $("wakeWrong").hidden = true; }
   function uyStop() {
-    uyOn = false; uyLabel(); uyHideWrong();
+    uyOn = false; uyGen++; uyLabel(); uyHideWrong();
     if (uyResume) { document.removeEventListener("pointerdown", uyResume); document.removeEventListener("keydown", uyResume); uyResume = null; }
     try { if (uyProc) { uyProc.onaudioprocess = null; uyProc.disconnect(); } } catch (e) {}
     try { if (uyStream) uyStream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
@@ -3009,9 +3009,10 @@ ${BUS_CARD}
     uyTimer = setTimeout(uyHideWrong, 10000);
   }
   function uyStart() {
+    var my = ++uyGen;   // hızlı aç-kapa-aç: eski isteğin akışı geç gelirse bırakılır
     uyOn = true; uyLabel();
     navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } }).then(function (stream) {
-      if (!uyOn) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
+      if (my !== uyGen || !uyOn) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
       var AC = window.AudioContext || window.webkitAudioContext;
       uyStream = stream;
       uyAc = new AC({ sampleRate: 16000 });
@@ -3030,6 +3031,7 @@ ${BUS_CARD}
         document.addEventListener("keydown", uyResume);
       }
     }).catch(function () {
+      if (my !== uyGen) return;
       uyStop();
       try { localStorage.setItem(UY, "0"); } catch (e) {}
       note("Uyandırma sözü için mikrofon izni gerekli.");
