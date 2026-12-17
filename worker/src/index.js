@@ -897,6 +897,7 @@ function context(env, now = Date.now(), origin = null) {
       see: (fileId) => see(env, fileId),
     } : null,
     quota: env.AI && env.PC ? async () => (await pcCall(env, "aiget")).state ?? null : null,
+    problem: env.PC ? (item) => pcCall(env, "sorun", item) : null,
     tgFile: (fileId, maxBytes) => telegramFile(env, fileId, maxBytes),
     fetchMenu: () => fetchMenu(env, read),
     dispatch: env.GH_TOKEN && env.GITHUB_REPO ? (job) => dispatchWorkflow(env, job) : null,
