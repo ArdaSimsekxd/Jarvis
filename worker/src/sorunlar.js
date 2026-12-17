@@ -30,3 +30,22 @@ export async function noteProblem(ctx, item) {
     console.error("sorun kaydedilemedi", err?.message);
   }
 }
+
+const digest = async (text) => new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
+
+// İki anahtar özetlenip bayt bayt karşılaştırılır: uzunluk ve süre anahtardan bilgi sızdırmaz.
+async function sameKey(given, real) {
+  const [a, b] = await Promise.all([digest(given), digest(real)]);
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 1) diff |= a[i] ^ b[i];
+  return diff === 0;
+}
+
+// GET /sorunlar?since=<ms>: günlük Claude görevi okur. Yalnız SORUN_KEY ile açılır; panel anahtarı burada geçmez.
+export async function serveProblems(request, env, read) {
+  if (!env.SORUN_KEY || !env.PC) return new Response("Not found", { status: 404 });
+  if (request.method !== "GET") return new Response("Method not allowed", { status: 405 });
+  if (!(await sameKey(request.headers.get("Authorization") ?? "", `Bearer ${env.SORUN_KEY}`))) return new Response("Unauthorized", { status: 401 });
+  const since = Number(new URL(request.url).searchParams.get("since")) || 0;
+  return Response.json(await read(since));
+}

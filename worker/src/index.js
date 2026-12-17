@@ -28,6 +28,7 @@ import { busIntent, busLocation, cmdOtobus, crawlBus } from "./bus.js";
 import { cmdTramvay, crawlTram } from "./tram.js";
 import { selfCheck } from "./saglik.js";
 import { cmdHatalar } from "./hatalar.js";
+import { serveProblems } from "./sorunlar.js";
 import { cmdAklimda } from "./aklimda.js";
 import { MAX_ANI_BYTES, aniCaption, cmdAni, loadAni, saveAni, savedText } from "./ani.js";
 import { checkNotifications, checkPushDevices, cmdDurum, lastRun } from "./durum.js";
@@ -961,6 +962,8 @@ export default {
       if (url.pathname === "/pc/connect") headers.set(WHERE_HEADER, encodeURIComponent(JSON.stringify(placeOf(request))));
       return env.PC.get(env.PC.idFromName("pc")).fetch(new Request(request, { headers }));
     }
+    // Sorun listesi: yalnız SORUN_KEY ile okunur (günlük Claude görevi, sorunlar.js)
+    if (url.pathname === "/sorunlar") return serveProblems(request, env, (since) => pcCall(env, "sorunlar", { since }));
     // Panel kapalıysa (wrangler.toml: PANEL = "kapali") sayfa, veri ve canlı bağlantı yerine kısa bir not döner
     if (panelClosed(env) && (url.pathname === "/panel" || url.pathname.startsWith("/panel/"))) return closedPanel(url.pathname);
     // Jarvis paneli: sayfa herkese açık ama boş; veriler yalnızca gizli anahtarla okunur

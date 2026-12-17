@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { PROBLEM_DAYS, PROBLEM_MAX, addProblem, noteProblem, problemsSince } from "../src/sorunlar.js";
+import { PROBLEM_DAYS, PROBLEM_MAX, addProblem, noteProblem, problemsSince, serveProblems } from "../src/sorunlar.js";
 
 const DAY = 86400000;
 
@@ -46,4 +46,37 @@ test("noteProblem: kayıt hata verirse sessiz kalır", async () => {
   assert.deepEqual(seen, [{ kind: "miss" }]);
   assert.equal(await noteProblem({ problem: async () => { throw new Error("yok"); } }, { kind: "miss" }), undefined);
   assert.equal(await noteProblem({}, { kind: "miss" }), undefined);
+});
+
+const KEY = "anahtar-123456";
+const env = { SORUN_KEY: KEY, PC: {} };
+const req = (path = "/sorunlar", { method = "GET", key = KEY } = {}) =>
+  new Request(`https://j.example${path}`, { method, headers: key == null ? {} : { Authorization: `Bearer ${key}` } });
+const reader = (seen = []) => async (since) => { seen.push(since); return { items: [{ at: 9, kind: "miss" }] }; };
+
+test("/sorunlar: anahtar yoksa 404", async () => {
+  assert.equal((await serveProblems(req(), { PC: {} }, reader())).status, 404);
+  assert.equal((await serveProblems(req(), { SORUN_KEY: KEY }, reader())).status, 404);
+});
+
+test("/sorunlar: yanlış, eksik ya da farklı uzunlukta anahtar 401", async () => {
+  for (const key of ["anahtar-123457", null, "a"]) assert.equal((await serveProblems(req("/sorunlar", { key }), env, reader())).status, 401, String(key));
+});
+
+test("/sorunlar: POST 405", async () => {
+  assert.equal((await serveProblems(req("/sorunlar", { method: "POST" }), env, reader())).status, 405);
+});
+
+test("/sorunlar: doğru anahtarla liste döner", async () => {
+  const seen = [];
+  const res = await serveProblems(req("/sorunlar?since=7"), env, reader(seen));
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { items: [{ at: 9, kind: "miss" }] });
+  assert.deepEqual(seen, [7]);
+});
+
+test("/sorunlar: since sayı değilse 0", async () => {
+  const seen = [];
+  await serveProblems(req("/sorunlar?since=abc"), env, reader(seen));
+  assert.deepEqual(seen, [0]);
 });
