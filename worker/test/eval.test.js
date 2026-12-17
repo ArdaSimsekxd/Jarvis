@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { AI_DOWN } from "../src/brain.js";
-import { compareRuns, matchValue, parseCases, scoreCase, summarize } from "../eval/lib.js";
+import { compareRuns, matchValue, modelTable, parseCases, scoreCase, summarize } from "../eval/lib.js";
 
 test("değerlendirme: vaka dosyası satır numarasıyla hata verir", () => {
   assert.throws(() => parseCases('{"id":"a","cat":"x","msg":"m","expect":{}}\n{bozuk', "c.jsonl"), /c\.jsonl:2:/);
@@ -174,4 +174,31 @@ test("değerlendirme: 3036 kodu metinde olmasa da kota hatası sayılır", async
   const m = model(f.fn);
   await assert.rejects(m.run("@cf/x", input), /3036/);
   assert.equal(m.stopped, true);
+});
+
+test("değerlendirme: önbellekteki cevap ilk gecikmeyi ve maliyeti taşır, bütçeyi harcamaz", async () => {
+  const f = stubFetch({ body: okBody() });
+  const dir = mkdtempSync(join(tmpdir(), "jeval-"));
+  const m1 = makeModel({ accountId: ACCOUNT, token: TOKEN, cacheDir: dir, maxCalls: 30, fetchFn: f.fn });
+  await m1.run("@cf/x", input);
+  const first = m1.take();
+  const m2 = makeModel({ accountId: ACCOUNT, token: TOKEN, cacheDir: dir, maxCalls: 0, fetchFn: f.fn });
+  await m2.run("@cf/x", input);
+  const again = m2.take();
+  assert.deepEqual(again.ms, first.ms);
+  assert.equal(again.neurons, first.neurons);
+  assert.ok(again.neurons > 0);
+  assert.deepEqual([m2.calls, m2.neurons, f.calls.length], [0, 0, 1]);
+});
+
+test("değerlendirme: model tablosu her modelin en yeni çalıştırmasını başarıya göre sıralar", () => {
+  const r = (outcome) => ({ id: outcome, cat: "x", outcome, ms: [100], neurons: 40 });
+  const t = modelTable([
+    { model: "@cf/a", at: "2026-12-16", results: [r("pass"), r("pass")] },
+    { model: "@cf/a", at: "2026-12-17", results: [r("pass"), r("extra")] },
+    { model: "@cf/b", at: "2026-12-17", results: [r("pass"), r("pass")] },
+  ]).split("\n");
+  assert.equal(t.length, 4);
+  assert.match(t[2], /^\| b \| %100 \(2\/2\) /);
+  assert.match(t[3], /^\| a \| %50 \(1\/2\) \| 0 \| 0 \| 1 \| 0 \| 0 \| 100 \| 40 \|$/);
 });

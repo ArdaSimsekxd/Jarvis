@@ -29,7 +29,11 @@ export function makeModel({ accountId, token, cacheDir, maxCalls, fetchFn = fetc
     async run(model, input) {
       const file = join(cacheDir, createHash("sha256").update(model + "\n" + JSON.stringify(input)).digest("hex") + ".json");
       try {
-        return JSON.parse(readFileSync(file, "utf8")).result;
+        const hit = JSON.parse(readFileSync(file, "utf8"));
+        // Önbellekteki cevap ilk çağrının ölçülen gecikmesini ve maliyetini taşır; kotaya ve bütçeye sayılmaz
+        if (typeof hit.ms === "number") ms.push(hit.ms);
+        neurons += callNeurons(model, input, hit.result);
+        return hit.result;
       } catch {}   // yok ya da bozuk: yeniden iste
       if (m.calls >= m.maxCalls) {   // bütçe yalnız yeni çağrıyı durdurur; önbellekteki vakalar bedava
         skip = true;

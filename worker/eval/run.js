@@ -66,8 +66,8 @@ async function main() {
     console.log(`\n✗ ${r.id} (${r.outcome})\n  mesaj:    ${c.msg}\n  beklenen: ${JSON.stringify(c.expect)}\n  çıkan:    ${got(r)}`);
   }
 
-  console.log(`\nortanca gecikme: ${s.medianMs === null ? "-" : `${Math.round(s.medianMs)} ms`} (önbellekten gelenler hariç)`);
-  console.log(`yeni çağrı: ${model.calls}, tahmini harcama: ${Math.round(model.neurons)} neuron`);
+  console.log(`\nortanca gecikme: ${s.medianMs === null ? "-" : `${Math.round(s.medianMs)} ms`}`);
+  console.log(`yeni çağrı: ${model.calls}, bugünkü harcama: ${Math.round(model.neurons)} neuron (vaka başına maliyet: ${s.ran ? Math.round(s.neurons / s.ran) : "-"})`);
   console.log(`kalan kota tahmini: ${Math.round(DAILY_NEURONS - model.neurons)} neuron (Jarvis'in bugünkü kullanımı hariç)`);
   if (s.skipped) console.log(`atlanan vaka: ${s.skipped}${model.stopped ? " (günlük kota doldu, 03:00'te yenilenir)" : " (çağrı bütçesi doldu; yarın tekrar çalıştır, önbellekteki vakalar bedava)"}`);
 

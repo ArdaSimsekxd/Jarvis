@@ -83,6 +83,26 @@ export function summarize(results) {
   return { total: results.length, ran, pass, skipped: results.length - ran, byCat, byOutcome, medianMs: median(ms), neurons };
 }
 
+// Modelleri yan yana koyan markdown tablo. Aynı modelin birden çok çalıştırması varsa en yenisi alınır.
+export function modelTable(runs) {
+  const latest = new Map();
+  for (const r of runs) if (!latest.has(r.model) || latest.get(r.model).at < r.at) latest.set(r.model, r);
+  const rows = [...latest.values()].map((r) => ({ model: r.model, s: summarize(r.results) }))
+    .sort((a, b) => (rate(b.s) ?? -1) - (rate(a.s) ?? -1));
+  const n = (s, k) => s.byOutcome[k] ?? 0;
+  const lines = [
+    "| model | geçti | yanlış komut | kaçırdı | uydurma aksiyon | yanlış onay | hata | ortanca ms | neuron/vaka |",
+    "|---|---|---|---|---|---|---|---|---|",
+  ];
+  for (const { model, s } of rows) {
+    const pct = s.ran ? `%${Math.round((100 * s.pass) / s.ran)} (${s.pass}/${s.ran})` : "-";
+    const ms = s.medianMs === null ? "-" : Math.round(s.medianMs);
+    const cost = s.ran ? Math.round(s.neurons / s.ran) : "-";
+    lines.push(`| ${model.replace(/^@cf\//, "")} | ${pct} | ${n(s, "wrong")} | ${n(s, "missed")} | ${n(s, "extra")} | ${n(s, "bad-confirm")} | ${n(s, "error")} | ${ms} | ${cost} |`);
+  }
+  return lines.join("\n");
+}
+
 const rate = (s) => (s.ran ? s.pass / s.ran : null);
 const catRate = (c) => (c?.n ? c.pass / c.n : null);
 
