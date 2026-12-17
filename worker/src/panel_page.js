@@ -2997,7 +2997,7 @@ ${BUS_CARD}
   }
   function uyFeed(ev) {
     // Konuşma, kayıt, okuma ya da gizli sekme sürerken dinlenmez (Jarvis'in kendi sesi ve sohbet tetiklemesin)
-    if (rec || convo || voiceBusy || document.hidden || document.body.classList.contains("j-speak")) { uyDet.reset(); return; }
+    if (rec || convo || voiceBusy || document.hidden || document.body.classList.contains("j-speak")) { uyDet.reset(); uyKeep = []; uyKeepN = 0; return; }
     var c = new Float32Array(ev.inputBuffer.getChannelData(0));
     uyKeep.push(c); uyKeepN += c.length;
     while (uyKeep.length > 1 && uyKeepN - uyKeep[0].length >= 48000) uyKeepN -= uyKeep.shift().length;
@@ -3030,11 +3030,13 @@ ${BUS_CARD}
         document.addEventListener("pointerdown", uyResume);
         document.addEventListener("keydown", uyResume);
       }
-    }).catch(function () {
+    }).catch(function (e) {
       if (my !== uyGen) return;
       uyStop();
-      try { localStorage.setItem(UY, "0"); } catch (e) {}
-      note("Uyandırma sözü için mikrofon izni gerekli.");
+      if (e && e.name === "NotAllowedError") {
+        try { localStorage.setItem(UY, "0"); } catch (x) {}
+        note("Uyandırma sözü için mikrofon izni gerekli.");
+      } else note("Uyandırma sözü başlatılamadı (" + ((e && e.name) || "bilinmeyen hata") + ").");
     });
   }
   $("wakeBtn").addEventListener("click", function () {
@@ -3044,6 +3046,7 @@ ${BUS_CARD}
   $("wakeWrong").addEventListener("click", function () {
     var clip = uyClip;
     uyHideWrong();
+    if (convo) endConvo("");   // yanlışlıkla başlayan konuşma sürmesin
     if (!clip) return;
     // Kayıt yalnızca bu cihaza iner; sunucuya gitmez
     var a = document.createElement("a"), u = URL.createObjectURL(wav(clip, 16000));

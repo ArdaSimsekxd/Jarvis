@@ -1631,7 +1631,7 @@ test("panel: uyandırma modeli KV'den gelir", async () => {
 
 const WAKE_FIXTURE = JSON.parse(fs.readFileSync(new URL("./fixtures/uyandirma.json", import.meta.url), "utf8")).model;
 
-async function wakePage({ model = WAKE_FIXTURE, hover = true, ctxState = "running", defer = false } = {}) {
+async function wakePage({ model = WAKE_FIXTURE, hover = true, ctxState = "running", defer = false, reject = null } = {}) {
   const { ctx } = panelCtx();
   if (model) await ctx.kv.put(WAKE_KEY, JSON.stringify(model));
   const fetched = [], urls = [], media = [], contexts = [], streams = [], pending = [];
@@ -1644,6 +1644,7 @@ async function wakePage({ model = WAKE_FIXTURE, hover = true, ctxState = "runnin
   }
   const navigator = { userAgent: "Mozilla/5.0 (Windows NT 10.0)", mediaDevices: { getUserMedia: (c) => {
     media.push(c);
+    if (reject) return Promise.reject(reject);
     const track = { stopped: 0, stop() { track.stopped += 1; } }, st = { track, getTracks: () => [track] };
     streams.push(st);
     return defer ? new Promise((r) => pending.push(() => r(st))) : Promise.resolve(st);
@@ -1661,9 +1662,9 @@ async function wakePage({ model = WAKE_FIXTURE, hover = true, ctxState = "runnin
   await settle(); await settle();
   const fire = (id, type, ev = {}) => (page.el(id).listeners[type] ?? []).forEach((fn) => fn({ preventDefault() {}, ...ev }));
   // Dinleyicinin kendi 16 kHz bağlamına n parça (2048 örnek) ses verir
-  const feed = (n) => {
+  const feed = (n, v = 0.01) => {
     const c = contexts.find((x) => x.opts?.sampleRate === 16000);
-    for (let i = 0; i < n; i += 1) c.nodes[0].onaudioprocess({ inputBuffer: { getChannelData: () => new Float32Array(2048).fill(0.01) } });
+    for (let i = 0; i < n; i += 1) c.nodes[0].onaudioprocess({ inputBuffer: { getChannelData: () => new Float32Array(2048).fill(v) } });
   };
   return { page, fire, feed, fetched, urls, media, contexts, streams, pending };
 }
@@ -1731,6 +1732,39 @@ test("uyandırma: yanlış uyanma kaydı ağa gitmez", async () => {
   w.fire("wakeWrong", "click");
   assert.equal(w.fetched.length, calls, "ağ çağrısı yok");
   assert.equal(w.urls.length, urls + 1, "tek nesne adresi");
+  assert.equal(w.media.length, 2, "uyandıran söz konuşmayı başlatmıştı");
+  await settle();
+  assert.equal(w.page.el("wakeWrong").hidden, true);
+  w.feed(10);   // konuşma kapandıysa dinleme yeniden tetikler; açık kalsaydı atlanırdı
+  await settle();
+  assert.equal(w.media.length, 3, "yanlış uyandı konuşmayı kapattı");
+});
+
+test("uyandırma: yanlış uyanma kaydı eski sesi taşımaz", async () => {
+  const w = await wakePage({ model: { ...WAKE_FIXTURE, threshold: -1e9 } });
+  w.fire("wakeBtn", "click");
+  await settle();
+  w.feed(10, 0.01);                // A: gerçek "Jarvis"
+  await settle();
+  w.feed(5, 0.01);                 // konuşma sürerken: atlanır
+  w.fire("mic", "pointerdown");    // konuşma biter
+  await settle();
+  w.feed(10, 0.02);                // B: sonraki sahte uyanma
+  await settle();
+  w.fire("wakeWrong", "click");
+  const b = w.urls.at(-1), v = new Int16Array(await b.arrayBuffer(), 44);
+  assert.ok(v.length > 0);
+  assert.ok(v.every((x) => Math.abs(x - 655) <= 1), "yalnızca B örnekleri");
+});
+
+test("uyandırma: mikrofon izni dışındaki hata ayarı kapatmaz", async () => {
+  const w = await wakePage({ reject: Object.assign(new Error("x"), { name: "NotFoundError" }) });
+  w.fire("wakeBtn", "click");
+  await settle();
+  assert.equal(w.page.store.get("jarvis-uyandirma"), "1", "ayar korunur");
+  assert.equal(w.page.el("wakeBtn").textContent, "Uyandırma sözü: kapalı");
+  assert.match(w.page.el("micState").textContent, /NotFoundError/);
+  assert.doesNotMatch(w.page.el("micState").textContent, /izni gerekli/);
 });
 
 test("uyandırma: hızlı aç-kapa mikrofonu açık bırakmaz", async () => {
