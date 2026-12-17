@@ -40,3 +40,16 @@ Her satır bir vaka:
 3. Tekrar çalıştır, sonra iki sonucu karşılaştır: `node eval/compare.js eval/results/eski.json eval/results/yeni.json`
 
 Başka bir modeli denemek için: `node eval/run.js --model @cf/google/gemma-4-26b-a4b-it`
+
+## Modelleri karşılaştırma
+
+Aynı vakaları birkaç modelde çalıştır, sonra hepsini tek tabloda gör:
+
+```powershell
+foreach ($m in "@cf/meta/llama-3.3-70b-instruct-fp8-fast", "@cf/google/gemma-4-26b-a4b-it", "@cf/qwen/qwen3-30b-a3b-fp8", "@cf/openai/gpt-oss-20b", "@cf/zai-org/glm-4.7-flash") { node eval/run.js --model $m --max-calls 40 }
+node eval/table.js (Get-ChildItem eval/results/*.json).FullName
+```
+
+Tablo her modelin en yeni çalıştırmasını alır. Sütunlar: geçen vaka oranı, yanlış komut, eksik komut, istenmeyen fazladan komut (uydurma aksiyon), yanlış onay, hata, ortanca gecikme ve vaka başına tahmini neuron. Önbellekten gelen cevaplar ilk çağrının gecikmesini ve maliyetini taşır, kotadan yemez.
+
+Ücretsiz kota günde 10.000 neuron ve Jarvis de aynı kotayı kullanır. 70B gibi pahalı modelleri ayrı günlere böl. Hata sütunu doluysa model JSON şemasını desteklemiyor olabilir. Yeni bir modeli denerken fiyatını `src/kota.js` içindeki `PRICES`'a ekle.
