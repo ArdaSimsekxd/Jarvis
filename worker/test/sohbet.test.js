@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { aiTalk, handleMessage } from "../src/index.js";
+import { aiChat, aiTalk, handleMessage } from "../src/index.js";
 import { HISTORY_KEY, plannerPrompt } from "../src/brain.js";
 import { aiText } from "../src/ai.js";
 import { AKLIMDA_KEY } from "../src/aklimda.js";
@@ -289,4 +289,21 @@ test("sohbet modeli: hata ya da boş cevapta planlayıcının modeli denenir", a
 
   const same = { AI_MODEL: "@cf/meta/llama-3.3-70b-instruct-fp8-fast", AI: { run: async () => { throw new Error("kota"); } } };
   await assert.rejects(aiTalk(same, []), /kota/);
+});
+
+test("planlayıcı: OpenAI biçiminde dönen modelin cevabı okunur", async () => {
+  const plan = '{"islemler":[{"ad":"yemek","tarih":"2026-11-16"}],"cevap":""}';
+  const calls = [];
+  const env = (model, out) => ({ AI_MODEL: model, AI: { run: async (m, input) => { calls.push(input); return out; } } });
+  // gpt-oss, Gemma, GLM: { choices: [{ message: { content, reasoning } }] }; eskiden yalnız response okunuyordu
+  const choices = { choices: [{ message: { content: plan, reasoning: "düşünme" } }] };
+  assert.equal(await aiChat(env("@cf/openai/gpt-oss-20b", choices), [], { schema: {} }), plan);
+  // Llama JSON kipinde response'u hazır nesne olarak döner; nesne olduğu gibi geçer
+  const obj = { islemler: [] };
+  assert.equal(await aiChat(env("@cf/meta/llama-3.3-70b-instruct-fp8-fast", { response: obj }), []), obj);
+  assert.equal(await aiChat(env("@cf/meta/llama-3.3-70b-instruct-fp8-fast", { response: "tamam" }), []), "tamam");
+  // Gemma planlayıcıda da düşünmeden cevap verir (zaman aşımına düşmesin); diğerlerine gönderilmez
+  await aiChat(env("@cf/google/gemma-4-26b-a4b-it", choices), []);
+  assert.deepEqual(calls.at(-1).chat_template_kwargs, { enable_thinking: false });
+  assert.equal(calls[0].chat_template_kwargs, undefined);
 });
