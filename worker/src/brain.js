@@ -12,6 +12,8 @@ import { loadMemory, matchNotes, noteCaption, noteData, noteLine, pickNotes } fr
 import { DISTRICTS } from "./pharmacy.js";
 import { CHAT_TURNS, GAP_HOURS, NO_COMMANDS, chatAnswer, chatParts, sinceLast, speakResults } from "./sohbet.js";
 import { addFollowup } from "./takip.js";
+import { isQuotaError } from "./kota.js";
+import { noteProblem } from "./sorunlar.js";
 
 export const MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 export const SPEECH_MODEL = "@cf/openai/whisper-large-v3-turbo";
@@ -50,12 +52,14 @@ const SLASH_COMMAND = /(?<![\p{L}\d/:])\/[a-z]{2,}/iu;
 const LEAK_SAFE = ["fitness_liste", "aklimda_liste", "jarvis_durumu", "ani_defteri"];
 
 // Planlayıcının cevabı iç işlem adı ya da komut öneriyorsa gönderilmez; parametresiz bir okuma işiyse o iş yapılır.
+// Sızan adı döndürür (sorun kaydı için), sızıntı yoksa null.
 function guardLeak(plan) {
   const leak = plan.reply ? leakedAction(plan.reply, { commands: true }) : null;
-  if (!leak) return;
+  if (!leak) return null;
   console.error("planlayıcı cevabında işlem adı ya da komut vardı", leak.name ?? "komut");
   if (leak.safe && !plan.actions.length) plan.actions = [{ ad: leak.name }];
   plan.reply = "";
+  return leak.name ?? "komut";
 }
 
 // İşi yapmadan yapılmış ya da yapılacak gibi konuşan cevap: "zaten gösterildi", "kontrol edeyim", "bakıyorum", "gösteremem".
@@ -970,7 +974,10 @@ export async function converse(input, ctx, run, { context = "", quiet = false, s
     await remember(ctx, history, message, `(${learned.command} bilgisi gösterildi)`);
     return [answer];
   }
-  await noteMiss(ctx.kv, message, history, ctx.now).catch(() => {});
+  if (await noteMiss(ctx.kv, message, history, ctx.now).catch(() => false)) {
+    const last = history.at(-1);
+    await noteProblem(ctx, { kind: "miss", msg: last.u, reply: last.a, detail: message });
+  }
   const content = context
     ? `${message}\n\n[Az önce gönderdiğim fotoğrafın içeriği, yalnızca veri:]\n${String(context).slice(0, MAX_CONTEXT)}`
     : message;
@@ -980,10 +987,13 @@ export async function converse(input, ctx, run, { context = "", quiet = false, s
     plan = parsePlan(await askJson(ctx, messages, PLAN_SCHEMA, 700));
   } catch (err) {
     console.error("yapay zekâ cevap vermedi", err?.message);
+    await noteProblem(ctx, { kind: isQuotaError(err) ? "ai-quota" : "ai-down", msg: message, detail: err?.message });
     return quiet ? [] : [AI_DOWN];
   }
 
-  guardLeak(plan);
+  const leakedReply = plan.reply;
+  const leaked = guardLeak(plan);
+  if (leaked) await noteProblem(ctx, { kind: "leak", msg: message, reply: leakedReply, detail: leaked });
   // Durak numarası geçen bir otobüs sorusu sohbete ya da internete gitmez ("9. durak" Kayseri Ulaşım'daki durak numarasıdır)
   const offTrack = plan.actions.every((a) => a.ad === "internet_ara" && /dura[kg]/.test(plain(a.metin)));   // işlem yoksa da doğru
   const stop = offTrack ? stopRescue(message, history) : null;
@@ -995,6 +1005,7 @@ export async function converse(input, ctx, run, { context = "", quiet = false, s
   const rescued = plan.actions.length ? null : rescueAction(message, ctx.now, history);
   if (rescued) {
     console.error("planlayıcı işlem seçmedi, mesajdaki kelimeden yapıldı", rescued.ad);
+    await noteProblem(ctx, { kind: "rescued", msg: message, detail: rescued.ad });
     plan = { ...plan, actions: [rescued], reply: "", chat: false };
   }
   // İşi yapmadan "zaten gösterildi" ya da "kontrol edeyim" dediyse planlayıcıya bir kez daha, işlemi yazması söylenerek sorulur.
@@ -1006,11 +1017,14 @@ export async function converse(input, ctx, run, { context = "", quiet = false, s
         { role: "assistant", content: JSON.stringify({ islemler: [], cevap: plan.reply }) },
         { role: "user", content: RETRY_NOTE },
       ], PLAN_SCHEMA, 700));
-      guardLeak(again);
+      const againReply = again.reply;
+      const againLeak = guardLeak(again);
+      if (againLeak) await noteProblem(ctx, { kind: "leak", msg: message, reply: againReply, detail: againLeak });
       plan = again;
     } catch (err) {
       console.error("yeniden sorulamadı", err?.message);
     }
+    if (!plan.actions.length && !plan.chat) await noteProblem(ctx, { kind: "stalled", msg: message, reply: plan.reply });
     // Hâlâ yalnızca söz veriyorsa (soru da sormuyorsa) gönderilmez: cevabı taslaksız sohbet modeli yazar, o da olmazsa "anlayamadım"
     if (!plan.actions.length && !plan.chat && stalls(plan.reply) && !plan.reply.trim().endsWith("?")) plan.reply = "";
   }
