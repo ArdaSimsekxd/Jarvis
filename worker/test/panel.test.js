@@ -1,9 +1,10 @@
 import { PARTICLE_PAGES } from "../src/parcacik.js";
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import fs from "node:fs";
 import vm from "node:vm";
 import {
-  MAX_PANEL_AUDIO, PANEL_KEY, announcementCards, buildPanel, cmdPanel, dayFlow, isWav, greeting, handlePanel, homeworkItems, lessonDays, mailList, menuItems, panelGrades, upcomingItems,
+  MAX_PANEL_AUDIO, PANEL_KEY, WAKE_KEY, announcementCards, buildPanel, cmdPanel, dayFlow, isWav, greeting, handlePanel, homeworkItems, lessonDays, mailList, menuItems, panelGrades, upcomingItems,
 } from "../src/panel.js";
 import { PANEL_HTML, PANEL_VERSION } from "../src/panel_page.js";
 import { parseSchedule, trToMs } from "../src/logic.js";
@@ -199,11 +200,11 @@ function runPage({ stored = null, fetch, extra = {}, profileMenu = null }) {
   const el = (id) => { if (!els.has(id)) els.set(id, fakeEl(id)); return els.get(id); };
   const store = new Map(stored ? [["jarvis-panel-key", stored]] : []);
   const storage = (m) => ({ getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) });
-  const timers = [];
+  const timers = [], docOn = [];
   const sandbox = {
     document: new Proxy({
       getElementById: el, body: el("body"), hidden: false, title: "Jarvis",
-      querySelectorAll: q => profileMenu && q === "[data-go]" ? [profileMenu] : [], addEventListener() {},
+      querySelectorAll: q => profileMenu && q === "[data-go]" ? [profileMenu] : [], addEventListener: (t, fn) => docOn.push([t, fn]),
     }, { get: (t, k) => (k in t ? t[k] : anything) }),
     localStorage: storage(store), sessionStorage: storage(new Map()),
     location: { hash: "", search: "", protocol: "https:", host: "jarvis.x.workers.dev", reload() {} },
@@ -217,7 +218,7 @@ function runPage({ stored = null, fetch, extra = {}, profileMenu = null }) {
   };
   sandbox.window = sandbox;
   vm.runInNewContext(/<script>([\s\S]*?)<\/script>/.exec(PANEL_HTML)[1], sandbox);
-  return { el, store, timers, doc: sandbox.document };
+  return { el, store, timers, docOn, doc: sandbox.document };
 }
 const settle = () => new Promise((r) => setTimeout(r, 20));
 
@@ -1598,4 +1599,184 @@ test("panel: Notlar kutusu girilen notları ve ders ortalamasını gösterir", a
   assert.equal(data.grades.graded[0].shown, "B+");
   assert.match(PANEL_HTML, /data-go="s-notlar"/);
   assert.match(PANEL_HTML, /<section class="panel" id="s-notlar">/);
+});
+
+test("panel: uyandırma modeli girişsiz verilmez", async () => {
+  const { ctx } = panelCtx();
+  await ctx.kv.put(WAKE_KEY, '{"w":[1]}');
+  const res = await handlePanel(req("/panel/uyandirma"), ctx, SRC);
+  assert.equal(res.status, 401);
+  assert.deepEqual(await res.json(), { error: "yetkisiz" });
+});
+
+test("panel: uyandırma modeli yoksa 404", async () => {
+  const { ctx } = panelCtx();
+  const res = await handlePanel(req("/panel/uyandirma", { key: "dogru-anahtar" }), ctx, SRC);
+  assert.equal(res.status, 404);
+  assert.deepEqual(await res.json(), { error: "yok" });
+});
+
+test("panel: uyandırma modeli KV'den gelir", async () => {
+  const { ctx } = panelCtx();
+  const model = '{"w":[1,2,3]}';
+  await ctx.kv.put(WAKE_KEY, model);
+  const res = await handlePanel(req("/panel/uyandirma", { key: "dogru-anahtar" }), ctx, SRC);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("Content-Type"), "application/json");
+  assert.equal(res.headers.get("Cache-Control"), "private, max-age=3600");
+  assert.equal(await res.text(), model);
+});
+
+// ---------- uyandırma sözü: açılıp kapanan dinleyici (sahte mikrofon, sahte 16 kHz ses bağlamı) ----------
+
+const WAKE_FIXTURE = JSON.parse(fs.readFileSync(new URL("./fixtures/uyandirma.json", import.meta.url), "utf8")).model;
+
+async function wakePage({ model = WAKE_FIXTURE, hover = true, ctxState = "running", defer = false, reject = null } = {}) {
+  const { ctx } = panelCtx();
+  if (model) await ctx.kv.put(WAKE_KEY, JSON.stringify(model));
+  const fetched = [], urls = [], media = [], contexts = [], streams = [], pending = [];
+  class AudioContext {
+    constructor(opts) { this.opts = opts; this.state = ctxState; this.nodes = []; this.resumed = 0; this.destination = {}; contexts.push(this); }
+    createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
+    createScriptProcessor(...a) { const n = { args: a, connect() {}, disconnect() {}, onaudioprocess: null }; this.nodes.push(n); return n; }
+    resume() { this.resumed += 1; return Promise.resolve(); }
+    close() { this.closed = true; return Promise.resolve(); }
+  }
+  const navigator = { userAgent: "Mozilla/5.0 (Windows NT 10.0)", mediaDevices: { getUserMedia: (c) => {
+    media.push(c);
+    if (reject) return Promise.reject(reject);
+    const track = { stopped: 0, stop() { track.stopped += 1; } }, st = { track, getTracks: () => [track] };
+    streams.push(st);
+    return defer ? new Promise((r) => pending.push(() => r(st))) : Promise.resolve(st);
+  } } };
+  const docListeners = {};
+  const page = runPage({
+    stored: "dogru-anahtar",
+    extra: {
+      navigator, AudioContext, Blob, Float32Array, Float64Array, Int16Array, Uint8Array, Uint16Array, DataView, ArrayBuffer, atob, performance: { now: Date.now },
+      matchMedia: (q) => ({ matches: q === "(hover: hover)" && hover }),
+      URL: { createObjectURL: (b) => { urls.push(b); return "blob:x"; } },
+    },
+    fetch: async (url, opts) => { fetched.push(url); return handlePanel(new Request(`https://jarvis.x.workers.dev${url}`, opts), ctx, SRC); },
+  });
+  await settle(); await settle();
+  const fire = (id, type, ev = {}) => (page.el(id).listeners[type] ?? []).forEach((fn) => fn({ preventDefault() {}, ...ev }));
+  // Dinleyicinin kendi 16 kHz bağlamına n parça (2048 örnek) ses verir
+  const feed = (n, v = 0.01) => {
+    const c = contexts.find((x) => x.opts?.sampleRate === 16000);
+    for (let i = 0; i < n; i += 1) c.nodes[0].onaudioprocess({ inputBuffer: { getChannelData: () => new Float32Array(2048).fill(v) } });
+  };
+  return { page, fire, feed, fetched, urls, media, contexts, streams, pending };
+}
+
+test("uyandırma: model yoksa düğme gizli", async () => {
+  const w = await wakePage({ model: null });
+  assert.equal(w.page.el("wakeBtn").hidden, true);
+  assert.ok(w.fetched.includes("/panel/uyandirma"));
+});
+
+test("uyandırma: bozuk model düğmeyi gizler", async () => {
+  const w = await wakePage({ model: { format: 2 } });
+  assert.equal(w.page.el("wakeBtn").hidden, true);
+});
+
+test("uyandırma: telefonda düğme yok", async () => {
+  const w = await wakePage({ hover: false });
+  assert.equal(w.page.el("wakeBtn").hidden, true);
+  assert.ok(!w.fetched.includes("/panel/uyandirma"), "model bile istenmez");
+});
+
+test("uyandırma: konuşma sürerken tetiklemez", async () => {
+  const w = await wakePage({ model: { ...WAKE_FIXTURE, threshold: -1e9 } });
+  assert.equal(w.page.el("wakeBtn").hidden, false);
+  assert.equal(w.page.el("wakeBtn").textContent, "Uyandırma sözü: kapalı");
+  w.fire("wakeBtn", "click");
+  await settle();
+  assert.equal(w.page.el("wakeBtn").textContent, "Uyandırma sözü: açık");
+  assert.equal(w.page.store.get("jarvis-uyandirma"), "1");
+  assert.deepEqual(JSON.parse(JSON.stringify(w.media[0])), { audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  assert.equal(w.contexts[0].nodes[0].args[0], 2048);
+  const taps = () => w.media.length;   // her coreTap bir kayıt mikrofonu daha açar
+  w.feed(10);
+  await settle();
+  assert.equal(taps(), 2, "ilk söz konuşmayı başlatır");
+  assert.equal(w.page.el("wakeWrong").hidden, false);
+  w.feed(25);
+  await settle();
+  assert.equal(taps(), 2, "konuşma sürerken yeni tetik yok");
+  w.fire("mic", "pointerdown");   // konuşma modunu kapatır
+  await settle();
+  const before = taps();
+  w.feed(10);
+  await settle();
+  assert.ok(taps() > before, "konuşma bitince yeniden tetikler");
+});
+
+test("uyandırma: askıdaki ses bağlamı ilk dokunuşta sürer", async () => {
+  const w = await wakePage({ ctxState: "suspended" });
+  w.fire("wakeBtn", "click");
+  await settle();
+  assert.equal(w.contexts[0].resumed, 0);
+  for (const ev of ["pointerdown", "keydown"]) assert.ok(w.page.docOn.some(([t]) => t === ev), ev + " dinleniyor");
+  w.page.docOn.filter(([t]) => t === "pointerdown").forEach(([, fn]) => fn());
+  assert.equal(w.contexts[0].resumed, 1);
+});
+
+test("uyandırma: yanlış uyanma kaydı ağa gitmez", async () => {
+  const w = await wakePage({ model: { ...WAKE_FIXTURE, threshold: -1e9 } });
+  w.fire("wakeBtn", "click");
+  await settle();
+  w.feed(10);
+  await settle();
+  const calls = w.fetched.length, urls = w.urls.length;
+  w.fire("wakeWrong", "click");
+  assert.equal(w.fetched.length, calls, "ağ çağrısı yok");
+  assert.equal(w.urls.length, urls + 1, "tek nesne adresi");
+  assert.equal(w.media.length, 2, "uyandıran söz konuşmayı başlatmıştı");
+  await settle();
+  assert.equal(w.page.el("wakeWrong").hidden, true);
+  w.feed(10);   // konuşma kapandıysa dinleme yeniden tetikler; açık kalsaydı atlanırdı
+  await settle();
+  assert.equal(w.media.length, 3, "yanlış uyandı konuşmayı kapattı");
+});
+
+test("uyandırma: yanlış uyanma kaydı eski sesi taşımaz", async () => {
+  const w = await wakePage({ model: { ...WAKE_FIXTURE, threshold: -1e9 } });
+  w.fire("wakeBtn", "click");
+  await settle();
+  w.feed(10, 0.01);                // A: gerçek "Jarvis"
+  await settle();
+  w.feed(5, 0.01);                 // konuşma sürerken: atlanır
+  w.fire("mic", "pointerdown");    // konuşma biter
+  await settle();
+  w.feed(10, 0.02);                // B: sonraki sahte uyanma
+  await settle();
+  w.fire("wakeWrong", "click");
+  const b = w.urls.at(-1), v = new Int16Array(await b.arrayBuffer(), 44);
+  assert.ok(v.length > 0);
+  assert.ok(v.every((x) => Math.abs(x - 655) <= 1), "yalnızca B örnekleri");
+});
+
+test("uyandırma: mikrofon izni dışındaki hata ayarı kapatmaz", async () => {
+  const w = await wakePage({ reject: Object.assign(new Error("x"), { name: "NotFoundError" }) });
+  w.fire("wakeBtn", "click");
+  await settle();
+  assert.equal(w.page.store.get("jarvis-uyandirma"), "1", "ayar korunur");
+  assert.equal(w.page.el("wakeBtn").textContent, "Uyandırma sözü: kapalı");
+  assert.match(w.page.el("micState").textContent, /NotFoundError/);
+  assert.doesNotMatch(w.page.el("micState").textContent, /izni gerekli/);
+});
+
+test("uyandırma: hızlı aç-kapa mikrofonu açık bırakmaz", async () => {
+  const w = await wakePage({ defer: true });
+  w.fire("wakeBtn", "click");   // aç
+  w.fire("wakeBtn", "click");   // kapa
+  w.fire("wakeBtn", "click");   // yeniden aç
+  assert.equal(w.pending.length, 2, "iki izin isteği askıda (ilk aç ve yeniden aç)");
+  w.pending.forEach((r) => r());
+  await settle();
+  const live = w.streams.filter((s) => s.track.stopped === 0);
+  assert.equal(live.length, 1, "tek canlı akış");
+  assert.equal(live[0], w.streams.at(-1), "canlı olan son istek");
+  assert.equal(w.contexts.filter((c) => !c.closed).length, 1, "tek açık ses bağlamı");
 });
