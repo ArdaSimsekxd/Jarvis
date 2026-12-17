@@ -80,3 +80,8 @@ test("/sorunlar: since sayı değilse 0", async () => {
   await serveProblems(req("/sorunlar?since=abc"), env, reader(seen));
   assert.deepEqual(seen, [0]);
 });
+
+test("/sorunlar: PcHub liste vermezse 502", async () => {
+  const res = await serveProblems(req(), env, async () => ({ error: "hub" }));
+  assert.equal(res.status, 502);
+});

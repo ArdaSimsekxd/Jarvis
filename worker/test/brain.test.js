@@ -869,3 +869,9 @@ test("sorun: yanlış anladın miss olarak kaydedilir", async () => {
   const miss = ctx.problems.find((p) => p.kind === "miss");
   assert.deepEqual([miss.msg, miss.reply, miss.detail], ["otobüs", "hava güzel", "yanlış anladın"]);
 });
+
+test("sorun: yeniden sorulunca soru sorarsa stalled kaydedilmez", async () => {
+  const ctx = problemCtx([plan([], { cevap: "Kontrol ediyorum." }), plan([], { cevap: "Hangi günü soruyorsun?" })]);
+  await handleMessage(msg("selam"), ctx);
+  assert.deepEqual(ctx.problems.map((p) => p.kind), []);
+});

@@ -47,5 +47,8 @@ export async function serveProblems(request, env, read) {
   if (request.method !== "GET") return new Response("Method not allowed", { status: 405 });
   if (!(await sameKey(request.headers.get("Authorization") ?? "", `Bearer ${env.SORUN_KEY}`))) return new Response("Unauthorized", { status: 401 });
   const since = Number(new URL(request.url).searchParams.get("since")) || 0;
-  return Response.json(await read(since));
+  const result = await read(since);
+  // PcHub hata verince pcCall {error} döndürür; bunu "sorun yok" diye okumasın diye 502
+  if (!Array.isArray(result?.items)) return new Response("Bad gateway", { status: 502 });
+  return Response.json(result);
 }

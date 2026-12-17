@@ -1024,9 +1024,11 @@ export async function converse(input, ctx, run, { context = "", quiet = false, s
     } catch (err) {
       console.error("yeniden sorulamadı", err?.message);
     }
-    if (!plan.actions.length && !plan.chat) await noteProblem(ctx, { kind: "stalled", msg: message, reply: plan.reply });
     // Hâlâ yalnızca söz veriyorsa (soru da sormuyorsa) gönderilmez: cevabı taslaksız sohbet modeli yazar, o da olmazsa "anlayamadım"
-    if (!plan.actions.length && !plan.chat && stalls(plan.reply) && !plan.reply.trim().endsWith("?")) plan.reply = "";
+    if (!plan.actions.length && !plan.chat && stalls(plan.reply) && !plan.reply.trim().endsWith("?")) {
+      await noteProblem(ctx, { kind: "stalled", msg: message, reply: plan.reply });
+      plan.reply = "";
+    }
   }
   if (plan.overflow) return ["Tek mesajda en fazla altı görev işleyebiliyorum. Hiçbirini başlatmadım. İsteği iki mesaja böler misin?"];
   const dropped = new Set([...(context ? ["hafiza_kaydet", "bilgisayar"] : []), ...skip]);   // fotoğraf zaten kaydedildi
