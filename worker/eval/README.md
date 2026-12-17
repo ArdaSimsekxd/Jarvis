@@ -46,7 +46,7 @@ Başka bir modeli denemek için: `node eval/run.js --model @cf/google/gemma-4-26
 Aynı vakaları birkaç modelde çalıştır, sonra hepsini tek tabloda gör:
 
 ```powershell
-foreach ($m in "@cf/meta/llama-3.3-70b-instruct-fp8-fast", "@cf/google/gemma-4-26b-a4b-it", "@cf/qwen/qwen3-30b-a3b-fp8", "@cf/openai/gpt-oss-20b", "@cf/zai-org/glm-4.7-flash") { node eval/run.js --model $m --max-calls 40 }
+foreach ($m in "@cf/meta/llama-3.3-70b-instruct-fp8-fast", "@cf/google/gemma-4-26b-a4b-it", "@cf/openai/gpt-oss-20b", "@cf/zai-org/glm-4.7-flash") { node eval/run.js --model $m --max-calls 40 }
 node eval/table.js (Get-ChildItem eval/results/*.json).FullName
 ```
 

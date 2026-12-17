@@ -17,7 +17,6 @@ export const PRICES = {
   "@cf/google/gemma-4-26b-a4b-it": [9091, 27273],
   "@cf/meta/llama-4-scout-17b-16e-instruct": [24545, 77273],
   "@cf/meta/llama-3.2-11b-vision-instruct": [4410, 61493],
-  "@cf/qwen/qwen3-30b-a3b-fp8": [4625, 30475],
   "@cf/openai/gpt-oss-20b": [18182, 27273],
   "@cf/mistralai/mistral-small-3.1-24b-instruct": [31876, 50488],
   "@cf/zai-org/glm-4.7-flash": [5500, 36400],

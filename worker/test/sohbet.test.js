@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { aiTalk, handleMessage } from "../src/index.js";
+import { aiChat, aiTalk, handleMessage } from "../src/index.js";
 import { HISTORY_KEY, plannerPrompt } from "../src/brain.js";
 import { aiText } from "../src/ai.js";
 import { AKLIMDA_KEY } from "../src/aklimda.js";
@@ -289,4 +289,20 @@ test("sohbet modeli: hata ya da boş cevapta planlayıcının modeli denenir", a
 
   const same = { AI_MODEL: "@cf/meta/llama-3.3-70b-instruct-fp8-fast", AI: { run: async () => { throw new Error("kota"); } } };
   await assert.rejects(aiTalk(same, []), /kota/);
+});
+
+test("planlayıcı: OpenAI biçimli cevap okunur, düşünen modellerde düşünme kapatılır", async () => {
+  const calls = [];
+  const env = (model, out) => ({ AI_MODEL: model, AI: { run: async (m, input) => { calls.push(input); return out; } } });
+  const plan = '```json\n{"islemler":[],"cevap":"selam"}\n```';
+  assert.equal(await aiChat(env("@cf/zai-org/glm-4.7-flash", { choices: [{ message: { content: plan } }] }), []), plan);
+  assert.deepEqual(calls.at(-1).chat_template_kwargs, { enable_thinking: false });
+  await aiChat(env("@cf/google/gemma-4-26b-a4b-it", { choices: [{ message: { content: "{}" } }] }), []);
+  assert.deepEqual(calls.at(-1).chat_template_kwargs, { enable_thinking: false });
+  await aiChat(env("@cf/openai/gpt-oss-20b", { output_text: "{}" }), []);
+  assert.deepEqual(calls.at(-1).reasoning, { effort: "low" });
+  const obj = { islemler: [] };
+  assert.equal(await aiChat(env("@cf/meta/llama-3.3-70b-instruct-fp8-fast", { response: obj }), []), obj);   // JSON modunda nesne aynen
+  assert.equal(calls.at(-1).chat_template_kwargs, undefined);
+  assert.equal(calls.at(-1).reasoning, undefined);
 });

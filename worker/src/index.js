@@ -212,15 +212,23 @@ async function countUse(env, use) {
   }
 }
 
+// Düşünen modeller cevaptan önce uzun uzun düşünür: Telegram'ın süresini ve max_tokens'ı yer, çoğu zaman JSON hiç gelmez.
+// Gemma, Qwen3 ve GLM'de düşünme kapatılır, gpt-oss'ta en aza indirilir (diğer modellere bu alanlar gönderilmez).
+const noThink = (model) => (/gemma-4|qwen3|glm-/.test(model) ? { chat_template_kwargs: { enable_thinking: false } }
+  : /gpt-oss/.test(model) ? { reasoning: { effort: "low" } } : {});
+
 // Yapay zekâ (Cloudflare Workers AI). schema verilirse cevap o JSON kalıbına zorlanır.
+// Llama { response } döner (JSON modunda nesne olabilir); diğer biçimlerin yazısı aiText ile alınır.
 export async function aiChat(env, messages, { schema, maxTokens = 500 } = {}) {
-  const out = await withTimeout(aiRun(env, env.AI_MODEL || MODEL, {
+  const model = env.AI_MODEL || MODEL;
+  const out = await withTimeout(aiRun(env, model, {
     messages,
     max_tokens: maxTokens,
     temperature: 0.2,
     ...(schema ? { response_format: { type: "json_schema", json_schema: schema } } : {}),
+    ...noThink(model),
   }), AI_TIMEOUT_MS);
-  return out?.response;
+  return out?.response ?? (aiText(out) || undefined);
 }
 
 // Sohbet cevabı (sohbet.js): kalıpsız ve daha uzun. Model wrangler.toml'daki CHAT_MODEL; yoksa planlayıcının modeli.
@@ -228,9 +236,7 @@ export async function aiChat(env, messages, { schema, maxTokens = 500 } = {}) {
 // Sohbet modeli hata verir ya da boş dönerse kalan sürede planlayıcının modeli denenir (süre dolduysa denenmez).
 export async function aiTalk(env, messages, { maxTokens = 1500, timeoutMs = AI_TIMEOUT_MS } = {}) {
   const until = Date.now() + Math.min(timeoutMs, AI_TIMEOUT_MS);
-  // Gemma ve Qwen3 düşünerek cevap verebilir; düşünme Telegram'ın süresini yer, kapatılır (diğer modellere gönderilmez)
-  const think = (model) => (/gemma-4|qwen3/.test(model) ? { chat_template_kwargs: { enable_thinking: false } } : {});
-  const run = async (model) => aiText(await withTimeout(aiRun(env, model, { messages, max_tokens: maxTokens, temperature: 0.6, ...think(model) }), until - Date.now()));
+  const run = async (model) => aiText(await withTimeout(aiRun(env, model, { messages, max_tokens: maxTokens, temperature: 0.6, ...noThink(model) }), until - Date.now()));
   const first = env.CHAT_MODEL || env.AI_MODEL || MODEL, backup = env.AI_MODEL || MODEL;
   try {
     const text = await run(first);
