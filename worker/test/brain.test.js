@@ -811,3 +811,67 @@ test("hatırlatma: hiçbir şey kurulmadıysa sohbet modeli 'uyaracağım' diyem
   assert.ok(out.every((t) => !/uyaraca/.test(String(t))), JSON.stringify(out));
   assert.match(String(out[0]), /işlem yapmadım/);
 });
+
+// Sorun kaydı: Jarvis'in fark ettiği hatalar ctx.problem'e gider (sorunlar.js)
+function problemCtx(answers) {
+  const ctx = fakeCtx(answers);
+  ctx.problems = [];
+  ctx.problem = async (p) => { ctx.problems.push(p); };
+  return ctx;
+}
+
+test("sorun: planlayıcı işlem seçmezse rescued kaydedilir", async () => {
+  const ctx = problemCtx([plan([])]);
+  await handleMessage(msg("yarın yemekte ne var"), ctx);
+  assert.deepEqual(ctx.problems.map((p) => [p.kind, p.msg, p.detail]), [["rescued", "yarın yemekte ne var", "yemek"]]);
+});
+
+test("sorun: yapay zekâ hata verirse ai-down", async () => {
+  const ctx = problemCtx([new Error("x"), new Error("x")]);
+  await handleMessage(msg("selam"), ctx);
+  assert.deepEqual(ctx.problems.map((p) => [p.kind, p.msg]), [["ai-down", "selam"]]);
+});
+
+test("sorun: kota hatası ai-quota olarak kaydedilir", async () => {
+  const full = () => new Error("AiError: 3036: You have used up your daily free allocation of 10,000 neurons.");
+  const ctx = problemCtx([full(), full()]);
+  await handleMessage(msg("selam"), ctx);
+  assert.deepEqual(ctx.problems.map((p) => p.kind), ["ai-quota"]);
+});
+
+test("sorun: cevapta işlem adı sızarsa leak", async () => {
+  const ctx = problemCtx([plan([], { cevap: "fitness_liste yazabilirsin" })]);
+  await handleMessage(msg("selam"), ctx);
+  const leak = ctx.problems.find((p) => p.kind === "leak");
+  assert.equal(leak.detail, "fitness_liste");
+  assert.equal(leak.reply, "fitness_liste yazabilirsin");
+});
+
+test("sorun: yeniden sorulduktan sonra hâlâ iş yoksa stalled", async () => {
+  const ctx = problemCtx([plan([], { cevap: "Kontrol ediyorum." }), plan([], { cevap: "Kontrol ediyorum." })]);
+  await handleMessage(msg("selam"), ctx);
+  assert.deepEqual(ctx.problems.map((p) => [p.kind, p.reply]), [["stalled", "Kontrol ediyorum."]]);
+});
+
+test("sorun: kayıt hata verirse cevap değişmez", async () => {
+  const plain = fakeCtx([plan([])]);
+  await handleMessage(msg("yarın yemekte ne var"), plain);
+  const broken = fakeCtx([plan([])]);
+  broken.problem = async () => { throw new Error("hub yok"); };
+  await handleMessage(msg("yarın yemekte ne var"), broken);
+  assert.deepEqual(broken.sent, plain.sent);
+});
+
+test("sorun: yanlış anladın miss olarak kaydedilir", async () => {
+  const ctx = problemCtx([plan([])]);
+  ctx.kv.values.set(HISTORY_KEY, JSON.stringify([{ u: "otobüs", a: "hava güzel", t: NOW }]));
+  await handleMessage(msg("yanlış anladın"), ctx);
+  const miss = ctx.problems.find((p) => p.kind === "miss");
+  assert.deepEqual([miss.msg, miss.reply, miss.detail], ["otobüs", "hava güzel", "yanlış anladın"]);
+});
+
+test("sorun: yeniden sorulunca soru sorarsa stalled kaydedilmez", async () => {
+  const ctx = problemCtx([plan([], { cevap: "Kontrol ediyorum." }), plan([], { cevap: "Hangi günü soruyorsun?" })]);
+  await handleMessage(msg("selam"), ctx);
+  assert.deepEqual(ctx.problems.map((p) => p.kind), []);
+});

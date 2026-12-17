@@ -481,6 +481,8 @@ Otobüs, tramvay ve eczane sitelerinin günlük kontrolü 11.02'de başlar. İlk
 
 “Yarın okul kaçta başlıyor?” sorusunu yanlış anladıysa “Yanlış anladın” yaz. `/hatalar` ile numarayı kontrol et. Soru ilk sıradaysa `/hatalar öğret 1 /dersler yarın` yaz. Aynı soruyu yeniden sorduğunda Jarvis model çağırmadan yarının programını okur. Büyük harf, Türkçe harfler, boşluklar ve sondaki soru işareti eşleşmeyi değiştirmez.
 
+**Sorun kaydı:** Jarvis kendi fark ettiği hataları da kaydeder: yapay zekâ cevap vermediğinde ya da kota dolduğunda, cevabına iç işlem adı sızdığında, planlayıcı işlem seçmeyip mesajdaki kelimeden iş yapıldığında, yeniden sorulduğu halde iş yapmadığında ve “yanlış anladın” dediğinde. Kayıtta mesajın, Jarvis'in cevabı ve saat durur. En fazla 100 kayıt, 30 gün tutulur ve bilgisayar bağlantısının durduğu yerde (PcHub) saklanır. Liste yalnızca `SORUN_KEY` secret'ı ile `/sorunlar` adresinden okunur; panel anahtarı burada geçmez. `SORUN_KEY` yoksa adres kapalıdır. Günlük bir Claude görevi listeyi okur, her sorunu (mesaj değiştirilerek) teste çevirir, düzeltir ve PR açar. PR'ı sen birleştirirsin.
+
 Desteklenen sorgular `/fitness`, `/odevler`, `/notlar`, `/hatirlatmalar`, `/kota`, `/aklimda`, `/mailler`, `/yemek`, `/dersler` ve `/hava`. Son üçüne bugün, yarın veya bir gün adı ekleyebilirsin. Rezervasyon oluşturma, silme ve iptal işlemleri öğretilemez. Eşleşmeler ilgili hata kaydıyla birlikte tutulur. En eski kayıtlar 50 kayıt aşılınca düşer. Liste 60 gün güncellenmezse silinir.
 
 ## Kendi bilgisayarında denemek
@@ -549,6 +551,7 @@ worker/src/ses.js             Ses: Whisper ipuçları ve süzgeci, vedalaşma s�
 worker/src/inisiyatif.js      İnisiyatif: günde 4 kez durumu gözden geçirir, gerekirse kendiliğinden yazar
 worker/src/takip.js           Takip: söylenen planları ve bekleyen Aklımda işlerini akşam sorar
 worker/src/hatalar.js         Yanlış anlama listesi: "yanlış anladın" denince önceki turu kaydeder (/hatalar)
+worker/src/sorunlar.js        Sorun kaydı: Jarvis'in fark ettiği hatalar; günlük Claude görevi /sorunlar ile okur
 worker/src/saglik.js          Kendini deneme: otobüs, tramvay, eczane sitelerini günde bir dener, bozulunca haber verir
 worker/src/tanima.js          Tanıma: konuşmalardan her gece "seni nasıl tanıyorum" notu yazar, sohbete bağlam olarak verir
 worker/src/panel.js           Jarvis paneli ve iPhone uygulaması: veriler, giriş, sohbet; sayfası panel_page.js

@@ -8,6 +8,7 @@ import { changeGoal } from "./hedef.js";
 import { changeResume, RESUME_KEY } from "./resume.js";
 import { PANEL_KEY } from "./panel.js";
 import { addUse } from "./kota.js";
+import { addProblem, problemsSince } from "./sorunlar.js";
 import { makeVapidKeys, sendPush, trustedEndpoint } from "./webpush.js";
 
 export const PC_FILE = "pc/jarvis_pc.py";
@@ -399,6 +400,12 @@ export class PcHub {
       return { state, warn };
     }
     if (op === "aiget") return { state: (await storage.get("aiuse")) ?? null };
+    // Sorun kaydı (sorunlar.js): her mesajda yazılabilir, bu yüzden KV'de değil burada durur.
+    if (op === "sorun") {
+      await storage.put("sorunlar", addProblem(await storage.get("sorunlar"), body, Date.now()));
+      return { ok: true };
+    }
+    if (op === "sorunlar") return { items: problemsSince(await storage.get("sorunlar"), Number(body.since) || 0) };
     // Bir şey değişti (yeni mesaj, hatırlatma): panelin önbelleği silinir, açık uygulamalar yenilenir.
     if (op === "notify") {
       await storage.delete("cache:data");

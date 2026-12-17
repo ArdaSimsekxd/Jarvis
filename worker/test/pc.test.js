@@ -420,3 +420,12 @@ test("karşılama: eşzamanlı paneller, yeniden bağlanma ve Türkiye gece yar�
   await connect(null);
   assert.equal((await claim()).show, false);
 });
+
+test("PcHub: sorun kaydı ve okuma", async () => {
+  const hub = new PcHub(fakeState(), {});
+  assert.equal((await internal(hub, "sorun", { kind: "miss", msg: "m" })).ok, true);
+  await internal(hub, "sorun", { kind: "miss", msg: "n" });
+  const { items } = await internal(hub, "sorunlar", { since: 0 });
+  assert.deepEqual(items.map((p) => [p.kind, p.msg]), [["miss", "m"], ["miss", "n"]]);
+  assert.deepEqual((await internal(hub, "sorunlar", { since: items[1].at })).items, []);
+});
