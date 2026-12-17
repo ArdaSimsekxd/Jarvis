@@ -1,12 +1,13 @@
 // Paneli sahte veriyle yerelde sunar: gerçek handlePanel, sahte KV, Canvas ve PcHub. Gerçek hesaplara hiç istek atmaz.
 // Kullanım: node gorsel/sunucu.mjs  ->  http://localhost:8799/panel#k
 import http from "node:http";
-import { handlePanel, PANEL_KEY } from "../src/panel.js";
+import { readFileSync } from "node:fs";
+import { handlePanel, PANEL_KEY, WAKE_KEY } from "../src/panel.js";
 import { parseSchedule } from "../src/logic.js";
 
 export const PORT = 8799, KEY = "k";
 const H = 3600e3, ago = (h) => new Date(Date.now() - h * H).toISOString();
-const values = new Map([[PANEL_KEY, KEY], ["mail:recent", JSON.stringify({ mails: [{ uid: 7, from: "Bölüm Sekreterliği", subject: "Ara sınav salonları", at: Date.now() - H, text: "Merhaba" }] })]]);
+const values = new Map([[PANEL_KEY, KEY], [WAKE_KEY, JSON.stringify(JSON.parse(readFileSync(new URL("../test/fixtures/uyandirma.json", import.meta.url), "utf8")).model)], ["mail:recent", JSON.stringify({ mails: [{ uid: 7, from: "Bölüm Sekreterliği", subject: "Ara sınav salonları", at: Date.now() - H, text: "Merhaba" }] })]]);
 const kv = { async get(k) { return values.get(k) ?? null; }, async put(k, v) { values.set(k, v); }, async delete(k) { values.delete(k); }, async list() { return { keys: [] }; } };
 const store = new Map();
 // FAKE_DEVICES=0: hiçbir cihaz bildirim almıyor (zil uyarısı görünür)

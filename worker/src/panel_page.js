@@ -283,7 +283,8 @@ body[data-mode=panel][data-view=sheet] .home { transform: scale(.95); opacity: .
 #micState { font: 600 13px/1.45 var(--hud); letter-spacing: .03em; color: var(--text-2); animation: rise .35s var(--out); }
 #micState::before { content: "› "; color: var(--sig); }
 #micPreview { max-height: 4.5em; overflow-y: auto; overflow-wrap: anywhere; line-height: 1.5; border-left: 2px solid var(--sig); padding-left: 10px; }
-#micPreview:empty, #micState:empty { display: none; }
+#micPreview:empty, #micState:empty, #wakeWrong[hidden], #wakeBtn[hidden] { display: none; }
+#wakeWrong { align-self: flex-start; font: 600 12px/1 var(--hud); letter-spacing: .08em; text-transform: uppercase; color: var(--sig); background: none; border: 1px solid var(--line); padding: 7px 10px; cursor: pointer; }
 /* Otobüs ve Tramvay: sohbetin parçası, yazma çubuğunun hemen üstünde hep görünür (bölüm açıkken de) */
 .near { display: flex; gap: 6px; }
 .key { min-height: 36px; padding: 0 12px 0 10px; gap: 7px; font-size: 12px; letter-spacing: .16em; text-transform: uppercase; color: var(--text-2); background: transparent; }
@@ -632,6 +633,7 @@ ${GUN_STYLE}
           <button type="button" id="voiceMeasure" class="keep" aria-pressed="false">Yanıt süresini ölç · 5 tur</button>
           <p class="foot" id="voiceStats" aria-live="polite" hidden></p>
           <button type="button" id="bargeBtn" class="keep" title="Konuşma modunda Jarvis konuşurken söze girince susar ve seni dinler. iPhone'da kulaklıkla aç: hoparlörde mikrofon açıkken ses kısılır.">Sesle araya gir: açık</button>
+          <button type="button" id="wakeBtn" class="keep" hidden title="Bu sekme açıkken &quot;Jarvis&quot; deyince konuşma modu başlar. Mikrofon açık kalır; ses bu tarayıcıdan çıkmaz, yalnızca model sunucudan iner.">Uyandırma sözü: kapalı</button>
           <button type="button" id="ringBtn" class="keep" title="Jarvis kendiliğinden bir şey yazınca (mail, hatırlatma, bulunan tarih) zil çalar">Zil sesi: açık</button>
           <button type="button" id="findPhone">Telefonumu bul</button>
           <button type="button" id="refresh">Yenile</button>
@@ -762,6 +764,7 @@ ${GUN_STYLE}
     <div class="dockin">
       <div id="micPreview" dir="auto"></div>
       <div id="micState" aria-live="polite"></div>
+      <button type="button" id="wakeWrong" hidden title="Son 3 saniyeyi bu cihaza indirir (sunucuya gitmez)">Yanlış uyandı</button>
       <div class="near" aria-label="Yakınımdaki duraklar">
         <button type="button" class="key" id="bus" title="Yakınımdaki durağa gelen otobüsler (konumunu bir kez kullanır)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="15" rx="3"/><path d="M5 11h14"/><path d="M8 18v3"/><path d="M16 18v3"/></svg>Otobüs</button>
         <button type="button" class="key" id="tram" title="Yakınımdaki tramvay durağı (konumunu bir kez kullanır)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 2h8"/><path d="M12 2v4"/><rect x="6" y="6" width="12" height="12" rx="3"/><path d="M6 12h12"/><path d="M9 18l-2 3"/><path d="M15 18l2 3"/></svg>Tramvay</button>
@@ -2978,6 +2981,96 @@ ${BUS_CARD}
     bargeLabel();
   });
   bargeLabel();
+  // ---------- uyandırma sözü: masaüstünde açık sekmede "Jarvis" denince konuşma modu başlar; ses tarayıcıdan çıkmaz ----------
+  var UY = "jarvis-uyandirma", uyOn = false, uyTried = false, uyDet = null, uyKeep = [], uyKeepN = 0, uyClip = null, uyTimer = null;
+  var uyStream = null, uyAc = null, uyProc = null, uyResume = null;
+  function uyLabel() { $("wakeBtn").textContent = "Uyandırma sözü: " + (uyOn ? "açık" : "kapalı"); }
+  function uyHideWrong() { clearTimeout(uyTimer); $("wakeWrong").hidden = true; }
+  function uyStop() {
+    uyOn = false; uyLabel(); uyHideWrong();
+    if (uyResume) { document.removeEventListener("pointerdown", uyResume); document.removeEventListener("keydown", uyResume); uyResume = null; }
+    try { if (uyProc) { uyProc.onaudioprocess = null; uyProc.disconnect(); } } catch (e) {}
+    try { if (uyStream) uyStream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+    try { if (uyAc) uyAc.close(); } catch (e) {}
+    uyProc = uyStream = uyAc = null; uyKeep = []; uyKeepN = 0;
+    if (uyDet) uyDet.reset();
+  }
+  function uyFeed(ev) {
+    // Konuşma, kayıt, okuma ya da gizli sekme sürerken dinlenmez (Jarvis'in kendi sesi ve sohbet tetiklemesin)
+    if (rec || convo || voiceBusy || document.hidden || document.body.classList.contains("j-speak")) { uyDet.reset(); return; }
+    var c = new Float32Array(ev.inputBuffer.getChannelData(0));
+    uyKeep.push(c); uyKeepN += c.length;
+    while (uyKeep.length > 1 && uyKeepN - uyKeep[0].length >= 48000) uyKeepN -= uyKeep.shift().length;
+    if (!uyDet.push(c)) return;
+    uyClip = uyKeep.slice();   // "Yanlış uyandı" için son ~3 saniye
+    coreTap();
+    $("wakeWrong").hidden = false;
+    clearTimeout(uyTimer);
+    uyTimer = setTimeout(uyHideWrong, 10000);
+  }
+  function uyStart() {
+    uyOn = true; uyLabel();
+    navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } }).then(function (stream) {
+      if (!uyOn) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
+      var AC = window.AudioContext || window.webkitAudioContext;
+      uyStream = stream;
+      uyAc = new AC({ sampleRate: 16000 });
+      uyProc = uyAc.createScriptProcessor(2048, 1, 1);
+      uyProc.onaudioprocess = uyFeed;
+      uyAc.createMediaStreamSource(stream).connect(uyProc);
+      uyProc.connect(uyAc.destination);
+      if (uyAc.state === "suspended") {
+        // Tarayıcı ses bağlamını ilk dokunuşa kadar askıda tutabilir
+        uyResume = function () {
+          document.removeEventListener("pointerdown", uyResume); document.removeEventListener("keydown", uyResume);
+          uyResume = null;
+          if (uyAc) uyAc.resume();
+        };
+        document.addEventListener("pointerdown", uyResume);
+        document.addEventListener("keydown", uyResume);
+      }
+    }).catch(function () {
+      uyStop();
+      try { localStorage.setItem(UY, "0"); } catch (e) {}
+      note("Uyandırma sözü için mikrofon izni gerekli.");
+    });
+  }
+  $("wakeBtn").addEventListener("click", function () {
+    if (uyOn) uyStop(); else uyStart();
+    try { localStorage.setItem(UY, uyOn ? "1" : "0"); } catch (e) {}
+  });
+  $("wakeWrong").addEventListener("click", function () {
+    var clip = uyClip;
+    uyHideWrong();
+    if (!clip) return;
+    // Kayıt yalnızca bu cihaza iner; sunucuya gitmez
+    var a = document.createElement("a"), u = URL.createObjectURL(wav(clip, 16000));
+    a.href = u;
+    a.download = "yanlis-uyanma-" + new Date().toISOString().replace(/[:.]/g, "-") + ".wav";
+    a.click();
+    setTimeout(function () { try { URL.revokeObjectURL(u); } catch (e) {} }, 4000);
+  });
+  // Giriş yapıldıktan sonra bir kez: masaüstünde (fare var, iPhone değil) ve model sunucuda varsa düğme görünür
+  function uyBoot() {
+    if (uyTried) return;
+    uyTried = true;
+    $("wakeBtn").hidden = true;
+    var hover = false;
+    try { hover = !!(window.matchMedia && window.matchMedia("(hover: hover)").matches); } catch (e) {}
+    if (IOS || !hover || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+    fetch("/panel/uyandirma", { headers: { Authorization: "Bearer " + key }, cache: "no-store" })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        var m = j && wakeModel(j);
+        if (!m || typeof m.threshold !== "number" || !isFinite(m.threshold)) return;
+        uyDet = wakeDetector(m);
+        $("wakeBtn").hidden = false; uyLabel();
+        var saved = null;
+        try { saved = localStorage.getItem(UY); } catch (e) {}
+        if (saved === "1") uyStart();
+      })
+      .catch(function () {});
+  }
   function micState(t) { $("micState").textContent = t || ""; }
   // Menüden yapılan işlerin sonucu (bildirimler, telefonumu bul): yazma çubuğunun üstünde kısa bir süre görünür
   var noteTimer = null;
@@ -3906,6 +3999,7 @@ ${BUS_CARD}
           fitnessLink = null;
         }
         syncChat();
+        uyBoot();
       })
       .catch(function (err) {
         if (err.message === "yetki") { key = ""; return restore(RENEWED); }
