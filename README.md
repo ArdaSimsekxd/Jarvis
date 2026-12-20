@@ -556,7 +556,7 @@ worker/src/hatalar.js         Yanlış anlama listesi: "yanlış anladın" denin
 worker/src/sorunlar.js        Sorun kaydı: Jarvis'in fark ettiği hatalar; günlük Claude görevi /sorunlar ile okur
 worker/src/saglik.js          Kendini deneme: otobüs, tramvay, eczane sitelerini günde bir dener, bozulunca haber verir
 worker/src/tanima.js          Tanıma: konuşmalardan her gece "seni nasıl tanıyorum" notu yazar, sohbete bağlam olarak verir
-worker/src/panel.js           Jarvis paneli ve iPhone uygulaması: veriler, giriş, sohbet; sayfası panel_page.js
+worker/src/panel.js           Jarvis paneli ve iPhone uygulaması: veriler, giriş, sohbet; sayfası panel_page.js (parçaları panel_stil.js, panel_govde.js, panel_kod_*.js)
 worker/src/webpush.js         Uygulama bildirimleri (Web Push, VAPID)
 pc/jarvis_pc.py               Windows'ta çalışan Jarvis programı (kurulum + komutlar)
 data/menu.json                Yemek menüsü

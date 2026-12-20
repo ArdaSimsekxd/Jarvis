@@ -1,0 +1,334 @@
+// Gösterge ızgarası ve özet kartları: dersler, ödevler, notlar, yaklaşanlar, kaldığın yer, aklımda.
+// panel_page.js'deki PANEL_HTML'in bir parçası; olduğu gibi yerine konur. String.raw: `${` yalnız parça eklemek için.
+import { PARTICLE_PAGES } from "./parcacik.js";
+import { WAKE_DETECTOR } from "./uyandirma.js";
+export const PANEL_JS_IZGARA = String.raw`  // ---------- panel: Jarvis'in altındaki gösterge ızgarası. Her hücre kendi bölümünü açar ----------
+  // Değer değişince rakam bir kez titreşir (ekran tazelenmesi gibi); değişmeyen değer kıpırdamaz.
+${PARTICLE_PAGES}
+${WAKE_DETECTOR}
+  var lastData = null, KINDS = { tarih: "Tarih", hatirlatma: "Hatırlatma", fitness: "Fitness" };
+  function put(id, text, cls) {
+    var n = $(id), t = String(text), was = n.textContent;
+    n.textContent = t;
+    n.className = cls + (was && was !== t && was !== "-" && was !== "--:--" ? " blip" : "");
+  }
+  function sub(id, text, tone) { var n = $(id); n.textContent = text || ""; n.className = "csub" + (tone ? " " + tone : ""); }
+  function deckPc(pc) {
+    var on = Boolean(pc && pc.online), paired = Boolean(pc && pc.paired);
+    put("kPc", !paired ? "Bağlı değil" : on ? "Açık" : "Kapalı", "big word" + (on ? " now" : paired ? "" : " dim"));
+    sub("kPcSub", !paired ? "Telegram'da /pc bağla" : on ? "Kilitle, uyut, ses" : "Uykuda ya da kapalı");
+  }
+  function renderDeck(data) {
+    if (data) lastData = data; else data = lastData;
+    if (!data) return;
+    var now = Date.now();
+    $("greet").textContent = data.greeting || "Merhaba efendim";
+    $("date").textContent = fDate.format(new Date(now));
+
+    // Ders: şu anki, sıradaki ya da bir sonraki günün ilki
+    var L = data.lessons || {}, today = L.today || [];
+    var cur = today.filter(function (x) { return x.startMs <= now && now < x.endMs; })[0];
+    var nxt = today.filter(function (x) { return x.startMs > now; })[0];
+    var tom = L.next && L.next.lessons && L.next.lessons[0];
+    var place = function (x) { return x.code + (x.room ? " · " + x.room : ""); };
+    if (cur) {
+      $("kDersLab").textContent = "Şu an derste · bitiş";
+      put("kDers", cur.end, "big now");
+      sub("kDersSub", place(cur) + " · " + short(cur.endMs) + " kaldı");
+    } else if (nxt) {
+      $("kDersLab").textContent = "Sıradaki ders";
+      put("kDers", nxt.start, "big" + (nxt.startMs - now < 36e5 ? " soon" : ""));
+      sub("kDersSub", place(nxt) + " · " + short(nxt.startMs) + " sonra");
+    } else if (tom) {
+      $("kDersLab").textContent = L.next.label + " · ilk ders";
+      put("kDers", tom.start, "big");
+      sub("kDersSub", place(tom));
+    } else {
+      $("kDersLab").textContent = "Ders";
+      put("kDers", "--:--", "big dim");
+      sub("kDersSub", "Bugün ders yok");
+    }
+
+    var hw = data.homework || [], late = hw.filter(function (h) { return h.overdue; }).length;
+    var first = hw.filter(function (h) { return !h.overdue; })[0];
+    put("kOdev", String(hw.length), "big" + (late ? " late" : hw.length ? "" : " dim"));
+    if (late) sub("kOdevSub", late + " gecikti", "late");
+    else if (first) sub("kOdevSub", "En yakın " + short(first.due), first.due - now < 864e5 ? "soon" : "");
+    else sub("kOdevSub", data.canvas ? "Bekleyen yok" : "Canvas'a ulaşılamadı");
+
+    var up = (data.upcoming || [])[0];
+    put("kYakin", up ? up.text : "Boş", "big word" + (up ? "" : " dim"));
+    sub("kYakinSub", up ? dayLabel(up.at) + (up.allDay ? "" : " " + fTime.format(new Date(up.at))) + " · " + (KINDS[up.kind] || "Kayıt") : "Tarih ya da randevu yok");
+
+    var menu = data.menu || [];
+    put("kYemek", menu.length ? menu.slice(0, 2).join(", ") : "Menü yok", "big word" + (menu.length ? "" : " dim"));
+    sub("kYemekSub", menu.length > 2 ? "+" + (menu.length - 2) + " çeşit daha" : menu.length ? "Bugün" : "");
+
+    var rems = data.reminders || [], dates = data.dates || [];
+    put("kHatir", String(rems.length), "big" + (rems.length ? "" : " dim"));
+    sub("kHatirSub", rems[0] ? dayLabel(rems[0].at) + " " + fTime.format(new Date(rems[0].at)) : dates.length ? dates.length + " tarih bekliyor" : "Bekleyen yok", !rems[0] && dates.length ? "soon" : "");
+
+    var mails = data.mails || [], fresh = mails.filter(function (m) { return isToday(m.at); }).length;
+    put("kMail", String(fresh), "big" + (fresh ? "" : " dim"));
+    sub("kMailSub", mails[0] && mails[0].at ? "Son: " + ago(mails[0].at) : "Mail bilgisi yok");
+
+    var gr = data.grades || {}, g0 = (gr.graded || [])[0], t0 = (gr.totals || [])[0], gShown = g0 ? g0.shown : t0 ? t0.shown : "";
+    var gNew = Boolean(g0 && g0.at && Date.now() - g0.at < 864e5), gWas = $("kNot").textContent;
+    put("kNot", gShown || "Not yok", "big" + (gShown.length > 7 ? " word" : "") + (gShown ? "" : " dim"));
+    sub("kNotSub", (gNew ? "Yeni · " : "") + (g0 ? g0.course + " · " + g0.name : t0 ? t0.course + " ortalaması" : data.canvas ? "Henüz girilmiş not yok" : "Canvas'a ulaşılamadı"), gNew ? "yeni" : "");
+    // Açıkken yeni not geldi: değer kutuda parçacıklarla kurulur
+    if (gNew && gWas !== "-" && gWas !== $("kNot").textContent) { var nc = document.querySelector('.cell[data-go="s-notlar"]').getBoundingClientRect(); if (nc.width > 0) core.make(nc, 0, true); }
+
+    var ak = data.aklimda || [];
+    put("kAkl", String(ak.length), "big" + (ak.length ? "" : " dim"));
+    sub("kAklSub", data.resume ? "Kaldığın yer · " + data.resume.text : ak[0] ? ak[0].text : "Liste boş");
+
+    deckPc(data.pc);
+    // Hiçbir cihaz bildirim almıyorsa zil uyarır (otomatik bildirimlerin Telegram yedeği yok)
+    var bell = $("agendaBell"), noDevice = data.pushDevices === 0;
+    bell.classList.toggle("nodevice", noDevice);
+    bell.title = noDevice ? "Bildirimler hiçbir cihaza gitmiyor: dokun, Bildirim testi'ne bas" : "Bildirim merkezi";
+
+    var a = data.ani || {};
+    put("kAni", a.today ? "Bugün tamam" : "Bugün boş", "big word" + (a.today ? " now" : ""));
+    sub("kAniSub", a.streak >= 2 ? a.streak + " gün üst üste" : a.count ? a.count + " sayfa" : "İlk sayfayı aç");
+  }
+
+  $("flowToggle").onclick = function () {
+    var open = $("dayFlow").hidden;
+    $("dayFlow").hidden = !open;
+    $("lessons").hidden = open;
+    this.setAttribute("aria-expanded", String(open));
+    this.textContent = open ? "Yalnızca dersleri göster" : "Gün akışını göster";
+    if (lastData) renderFlow(lastData);
+    revealPanel($(open ? "dayFlow" : "lessons"),true);
+  };
+
+  function renderFlow(data) {
+    var box = $("dayFlow"), now = Date.now(), ul = el("ul", "list");
+    if (box.hidden) return;
+    box.textContent = "";
+    (data.dayFlow || []).forEach(function (x) {
+      var active = x.at <= now && now < x.end;
+      var title = el("span", null, x.title);
+      if (x.conflict) title.appendChild(el("span", "tag soon", "ÇAKIŞMA"));
+      var detail = x.detail + (x.end ? " · " + fTime.format(x.at) + "–" + fTime.format(x.end) : "");
+      var cls = active ? "now" : (x.end || x.at) <= now ? "past" : "";
+      ul.appendChild(row(fTime.format(x.at), title, detail + (active ? " · ŞU AN" : ""), cls + (x.conflict ? " overlap" : "")));
+    });
+    if (ul.childElementCount) box.appendChild(ul);
+    else empty(box, "Bugün için gösterilecek kayıt yok.");
+    if (!data.canvas) box.appendChild(el("div", "empty", "Bazı Canvas teslimleri eksik olabilir."));
+  }
+
+  function renderLessons(data) {
+    renderFlow(data);
+    var box = $("lessons"), now = Date.now(), list = data.lessons.today, ul = el("ul", "list"), n = 0;
+    box.textContent = "";
+    list.forEach(function (x) {
+      var cls = x.endMs < now ? "past" : (x.startMs <= now ? "now" : "");
+      if (x.endMs >= now) n++;
+      ul.appendChild(row(x.start, (x.name ? x.name + " " : "") + x.code, (x.room ? x.room + " · " : "") + x.start + "–" + x.end + (cls === "now" ? " · ŞU AN" : ""), cls));
+    });
+    if (list.length) box.appendChild(ul); else box.appendChild(el("div", "empty", "Bugün ders yok."));
+    if (data.lessons.next) {
+      box.appendChild(el("div", "subhead", data.lessons.next.label.toUpperCase()));
+      var ul2 = el("ul", "list");
+      data.lessons.next.lessons.forEach(function (x) {
+        ul2.appendChild(row(x.start, (x.name ? x.name + " " : "") + x.code, x.room || ""));
+      });
+      box.appendChild(ul2);
+    }
+    $("cLessons").textContent = list.length ? n + " / " + list.length : "";
+    return n;
+  }
+
+  function renderHomework(data) {
+    var box = $("homework"), ul = el("ul", "list");
+    box.textContent = "";
+    $("cHomework").textContent = "";
+    if (!data.canvas && !data.homework.length) return empty(box, "Canvas'a şu an ulaşılamadı.");
+    if (!data.homework.length) return empty(box, "Bekleyen ödev yok. Keyfine bak efendim.");
+    data.homework.forEach(function (h) {
+      var title = h.url ? el("a", null, h.name) : el("span", null, h.name);
+      if (h.url) { title.href = h.url; title.target = "_blank"; title.rel = "noopener noreferrer"; }
+      var wrap = el("span");
+      wrap.appendChild(title);
+      var soon = !h.overdue && h.due - Date.now() < 864e5;
+      if (h.overdue) wrap.appendChild(el("span", "tag late", "GECİKTİ"));
+      else if (soon) wrap.appendChild(el("span", "tag soon", "YAKIN"));
+      ul.appendChild(row(dayLabel(h.due), wrap, h.course + " · " + fTime.format(new Date(h.due)) + " · " + left(h.due), h.overdue ? "late" : ""));
+    });
+    box.appendChild(ul);
+    if (!data.canvas) box.appendChild(el("div", "empty", "Bazı Canvas teslimleri eksik olabilir."));
+    $("cHomework").textContent = data.homework.length + " ödev";
+  }
+
+  function renderGrades(data) {
+    var box = $("grades"), gr = data.grades || {}, graded = gr.graded || [], totals = gr.totals || [];
+    box.textContent = "";
+    $("cNotlar").textContent = graded.length ? graded.length + " not" : "";
+    if (!graded.length && !totals.length) return empty(box, data.canvas ? "Henüz girilmiş bir not görünmüyor." : "Canvas'a şu an ulaşılamadı.");
+    if (graded.length) {
+      var ul = el("ul", "list");
+      graded.forEach(function (g) {
+        var title = g.url ? el("a", null, g.name) : el("span", null, g.name), wrap = el("span");
+        if (g.url) { title.href = g.url; title.target = "_blank"; title.rel = "noopener noreferrer"; }
+        wrap.appendChild(title);
+        wrap.appendChild(el("span", "tag", g.shown));
+        ul.appendChild(row(g.at ? dayLabel(g.at) : "-", wrap, g.course));
+      });
+      box.appendChild(ul);
+    }
+    if (totals.length) {
+      box.appendChild(el("h3", "subhead", "Derslerde güncel durum"));
+      var tl = el("ul", "list");
+      totals.forEach(function (t) { tl.appendChild(row(t.course, t.shown)); });
+      box.appendChild(tl);
+    }
+  }
+
+  // "Sil": ilk dokunuş "Emin misin?" diye sorar, ikincisi siler ve paneli yeniler (zaten silinmişse de yeniler).
+  // Jarvis bir sonuç yazdıysa (fitness iptali) yazma çubuğunun üstünde görünür.
+  function delButton(url, body) {
+    var b = el("button", "mini", "Sil");
+    b.type = "button";
+    b.addEventListener("click", function () {
+      if (!b.classList.contains("warn")) { b.classList.add("warn"); b.textContent = "Emin misin?"; return; }
+      b.disabled = true; b.textContent = "…";
+      fetch(url, { method: "DELETE", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify(body) })
+        .then(function (res) { if (!res.ok && res.status !== 404) throw new Error("http"); return res.json().catch(function () { return {}; }); })
+        .then(function (r) { if (r && r.text) note(r.text); load(); })
+        .catch(function () { b.disabled = false; b.classList.remove("warn"); b.textContent = "Sil"; });
+    });
+    return b;
+  }
+  function renderUpcoming(data) {
+    var box = $("upcoming"), ul = el("ul", "list"), kinds = { tarih: "TARİH", hatirlatma: "HATIRLATMA", fitness: "FİTNESS" };
+    box.textContent = "";
+    $("cUpcoming").textContent = "";
+    if (!data.upcoming.length) return empty(box, "Yaklaşan bir tarih, hatırlatma ya da randevu yok.");
+    data.upcoming.forEach(function (u) {
+      var t = el("span"), w = el("span", "rem");
+      if (kinds[u.kind]) t.appendChild(el("span", "kind", kinds[u.kind]));
+      t.appendChild(document.createTextNode(u.text));
+      w.appendChild(t);
+      if (u.kind === "hatirlatma" && u.key) w.appendChild(delButton("/panel/reminder", { key: u.key }));
+      if (u.kind === "tarih" && u.id) w.appendChild(delButton("/panel/date", { id: u.id }));
+      if (u.kind === "fitness" && u.date) w.appendChild(delButton("/panel/fitness", { date: u.date }));   // sitede iptal edilir
+      ul.appendChild(row(dayLabel(u.at), w, u.allDay ? "" : fTime.format(new Date(u.at)) + " · " + left(u.at)));
+    });
+    box.appendChild(ul);
+    $("cUpcoming").textContent = data.upcoming.length + " kayıt";
+  }
+
+  // Aklımda: saati olmayan yapılacaklar. ✓'ye dokununca yapıldı sayılır ve listeden düşer.
+  // (Ayrı adı var: aynı adla yazılınca maillerin "3 sa önce" yazısını eziyordu.)
+  function agoDays(ms) {
+    var d = Math.floor((Date.now() - ms) / 864e5);
+    return d <= 0 ? "bugün" : d === 1 ? "dün" : d + " gün önce";
+  }
+  // Düzenleme başladığında görülen kimliği koru. Başka cihazdan gelen değişiklik taslağı ezmez.
+  var resumeItem, resumeBase, resumeEditing = false, resumeBusy = false;
+  function renderResume(item) {
+    resumeItem = item;
+    $("resumeText").textContent = item ? item.text : item === null ? "Sıradaki adımını yazarak burada bırakabilirsin." : "Kaldığın yer okunamadı.";
+    $("resumeEdit").textContent = item ? "Düzenle" : "Adım ekle";
+    $("resumeEdit").disabled = item === undefined || resumeBusy;
+    $("resumeDone").classList.toggle("hidden", !item);
+    $("resumeDone").disabled = resumeBusy;
+    $("resumeActions").classList.toggle("hidden", resumeEditing);
+    $("resumeForm").classList.toggle("hidden", !resumeEditing);
+    if (!$("welcomeCard").classList.contains("hidden") && lastData) welcomeTask(lastData);
+  }
+  $("resumeEdit").addEventListener("click", function () {
+    if (resumeBusy || resumeItem === undefined) return;
+    resumeEditing = true;
+    resumeBase = resumeItem ? resumeItem.id : null;
+    $("resumeInput").value = resumeItem ? resumeItem.text : "";
+    $("resumeState").textContent = "";
+    renderResume(resumeItem);
+    $("resumeInput").focus();
+  });
+  $("resumeCancel").addEventListener("click", function () {
+    if (resumeBusy) return;
+    resumeEditing = false;
+    $("resumeInput").value = $("resumeState").textContent = "";
+    renderResume(resumeItem);
+  });
+  async function changeStep(action) {
+    if (resumeBusy || resumeItem === undefined || (action === "done" && !resumeItem)) return;
+    var done = action === "done", input = $("resumeInput"), state = $("resumeState");
+    var body = { action: action, expected: done ? resumeItem.id : resumeBase };
+    if (!done) body.text = input.value;
+    resumeBusy = true;
+    $("resumeForm").inert = true;
+    state.textContent = "Kaydediliyor…";
+    renderResume(resumeItem);
+    try {
+      var res = await fetch("/panel/resume", { method: "POST", headers: { Authorization: "Bearer " + key,
+        "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      if (res.status === 401) { gate(RENEWED); return; }
+      var data = await res.json();
+      if (res.ok || data.conflict) {
+        resumeItem = data.item;
+        if (lastData) { lastData.resume = data.item; renderDeck(lastData); }
+      }
+      if (!res.ok) {
+        state.textContent = data.conflict ? "Kayıt başka bir cihazda değişti. Güncel satırı kontrol et ve yeniden dene." : data.error || "Kaydedilemedi.";
+        if (data.conflict && resumeEditing) resumeBase = resumeItem ? resumeItem.id : null;
+        return;
+      }
+      resumeEditing = false;
+      input.value = "";
+      state.textContent = done ? "Tamamlandı." : "Sonraki adım kaydedildi.";
+    } catch (e) { state.textContent = "Kaydı doğrulayamadım. Listeyi yenile."; }
+    finally {
+      resumeBusy = false;
+      $("resumeForm").inert = false;
+      renderResume(resumeItem);
+    }
+  }
+  $("resumeForm").addEventListener("submit", function (ev) { ev.preventDefault(); changeStep("save"); });
+  $("resumeDone").addEventListener("click", function () { changeStep("done"); });
+  function welcomeTask(data) {
+    var items = data.aklimda || [], task = items[items.length - 1];
+    $("welcomeTask").textContent = data.resume ? "Kaldığın yer · " + data.resume.text :
+      task ? "Aklımda · " + task.text : "Aklımda listesinde açık iş görünmüyor.";
+  }
+  function renderAklimda(data) {
+    var box = $("aklimda"), list = data.aklimda || [];
+    box.textContent = "";
+    $("cAklimda").textContent = list.length ? list.length + " madde" : "";
+    if (!list.length) return empty(box, "Liste boş. Yukarıya yaz ya da Jarvis'e söyle: \"aklımda kalsın, kitabı iade edeceğim\"");
+    list.forEach(function (it) {
+      var line = el("div", "ak");
+      var b = el("button", "tick", "✓");
+      b.type = "button"; b.title = "Yapıldı"; b.setAttribute("aria-label", "Yapıldı: " + it.text);
+      b.addEventListener("click", function () {
+        b.disabled = true; line.classList.add("done");
+        fetch("/panel/aklimda", { method: "DELETE", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify({ id: it.id }) })
+          .then(function (res) { if (!res.ok && res.status !== 404) throw new Error("http"); setTimeout(load, 500); })
+          .catch(function () { b.disabled = false; line.classList.remove("done"); $("akState").textContent = "Jarvis'e ulaşılamadı, yeniden dener misin?"; });
+      });
+      line.appendChild(b);
+      line.appendChild(el("span", "txt", it.text));
+      line.appendChild(el("span", "age", agoDays(it.at)));
+      box.appendChild(line);
+    });
+  }
+  $("akForm").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var input = $("akInput"), text = input.value.trim();
+    if (!text) return;
+    input.disabled = true; $("akState").textContent = "";
+    fetch("/panel/aklimda", { method: "POST", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify({ text: text }) })
+      .then(function (res) { return res.json().then(function (r) { return { ok: res.ok, r: r }; }); })
+      .then(function (x) {
+        if (!x.ok) { $("akState").textContent = x.r.error || "Eklenemedi."; return; }
+        input.value = ""; load();
+      })
+      .catch(function () { $("akState").textContent = "Jarvis'e ulaşılamadı, yeniden dener misin?"; })
+      .then(function () { input.disabled = false; input.focus(); });
+  });
+`;

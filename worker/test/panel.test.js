@@ -274,6 +274,17 @@ test("panel: sayfanın hafızası silinse de giriş çerezinden geri gelir, kod 
   assert.equal(page.store.get("jarvis-panel-key"), "dogru-anahtar", "anahtar yeniden kaydedilir");
 });
 
+test("panel sayfası parçalardan bozulmadan birleşir", () => {
+  // panel_page.js parçaları ${...} ile ekler; eksik ya da yanlış adla içe alınan bir parça satırda "undefined" bırakır
+  assert.ok(!PANEL_HTML.includes("${"), "çözülmemiş ${ kalmaz");
+  const bad = PANEL_HTML.split("\n").filter((l) => /^\s*(undefined|null|\[object Object\])\s*$/.test(l));
+  assert.deepEqual(bad, []);
+  for (const tag of ["<style>", "</style>", "<body ", "<script>", "</script>", "</body>", "</html>"]) {
+    assert.equal(PANEL_HTML.split(tag).length, 2, tag + " bir kez");
+  }
+  assert.ok(PANEL_HTML.indexOf("</style>") < PANEL_HTML.indexOf("<body ") && PANEL_HTML.indexOf("<script>") < PANEL_HTML.lastIndexOf("})();"));
+});
+
 test("panel sayfası kendi sürümünü taşır; harcama ve dosyalar bölümü yok", () => {
   assert.match(PANEL_VERSION, /^[0-9a-z]+$/);
   assert.ok(PANEL_HTML.includes(`var BUILD = "${PANEL_VERSION}";`), "sürüm sayfaya yazılır");
