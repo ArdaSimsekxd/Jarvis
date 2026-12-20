@@ -141,6 +141,18 @@ export function parseDay(word, nowMs) {
   return null;
 }
 
+// "dun", "pazartesi", "5.1", "2027-01-05" -> o günün başlangıcı. Haftanın günü en yakın geçmiş gündür. Gelecek gün olmaz.
+export function pastDay(word, nowMs) {
+  const p = trParts(nowMs);
+  const today = trToMs(p.y, p.m, p.d);
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(word);
+  let day = iso ? trToMs(+iso[1], +iso[2], +iso[3]) : parseDay(word, nowMs);
+  if (day == null || !Number.isFinite(day)) return null;
+  // Yalnız haftanın günü adı ileriye düşer (parseDay sıradakini verir); onu geçen haftaya çek.
+  if (!iso && day > today && !/^\d/.test(word) && plain(word) !== "yarin") day -= 7 * DAY;
+  return day > today ? null : day;
+}
+
 // "/hatirlat" komutunun devamını çözer.
 // Dönen değer: { at, text } ya da { error }.
 export function parseReminder(args, nowMs) {
@@ -532,6 +544,7 @@ export const HELP = [
   "/notlar — son girilen notlar",
   "/final EE101 — hedef ortalama için finalden kaç alman gerektiği (Canvas ağırlıklarıyla; yoksa elle: <code>/final yardım</code>)",
   "/devamsizlik — derslerde kaç saat devamsızlık hakkın kaldı (kaydet: <code>/devamsizlik XX101</code>; ayrıntı: <code>/devamsizlik yardım</code>)",
+  "/harcama 85 yemek — harcama kaydet (<code>/harcama</code> bu ayın özeti; ayrıntı: <code>/harcama yardım</code>)",
   "/dersler — bugünün dersleri (ya da: <code>/dersler yarın</code>, <code>/dersler salı</code>)",
   "",
   "/fitness salı 13:00-14:30 — her salı fitness randevusu al (tek gün için: <code>/fitness 27.11 13:00-14:30</code>)",

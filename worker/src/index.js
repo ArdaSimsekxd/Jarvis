@@ -29,6 +29,7 @@ import { cmdTramvay, crawlTram } from "./tram.js";
 import { checkCikis, cmdCikis } from "./cikis.js";
 import { cmdFinal } from "./final.js";
 import { cmdDevamsizlik } from "./devam.js";
+import { cmdHarcama } from "./harcama.js";
 import { selfCheck } from "./saglik.js";
 import { cmdHatalar } from "./hatalar.js";
 import { serveProblems } from "./sorunlar.js";
@@ -539,6 +540,7 @@ async function executeCommand(cmd, ctx) {
   if (cmd.command === "notlar") return cmdCanvas(ctx, formatGrades);
   if (cmd.command === "final") return cmdFinal(cmd.args, ctx);
   if (["devamsizlik", "devamsızlık", "devam"].includes(cmd.command)) return cmdDevamsizlik(cmd.args, ctx);
+  if (["harcama", "harcamalar", "masraf"].includes(cmd.command)) return cmdHarcama(cmd.args, ctx);
   if (["dersler", "ders", "program"].includes(cmd.command)) return cmdDersler(cmd.args, ctx);
   if (["fitness", "spor"].includes(cmd.command)) return cmdFitness(cmd.args, ctx);
   if (["mailler", "mail", "posta"].includes(cmd.command)) return cmdMailler(cmd.args, ctx);
