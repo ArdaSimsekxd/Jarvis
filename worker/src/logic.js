@@ -545,7 +545,7 @@ export const HELP = [
   "/final EE101 — hedef ortalama için finalden kaç alman gerektiği (Canvas ağırlıklarıyla; yoksa elle: <code>/final yardım</code>)",
   "/devamsizlik — derslerde kaç saat devamsızlık hakkın kaldı (kaydet: <code>/devamsizlik XX101</code>; ayrıntı: <code>/devamsizlik yardım</code>)",
   "/harcama 85 yemek — harcama kaydet (<code>/harcama</code> bu ayın özeti; ayrıntı: <code>/harcama yardım</code>)",
-  "/yedek — kişisel kayıtların yedeğini JSON dosyası olarak gönderir (her pazar akşamı kendiliğinden gelir)",
+  "/yedek — kişisel kayıtların yedeğini JSON dosyası olarak gönderir (her pazar akşamı kendiliğinden gelir; geri yüklemek için dosyayı buraya belge olarak gönder)",
   "/dersler — bugünün dersleri (ya da: <code>/dersler yarın</code>, <code>/dersler salı</code>)",
   "",
   "/fitness salı 13:00-14:30 — her salı fitness randevusu al (tek gün için: <code>/fitness 27.11 13:00-14:30</code>)",

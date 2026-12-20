@@ -30,7 +30,7 @@ import { checkCikis, cikisRequest, cmdCikis } from "./cikis.js";
 import { cmdFinal, finalRequest } from "./final.js";
 import { cmdDevamsizlik, devamRequest } from "./devam.js";
 import { cmdHarcama, harcamaRequest } from "./harcama.js";
-import { cmdYedek, weeklyBackup } from "./yedek.js";
+import { MAX_RESTORE_BYTES, cmdYedek, isBackupFile, previewRestore, weeklyBackup } from "./yedek.js";
 import { selfCheck } from "./saglik.js";
 import { cmdHatalar } from "./hatalar.js";
 import { serveProblems } from "./sorunlar.js";
@@ -372,6 +372,13 @@ async function saveReminder(kv, at, id, input, ev) {
   return text;
 }
 
+// Yedek ve geri yükleme için hatırlatma erişimi (geri yükleme de 100 sınırına uyar)
+const yedekCtx = (ctx) => ({
+  ...ctx, maxReminders: MAX_REMINDERS,
+  reminders: () => listReminders(ctx.kv),
+  saveReminder: (at, text, ev) => saveReminder(ctx.kv, at, ctx.id(), text, ev),
+});
+
 async function listReminders(kv, until = Infinity) {
   const out = [];
   let cursor;
@@ -540,7 +547,7 @@ async function executeCommand(cmd, ctx) {
   if (["odevler", "odev"].includes(cmd.command)) return cmdCanvas(ctx, formatPending);
   if (cmd.command === "notlar") return cmdCanvas(ctx, formatGrades);
   if (cmd.command === "final") return cmdFinal(cmd.args, ctx);
-  if (cmd.command === "yedek") return cmdYedek(cmd.args, { ...ctx, reminders: () => listReminders(ctx.kv) });
+  if (cmd.command === "yedek") return cmdYedek(cmd.args, yedekCtx(ctx));
   if (["devamsizlik", "devamsızlık", "devam"].includes(cmd.command)) return cmdDevamsizlik(cmd.args, ctx);
   if (["harcama", "harcamalar", "masraf"].includes(cmd.command)) return cmdHarcama(cmd.args, ctx);
   if (["dersler", "ders", "program"].includes(cmd.command)) return cmdDersler(cmd.args, ctx);
@@ -675,6 +682,13 @@ async function processMessage(message, ctx) {
   // Konum: en yakın kayıtlı durağa yaklaşan otobüsler (ya da beklenen durağın yeri)
   // only: panelin 🚌 (yalnız otobüs) ve 🚋 (yalnız tramvay) düğmeleri; Telegram konumunda ikisi birlikte
   if (message.location) return void await deliver(ctx, [await busLocation(message.location, ctx, { only: message.only })]);
+  // Yedek dosyası: indirilir, doğrulanır, özetlenip onay istenir (yazma "evet"ten sonra)
+  if (message.document && !message.text && ctx.telegram && ctx.tgFile && isBackupFile(message.document)) {
+    let text;
+    try { text = new TextDecoder().decode(await ctx.tgFile(message.document.file_id, MAX_RESTORE_BYTES)); }
+    catch { return void await ctx.send("Yedek dosyasını indiremedim (en fazla 1 MB). Biraz sonra yeniden gönderir misin?"); }
+    return void await deliver(ctx, [await previewRestore(text, yedekCtx(ctx))]);
+  }
   if (message.document && !message.text) {
     const image = /^image\//.test(message.document.mime_type ?? "");
     return void await ctx.send(image
@@ -962,6 +976,7 @@ function context(env, now = Date.now(), origin = null) {
       },
     } : null,
     sendDocument: (name, text, caption, type) => sendDocument(env, name, text, caption, type),
+    tgFile: (fileId, maxBytes) => telegramFile(env, fileId, maxBytes),
     // Panel verileri için kısa süreli depo (Durable Object'te durur)
     cache: env.PC ? {
       get: async (name) => (await pcCall(env, "cget", { name })).value ?? null,

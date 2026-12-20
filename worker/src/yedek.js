@@ -1,7 +1,7 @@
 // Kişisel kayıtların yedeği: haftada bir (pazar 21:30'dan sonra) ve /yedek ile Telegram'a JSON dosyası olarak gider.
 // Yalnız aşağıdaki izin listesi okunur; erişim anahtarları (panel:key, kestirme:key), sohbet geçmişi, önbellekler ve
 // anı fotoğrafları listede olmadığı için yedeğe giremez. Hiçbir şey loglanmaz, repoya yazılmaz.
-import { dateKey, isQuiet, trParts } from "./logic.js";
+import { PENDING_KEY, dateKey, esc, fmtDateTime, isQuiet, trParts } from "./logic.js";
 import { HARCAMA_PREFIX } from "./harcama.js";
 import { WEIGHT_PREFIX } from "./final.js";
 
@@ -63,6 +63,12 @@ export async function sendBackup(ctx) {
 }
 
 export async function cmdYedek(args, ctx) {
+  const word = String(args ?? "").trim().toLocaleLowerCase("tr");
+  if (/^(?:onayla|onay|evet)$/.test(word)) return applyRestore(ctx);
+  if (/^(?:vazgec|vazgeç|iptal|hayir|hayır)$/.test(word)) {
+    await ctx.kv.delete(RESTORE_KEY);
+    return "Tamam, geri yüklemeden vazgeçtim. Hiçbir kaydı değiştirmedim.";
+  }
   if (!ctx.sendDocument) return "Yedek dosyası gönderilemiyor: Telegram bağlantısı yok.";
   if (!(await sendBackup(ctx))) return "Yedek dosyasını Telegram'a gönderemedim, biraz sonra yeniden dener misin?";
   return ctx.panelChat ? "💾 Yedek dosyası Telegram'a gönderildi." : "💾 Yedek dosyası yukarıda. Haftalık yedek pazar akşamı kendiliğinden gelir.";
@@ -77,4 +83,126 @@ export async function weeklyBackup(ctx) {
   if (!(await sendBackup(ctx))) return { skipped: "gönderilemedi" };
   await ctx.kv.put(YEDEK_KEY, today, { expirationTtl: SENT_TTL });
   return { sent: true };
+}
+
+// ---- Geri yükleme: Telegram'a gönderilen yedek dosyası doğrulanır, özetlenir, "evet" gelince yazılır ----
+export const RESTORE_KEY = "yedek:geri";   // doğrulanmış, onay bekleyen yedek (yedeğe girmez)
+const RESTORE_TTL = 10 * 60;
+export const MAX_RESTORE_BYTES = 1024 * 1024;
+const MAX_RESTORE_REMINDERS = 200;
+const LABELS = {
+  hafiza: "Hafıza", aklimda: "Aklımda", devamsizlik: "Devamsızlık", cikis: "Çıkış ayarı", fitness: "Fitness istekleri",
+  tanima: "Tanıma notu", takip: "Takipler", ani_defteri: "Anı defteri", susturulan_mailler: "Susturulan mailler",
+  kargo: "Kargolar", duraklar: "Kayıtlı duraklar",
+};
+const BY_NAME = Object.fromEntries(KEYS.map(([key, name]) => [name, key]));
+
+// Yedek dosyası adı: /yedek'in ürettiği biçim
+export const isBackupFile = (doc) => /^jarvis-yedek-[\w-]*\.json$/i.test(String(doc?.file_name ?? ""));
+
+// Dosyayı doğrular. Tek bir bilinmeyen ad ya da bozuk kayıt bütün dosyayı reddeder. Dönen: { data } ya da { error }
+export function parseBackup(text) {
+  let b;
+  try { b = JSON.parse(text); } catch { return { error: "Dosya JSON olarak okunamadı." }; }
+  if (!b || typeof b !== "object" || Array.isArray(b) || b.surum !== 1) return { error: "Bu bir Jarvis yedeği değil ya da sürümü desteklenmiyor." };
+  const v = b.veriler;
+  if (!v || typeof v !== "object" || Array.isArray(v)) return { error: "Yedekte kayıt bölümü yok." };
+  const record = (x) => x !== null && (typeof x === "object" || typeof x === "string");
+  for (const [name, value] of Object.entries(v)) {
+    if (name === "harcama") {
+      if (!record(value) || typeof value === "string" || Object.entries(value).some(([m, x]) => !/^\d{4}-(0[1-9]|1[0-2])$/.test(m) || !record(x) || typeof x === "string")) return { error: "Harcama kayıtları beklenen biçimde değil." };
+    } else if (name === "final_agirliklari") {
+      if (!record(value) || typeof value === "string" || Object.entries(value).some(([id, x]) => !/^\d{1,12}$/.test(id) || !record(x) || typeof x === "string")) return { error: "Final ağırlıkları beklenen biçimde değil." };
+    } else if (name === "hatirlatmalar") {
+      if (!Array.isArray(value) || value.length > MAX_RESTORE_REMINDERS || value.some((r) => !Number.isFinite(r?.at) || typeof r?.text !== "string" || !r.text.trim())) return { error: "Hatırlatmalar beklenen biçimde değil." };
+    } else if (name === "fitness") {
+      if (!record(value) || Object.keys(value).join() !== "rules" || !Array.isArray(value.rules)) return { error: "Fitness kaydı beklenen biçimde değil." };
+    } else if (!BY_NAME[name]) {
+      return { error: "Yedekte izin listesinde olmayan bir kayıt var; dosyayı hiç kullanmadım." };
+    } else if (!record(value)) {
+      return { error: `${LABELS[name]} kaydı beklenen biçimde değil.` };
+    }
+  }
+  if (!Object.keys(v).length) return { error: "Yedekte geri yüklenecek kayıt yok." };
+  return { data: { tarih: String(b.tarih ?? ""), veriler: v } };
+}
+
+// Hangi hatırlatmaların ekleneceği: geçmiştekiler, aynı zaman ve metinli olanlar ve 100 sınırını aşanlar atlanır
+function reminderPlan(list = [], current, nowMs, max) {
+  const have = new Set(current.map((r) => `${r.at}|${r.text}`));
+  const add = [];
+  let past = 0, dup = 0, full = 0;
+  for (const r of list) {
+    if (r.at <= nowMs) past++;
+    else if (have.has(`${r.at}|${r.text}`)) dup++;
+    else if (current.length + add.length >= max) full++;
+    else { add.push(r); have.add(`${r.at}|${r.text}`); }
+  }
+  return { add, past, dup, full };
+}
+
+// Yalnız adlar ve sayılar; içerik ve tutar yazmaz
+async function restoreLines(ctx, v) {
+  const lines = [];
+  const names = Object.keys(v).filter((n) => BY_NAME[n]);
+  const now = await Promise.all(names.map((n) => ctx.kv.get(BY_NAME[n])));
+  names.forEach((n, i) => lines.push(`• ${LABELS[n]}: ${now[i] == null ? "şu an boş, eklenir" : "mevcut kaydın üzerine yazılır"}`));
+  if (v.harcama) {
+    const months = Object.keys(v.harcama);
+    const now = await Promise.all(months.map((m) => ctx.kv.get(HARCAMA_PREFIX + m)));
+    const over = now.filter((x) => x != null).length;
+    lines.push(`• Harcama: ${months.length} ay${over ? ` (${over} ayın mevcut kaydının üzerine yazılır)` : ""}`);
+  }
+  if (v.final_agirliklari) lines.push(`• Final ağırlıkları: ${Object.keys(v.final_agirliklari).length} ders`);
+  if (v.hatirlatmalar) {
+    const p = reminderPlan(v.hatirlatmalar, await ctx.reminders(), ctx.now, ctx.maxReminders);
+    const skip = [p.past && `${p.past} geçmiş`, p.dup && `${p.dup} zaten var`, p.full && `${p.full} sınır (${ctx.maxReminders}) yüzünden`].filter(Boolean);
+    lines.push(`• Hatırlatmalar: ${p.add.length} eklenir${skip.length ? `, atlanan: ${skip.join(", ")}` : ""}`);
+  }
+  return lines;
+}
+
+// Telegram'a gönderilen yedek dosyası: doğrula, bekleyen işe koy, özetleyip onay iste. Hiçbir kayda yazmaz.
+export async function previewRestore(text, ctx) {
+  const parsed = parseBackup(text);
+  if (parsed.error) return `⚠️ Geri yüklemedim: ${parsed.error}`;
+  const { data } = parsed;
+  await ctx.kv.put(RESTORE_KEY, JSON.stringify(data), { expirationTtl: RESTORE_TTL });
+  await ctx.kv.put(PENDING_KEY, JSON.stringify({ command: "yedek", args: "onayla", label: "Yedeği geri yükle" }), { expirationTtl: RESTORE_TTL });
+  const at = Date.parse(data.tarih);
+  return [
+    `💾 <b>Yedek geri yükleme</b>${Number.isFinite(at) ? ` · ${esc(fmtDateTime(at))}` : ""}`,
+    ...(await restoreLines(ctx, data.veriler)),
+    "",
+    "Üzerine yazılan kayıtlarda yedekten sonra girdiklerin silinir. Yedekte olmayan kayıtlara dokunmam.",
+    "Geri yükleyeyim mi? Onaylıyorsan <b>evet</b>, vazgeçtiysen <b>hayır</b> yaz (10 dakika geçerli).",
+  ].join("\n");
+}
+
+// Onaydan sonra yazar. Silme yok: yedekte olmayan kayıt yerinde kalır.
+export async function applyRestore(ctx) {
+  const raw = await ctx.kv.get(RESTORE_KEY);
+  if (!raw) return "Onay bekleyen bir yedek yok. Geri yüklemek için yedek dosyasını buraya belge olarak gönder.";
+  await ctx.kv.delete(RESTORE_KEY);
+  const v = JSON.parse(raw).veriler;
+  let count = 0;
+  const put = async (key, value) => { await ctx.kv.put(key, typeof value === "string" ? value : JSON.stringify(value)); count++; };
+  for (const [name, value] of Object.entries(v)) {
+    const key = BY_NAME[name];
+    if (!key) continue;
+    if (name === "fitness") {
+      const state = parse(await ctx.kv.get(key));
+      await put(key, { ...(state && typeof state === "object" ? state : {}), rules: value.rules });   // sitenin önbelleği kalır
+    } else await put(key, value);
+  }
+  for (const [m, value] of Object.entries(v.harcama ?? {})) await put(HARCAMA_PREFIX + m, value);
+  for (const [id, value] of Object.entries(v.final_agirliklari ?? {})) await put(WEIGHT_PREFIX + id, value);
+  let added = 0, full = 0;
+  if (v.hatirlatmalar) {
+    const p = reminderPlan(v.hatirlatmalar, await ctx.reminders(), ctx.now, ctx.maxReminders);
+    for (const r of p.add) await ctx.saveReminder(r.at, r.text, r.ev ?? null);
+    added = p.add.length; full = p.full;
+  }
+  await ctx.pc?.call("notify").catch(() => {});   // panel önbelleği
+  return `✅ Yedek geri yüklendi: ${count} kayıt yazıldı${v.hatirlatmalar ? `, ${added} hatırlatma eklendi` : ""}.${full ? `\n${full} hatırlatma ${ctx.maxReminders} sınırı yüzünden eklenmedi.` : ""}`;
 }
