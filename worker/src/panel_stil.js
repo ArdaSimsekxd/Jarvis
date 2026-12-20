@@ -392,6 +392,11 @@ dialog.assembling {
 .ak.done .txt { text-decoration: line-through; color: var(--text-3); }
 .ak .age { flex: 0 0 auto; font: 500 12px var(--hud); color: var(--text-3); }
 .rem { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.cikisBox { margin: 14px 0 4px; }
+.cikisBox .toast { white-space: pre-line; margin-top: 8px; }
+.row .sub.hak.warn { color: var(--red); }
+.row .mini.done { color: var(--sig); border-color: var(--sig-line); }
+.what > .mini { display: flex; margin-top: 10px; }
 .datebox { margin-bottom: 20px; }
 .datebox .subhead { margin-top: 0; }
 .mail b { display: block; font-weight: 600; }

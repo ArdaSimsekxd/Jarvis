@@ -997,6 +997,7 @@ export default {
       c.panelChat = true;
       const src = {
         fitnessLog: lines => appLog(env, [{ w: "bot", t: lines.join("\n") }]),
+        cikis: () => cmdCikis("", c),   // panel.js cikis.js'i içe aktaramaz (kestirme.js üzerinden döngü)
         canvas: () => canvasData(c),
         stream: () => c.canvas("users/self/activity_stream?only_active_courses=true&per_page=30"),   // Son mailler kartındaki duyurular
         reminders: () => listReminders(env.KV),

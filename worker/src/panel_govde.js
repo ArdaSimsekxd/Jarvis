@@ -77,6 +77,7 @@ export const PANEL_BODY = String.raw`<div id="gate" class="gate hidden">
           <button class="mini" id="weekNow" type="button" aria-haspopup="dialog" aria-controls="dayPanel">Takvim</button>
           <button class="mini" id="fitnessNow" type="button" aria-haspopup="dialog" aria-controls="fitnessCard">Fitness</button>
           <button class="mini" id="transportNow" type="button" aria-haspopup="dialog" aria-controls="busCard">Ulaşım</button>
+          <button class="mini" id="spendNow" type="button">Harcama</button>
         </div>
       </div>
       <div class="deck" id="deck">
@@ -99,7 +100,7 @@ export const PANEL_BODY = String.raw`<div id="gate" class="gate hidden">
     <section class="sheet" id="sheet" aria-label="Bölüm">
       <div class="sheetbar"><button type="button" class="backbtn" id="back" aria-label="Bölümü kapat"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg><span class="bl-m">Geri</span><span class="bl-d">Kapat</span></button></div>
       <div class="sheetin">
-        <section class="panel" id="s-bugun"><h2>Dersler <span class="count" id="cLessons"></span></h2><button class="mini" id="flowToggle" type="button" aria-expanded="false" aria-controls="dayFlow">Gün akışını göster</button><div id="dayFlow" hidden></div><div id="lessons"></div></section>
+        <section class="panel" id="s-bugun"><h2>Dersler <span class="count" id="cLessons"></span></h2><button class="mini" id="flowToggle" type="button" aria-expanded="false" aria-controls="dayFlow">Gün akışını göster</button><div id="dayFlow" hidden></div><div class="cikisBox"><button class="mini" id="cikisNow" type="button">Ne zaman çıkmalıyım?</button><div class="toast" id="cikisText" aria-live="polite"></div></div><div id="lessons"></div><div id="exams"></div></section>
         <section class="panel" id="s-odev"><h2>Ödevler <span class="count" id="cHomework"></span></h2><div id="homework"></div></section>
         <section class="panel" id="s-yakin"><h2>Yaklaşanlar <span class="count" id="cUpcoming"></span></h2><div id="upcoming"></div></section>
         <section class="panel" id="s-hatir"><h2>Hatırlatmalar <span class="count"><span id="cReminders"></span><button type="button" class="mini" id="addReminder">+ Ekle</button></span></h2><div id="reminders"></div></section>

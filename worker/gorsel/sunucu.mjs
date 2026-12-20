@@ -16,6 +16,8 @@ values.set("mem:notes", JSON.stringify({ notes: [
   { id: 2, kind: "tarih", day: inDays(5), title: "Proje teslimi", at: Date.now(), src: "c2-41", text: "Proje teslimi: x. Kaynak: Canvas duyurusu · Proje" },
   { id: 3, kind: "tarih", day: inDays(-1), until: inDays(1), title: "Kariyer fuarı", at: Date.now(), text: "Kariyer fuarı: üç gün sürüyor. Kaynak: mail · Kariyer Merkezi · Fuar" },
 ] }));
+// Dersler bölümü: EE452 devamsızlık sınırına yakın (uyarı rengi)
+values.set("devam", JSON.stringify({ courses: { EE452: { days: [{ day: inDays(-14), hours: 7 }] } } }));
 const kv = { async get(k) { return values.get(k) ?? null; }, async put(k, v) { values.set(k, v); }, async delete(k) { values.delete(k); }, async list() { return { keys: [] }; } };
 const store = new Map();
 // FAKE_DEVICES=0: hiçbir cihaz bildirim almıyor (zil uyarısı görünür)
@@ -54,6 +56,7 @@ const SRC = {
     ]),
   }),
   reminders: async () => [], names: async () => ({}), chatLog: async () => chatLog,
+  cikis: async () => "🚌 <b>09:12</b>'de çık: 12 numaraya 09:17'de bin, 09:52'de varırsın.\nSıradaki: 10:00 EE452",
   menu: async () => ({ days: { [new Date(Date.now() + 3 * H).toISOString().slice(0, 10)]: { "Çorba": "Mercimek", "Ana yemek": "Etli nohut", Kalori: 1030, "Vejetaryen kalori": 1025 } } }),
 };
 

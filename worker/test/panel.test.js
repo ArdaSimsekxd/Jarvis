@@ -8,6 +8,7 @@ import {
 } from "../src/panel.js";
 import { PANEL_HTML, PANEL_VERSION } from "../src/panel_page.js";
 import { parseSchedule, trToMs } from "../src/logic.js";
+import { cmdCikis } from "../src/cikis.js";
 
 const NOW = trToMs(2026, 11, 22, 1, 40);   // Pazar gecesi
 const H = 3600e3;
@@ -2102,4 +2103,64 @@ test("panel: Aklımda maddesi tamamlanınca parçacıklara dağılıp söner, so
   assert.equal(loads.length, 1);
   assert.match(script, /throw new Error\("http"\); setTimeout\(function \(\) \{ vanish\(line, load\); \}, 250\); \}\)/, "Aklımda tiki vanish'i çağırır");
   assert.match(PANEL_HTML, /#app \.ak\.gone, #app \.list > li\.gone \{ animation: vanish/);
+});
+
+// Dersler bölümü: devamsızlık hakkı ve "Girmedim", 7 günlük sınavlar, istenince çıkış hesabı
+function dersCtx(extra = {}) {
+  const now = trToMs(2026, 11, 22, 12, 0);   // Pazar öğlen
+  const sent = [];
+  const kv = fakeKv({
+    [PANEL_KEY]: "dogru-anahtar",
+    "mem:notes": JSON.stringify({ notes: [
+      { id: 1, kind: "tarih", day: "2026-11-24", title: "XX101 Vize", time: "10:00", text: "XX101 Vize" },
+      { id: 2, kind: "tarih", day: "2026-12-05", title: "YY202 Final", text: "YY202 Final" },
+      { id: 3, kind: "tarih", day: "2026-11-23", title: "Proje teslimi", text: "Proje teslimi" },
+    ] }),
+    ...extra,
+  });
+  const store = new Map();
+  return {
+    sent, kv, store,
+    ctx: {
+      now, kv, schedule: parseSchedule("Pazar 09:00-10:50 XX101\nPazartesi 10:00-11:45 YY202"), canvas: null,
+      cache: { get: async (n) => store.get(n) ?? null, put: async (n, v) => { store.set(n, v); } },
+      pc: { call: async (op) => { sent.push(op); return op === "status" ? {} : { ok: true }; } },
+    },
+  };
+}
+
+test("panel dersler: 7 gün içindeki sınavlar ve bugünkü dersin devamsızlık hakkı gelir", async () => {
+  const { ctx } = dersCtx();
+  const data = await buildPanel(ctx, SRC);
+  assert.deepEqual(data.exams, [{ label: "XX101 Vize", when: "2 gün sonra 10:00", at: trToMs(2026, 11, 24, 10, 0) }], "13 gün sonraki final ve sınav olmayan tarih girmez");
+  assert.deepEqual(data.devam, { XX101: { left: 8, allowed: 8, warn: false, today: false } });   // haftada 2 saat × 14 × %30 = 8,4 → 8
+});
+
+test("panel dersler: Girmedim kaydeder, ikinci kayıt reddedilir, Geri al yalnız bugünü siler", async () => {
+  const { ctx, kv, sent } = dersCtx();
+  const call = (method, body, key = "dogru-anahtar") => handlePanel(req("/panel/devam", { method, key, body }), ctx, SRC);
+  assert.equal((await call("POST", { code: "XX101" }, "yanlis")).status, 401);
+  assert.equal((await call("POST", { code: "<b>" })).status, 400);
+  const ok = await call("POST", { code: "XX101" });
+  assert.equal(ok.status, 200);
+  const okText = (await ok.json()).text;
+  assert.match(okText, /XX101 2026-11-22: 2 saat devamsızlık kaydedildi/);
+  assert.doesNotMatch(okText, /\/devamsizlik|<b>/);
+  assert.deepEqual(sent, ["notify"]);
+  assert.equal((await call("POST", { code: "XX101" })).status, 409, "aynı güne ikinci kayıt yok");
+  assert.equal((await call("POST", { code: "YY202" })).status, 409, "bugün dersi olmayan derse kayıt yok");
+  assert.equal((await buildPanel({ ...ctx, cache: null }, SRC)).devam.XX101.today, true);
+  const undo = await call("DELETE", { code: "XX101" });
+  assert.equal(undo.status, 200);
+  assert.deepEqual(JSON.parse(kv.values.get("devam")).courses.XX101.days, []);
+  assert.equal((await call("DELETE", { code: "XX101" })).status, 409);
+});
+
+test("panel dersler: çıkış hesabı yalnız anahtarla ve düz yazı olarak döner", async () => {
+  const { ctx } = dersCtx();
+  assert.equal((await handlePanel(req("/panel/cikis", { method: "POST" }), ctx, SRC)).status, 401);
+  const src = { ...SRC, cikis: () => cmdCikis("", ctx) };
+  const r = await (await handlePanel(req("/panel/cikis", { method: "POST", key: "dogru-anahtar" }), ctx, src)).json();
+  assert.match(r.text, /^🚌 Önce şunları ayarla: \/cikis durak/);
+  assert.doesNotMatch(r.text, /<code>/);
 });

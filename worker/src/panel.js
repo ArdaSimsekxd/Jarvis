@@ -13,6 +13,8 @@ import { loadMemory, removeNote } from "./memory.js";
 import { dateSuggestions, htmlText, remindNote } from "./dates.js";
 import { cmdFitness, fitnessBookings, loadState } from "./fitness.js";
 import { PANEL_HTML, PANEL_VERSION } from "./panel_page.js";
+import { cmdDevamsizlik, loadDevam, standing } from "./devam.js";
+import { countdownText, examAt, examLabel, upcomingExams } from "./sinav.js";
 import { ICON_180, ICON_512 } from "./app_icons.js";
 import { CLOUD_VOICES, MAX_SPOKEN, sayText } from "./ses.js";
 
@@ -288,6 +290,21 @@ async function cached(ctx, name, ttl, make) {
   return value;
 }
 
+// Komut cevabı düz yazıya: etiketler boşluksuz silinir ("<b>XX101</b>:" -> "XX101:"), sayfa textContent ile basar.
+const replyText = (html) => htmlText(String(html ?? "").replace(/<(?!br|\/p|\/li)[^>]+>/gi, ""));
+
+// Bugün dersi olan her ders için kalan hak; today: bugün için kayıt var mı (panelde "Geri al").
+export function devamToday(state, schedule, today, now) {
+  const out = {}, day = dateKey(now);
+  for (const { code } of today ?? []) {
+    if (out[code]) continue;
+    const s = standing(state, schedule, code);
+    if (!s.weekly) continue;
+    out[code] = { left: s.left, allowed: s.allowed, warn: s.left < s.weekly, today: (state.courses?.[code]?.days ?? []).some((d) => d.day === day) };
+  }
+  return out;
+}
+
 async function readJson(kv, key) {
   try {
     return JSON.parse(await kv.get(key));
@@ -313,9 +330,9 @@ export async function buildPanel(ctx, src) {
     : Promise.resolve({ ok: false, homework: [], ann: [] });
 
   const dataPart = cached(ctx, "data", DATA_TTL, async () => {
-    const [mem, reminders, fit, mails, names, menu, mute] = await Promise.all([
+    const [mem, reminders, fit, mails, names, menu, mute, devam] = await Promise.all([
       loadMemory(ctx.kv), src.reminders().catch(() => []), loadState(ctx.kv), readJson(ctx.kv, MAIL_KEY), src.names().catch(() => ({})), src.menu().catch(() => null),
-      loadMute(ctx.kv),
+      loadMute(ctx.kv), loadDevam(ctx.kv).catch(() => null),
     ]);
     const aklimda = (await loadItems(ctx.kv)).map((i) => ({ id: i.id, text: i.text, at: i.at }));
     const ani = aniSummary(await loadAni(ctx.kv), now);
@@ -329,9 +346,13 @@ export async function buildPanel(ctx, src) {
       const mail = n?.kind === "tarih" ? mailOf(n, mails?.mails) : null;
       return mail ? { ...x, mail } : x;
     };
+    const lessons = lessonDays(ctx.schedule, now, names);
     return {
       week, weekDay:dateKey(now),
-      lessons: lessonDays(ctx.schedule, now, names),
+      lessons,
+      devam: devam ? devamToday(devam, ctx.schedule, lessons.today, now) : {},
+      // /gunum ile aynı: 7 gün içindeki sınavlar
+      exams: upcomingExams(mem.notes, now, 7).map((n) => ({ label: examLabel(n), when: countdownText(n, now), at: examAt(n) })),
       dayFitness: fitnessBookings(fit, trToMs(p.y, p.m, p.d) - 1, 1).map(({ startMs, endMs }) => ({ startMs, endMs })),
       upcoming: upcomingItems({ notes: mem.notes, reminders, fitness }, now).map(linked),
       reminders: reminderItems(reminders, now),
@@ -778,6 +799,26 @@ export async function handlePanel(request, ctx, src) {
     if (!(await authorized(request,ctx.kv))) return json({error:"yetkisiz"},401);
     try { return json({events:await cached(ctx,"panelActivity",60,()=>panelActivity(ctx))}); }
     catch { return json({error:"İşlem geçmişi alınamadı."},503); }
+  }
+  // Dersler bölümü: bugünkü dersi devamsızlık say (POST) ya da bugünün kaydını geri al (DELETE). İş /devamsizlik komutunda.
+  if (path === "/panel/devam" && (request.method === "POST" || request.method === "DELETE")) {
+    if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
+    const code = String((await request.json().catch(() => ({}))).code ?? "");
+    if (!/^[A-Za-z]{2,5} ?\d{3}[A-Za-z]?$/.test(code)) return json({ ok: false, error: "ders kodu" }, 400);
+    const before = JSON.stringify(await loadDevam(ctx.kv));
+    const text = await cmdDevamsizlik(request.method === "POST" ? code : `${code} sil ${dateKey(ctx.now)}`, ctx);
+    const changed = JSON.stringify(await loadDevam(ctx.kv)) !== before;
+    if (changed) await ctx.pc?.call("notify").catch(() => {});
+    // Komut ipucu satırları ("/devamsizlik donem 14" gibi) panelde işe yaramaz
+    const short = replyText(text).split("\n").filter((l) => !l.includes("/devamsizlik")).join("\n");
+    return json({ ok: changed, text: short }, changed ? 200 : 409);
+  }
+  // Çıkış hesabı yalnız istenince: otobüs gelişleri bu düğmeyle okunur.
+  if (path === "/panel/cikis" && request.method === "POST") {
+    if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
+    if (!src.cikis) return json({ error: "yok" }, 404);
+    try { return json({ text: replyText(await src.cikis()) }); }
+    catch { return json({ error: "Çıkış saati hesaplanamadı." }, 502); }
   }
   if (path === "/panel/bus" && request.method === "POST") {
     if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);

@@ -123,12 +123,20 @@ ${WAKE_DETECTOR}
 
   function renderLessons(data) {
     renderFlow(data);
-    var box = $("lessons"), now = Date.now(), list = data.lessons.today, ul = el("ul", "list"), n = 0;
+    var box = $("lessons"), now = Date.now(), list = data.lessons.today, ul = el("ul", "list"), n = 0, seen = {};
     box.textContent = "";
     list.forEach(function (x) {
       var cls = x.endMs < now ? "past" : (x.startMs <= now ? "now" : "");
       if (x.endMs >= now) n++;
-      ul.appendChild(row(x.start, (x.name ? x.name + " " : "") + x.code, (x.room ? x.room + " · " : "") + x.start + "–" + x.end + (cls === "now" ? " · ŞU AN" : ""), cls));
+      var li = row(x.start, (x.name ? x.name + " " : "") + x.code, (x.room ? x.room + " · " : "") + x.start + "–" + x.end + (cls === "now" ? " · ŞU AN" : ""), cls);
+      var d = (data.devam || {})[x.code];
+      if (d && !seen[x.code]) {   // aynı dersin ikinci saatinde düğme tekrarlanmaz
+        seen[x.code] = true;
+        var w = li.querySelector(".what");
+        w.appendChild(el("span", "sub hak" + (d.warn ? " warn" : ""), d.left >= 0 ? "Devamsızlık hakkı: " + d.left + " / " + d.allowed + " sa" : "Devamsızlık sınırı aşıldı"));
+        w.appendChild(missButton(x.code, d.today));
+      }
+      ul.appendChild(li);
     });
     if (list.length) box.appendChild(ul); else box.appendChild(el("div", "empty", "Bugün ders yok."));
     if (data.lessons.next) {
@@ -140,7 +148,37 @@ ${WAKE_DETECTOR}
       box.appendChild(ul2);
     }
     $("cLessons").textContent = list.length ? n + " / " + list.length : "";
+    renderExams(data);
     return n;
+  }
+  // "Girmedim": iki dokunuşla bugünü devamsızlık sayar; kayıt varsa düğme "Geri al" olur (bugünün kaydını siler).
+  function missButton(code, recorded) {
+    var b = el("button", "mini" + (recorded ? " done" : ""), recorded ? "Geri al" : "Girmedim"), timer = 0;
+    b.type = "button";
+    b.setAttribute("aria-label", code + (recorded ? " devamsızlık kaydını geri al" : " dersine girmedim olarak kaydet"));
+    b.addEventListener("click", function () {
+      if (!recorded && !b.classList.contains("warn")) {
+        b.classList.add("warn"); b.textContent = "Emin misin?";
+        timer = setTimeout(function () { b.classList.remove("warn"); b.textContent = "Girmedim"; }, 4000);
+        return;
+      }
+      clearTimeout(timer);
+      b.disabled = true; b.textContent = "…";
+      fetch("/panel/devam", { method: recorded ? "DELETE" : "POST", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify({ code: code }) })
+        .then(function (res) { return res.json().catch(function () { return {}; }); })
+        .then(function (r) { if (r && r.text) note(r.text); load(); })
+        .catch(function () { b.disabled = false; b.classList.remove("warn"); b.textContent = recorded ? "Geri al" : "Girmedim"; });
+    });
+    return b;
+  }
+  // /gunum ile aynı: 7 gün içindeki sınavlar. Yoksa başlık da gösterilmez.
+  function renderExams(data) {
+    var box = $("exams"), list = data.exams || [], ul = el("ul", "list");
+    box.textContent = "";
+    if (!list.length) return;
+    box.appendChild(el("div", "subhead", "SINAVLAR · 7 GÜN"));
+    list.forEach(function (x) { ul.appendChild(row(dayLabel(x.at), x.label, x.when)); });
+    box.appendChild(ul);
   }
 
   function renderHomework(data) {
