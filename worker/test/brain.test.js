@@ -881,3 +881,9 @@ test("sorun: yeniden sorulunca soru sorarsa stalled kaydedilmez", async () => {
   await handleMessage(msg("selam"), ctx);
   assert.deepEqual(ctx.problems.map((p) => p.kind), []);
 });
+
+test("firsatlar okuma işidir: /firsatlar çalışır, şemada ve istemde var", () => {
+  assert.deepEqual(toSteps([{ ad: "firsatlar" }], NOW), [{ type: "run", read: true, command: "firsatlar", args: "" }]);
+  assert.ok(PLAN_SCHEMA.properties.islemler.items.properties.ad.enum.includes("firsatlar"));
+  assert.match(plannerPrompt(NOW, [], true), /\{"ad":"firsatlar"\} uygun yarışma ve programlar/);
+});

@@ -7,7 +7,7 @@ import { DISTRICTS } from "./pharmacy.js";
 
 export const ACTIONS = [
   "yemek", "dersler", "odevler", "notlar", "mailler", "hatirlatma_ekle", "hatirlatmalar", "hatirlatma_sil",
-  "fitness_ekle", "fitness_liste", "fitness_iptal", "fitness_istek_sil", "hafiza_kaydet", "hafiza_ara", "hafiza_sil", "tarihler",
+  "fitness_ekle", "fitness_liste", "fitness_iptal", "fitness_istek_sil", "hafiza_kaydet", "hafiza_ara", "hafiza_sil", "tarihler", "firsatlar",
   "internet_ara", "sayfa_ozetle", "bilgisayar", "deprem", "kargo", "telefonu_bul", "nobetci_eczane", "kisilik", "otobus", "tramvay", "aklimda_ekle", "aklimda_liste", "aklimda_bitti", "ani_defteri",
   "jarvis_durumu", "kota", "sohbet_sifirla", "hava", "kestirme", "siri", "inisiyatif", "takip",
 ];

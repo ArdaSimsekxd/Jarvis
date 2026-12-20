@@ -71,7 +71,7 @@ export function toSteps(actions, nowMs, message = "") {
     } else if (a.ad === "dersler") {
       const n = Math.min(Math.max(Number.parseInt(a.gun_sayisi, 10) || 1, 1), MAX_DAYS);
       for (let i = 0; i < n; i += 1) steps.push({ type: "run", read: true, command: "dersler", args: dayArg((day ?? today) + i * DAY) });
-    } else if (["odevler", "notlar", "hatirlatmalar", "tarihler"].includes(a.ad)) {
+    } else if (["odevler", "notlar", "hatirlatmalar", "tarihler", "firsatlar"].includes(a.ad)) {
       steps.push({ type: "run", read: true, command: a.ad, args: "" });
     } else if (a.ad === "mailler") {
       const n = Number.parseInt(a.sayi, 10) || listNumber(a.sayi ?? "");
