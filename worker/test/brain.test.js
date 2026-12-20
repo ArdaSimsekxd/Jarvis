@@ -55,7 +55,7 @@ function fakeCtx(answers = [], now = NOW, talks = null) {
   };
 }
 const msg = (text) => ({ chat: { id: 42 }, text });
-const plan = (islemler, extra = {}) => ({ islemler, yorum: "", cevap: "", ...extra });
+const plan = (islemler, extra = {}) => ({ islemler, cevap: "", ...extra });
 
 test("soru metni: bugünün tarihi, takvim ve önceki konuşma var", () => {
   const prompt = plannerPrompt(NOW, [{ u: "selam", a: "Merhaba" }]);
@@ -73,13 +73,13 @@ test("soru metni: bugünün tarihi, takvim ve önceki konuşma var", () => {
 
 test("modelin cevabı: nesne, metin içinde JSON ve düz yazı", () => {
   assert.deepEqual(parsePlan({ islemler: [{ ad: "yemek", tarih: "2026-11-15" }, { ad: "uydurma" }, null], cevap: "" }),
-    { actions: [{ ad: "yemek", tarih: "2026-11-15" }], comment: false, reply: "", chat: false });
-  assert.deepEqual(parsePlan('Tabii:\n```json\n{"islemler":[{"ad":"odevler"}],"yorum":"Evet","cevap":""}\n```'),
-    { actions: [{ ad: "odevler" }], comment: true, reply: "", chat: false });
-  assert.deepEqual(parsePlan("Merhaba, nasılsın?"), { actions: [], comment: false, reply: "Merhaba, nasılsın?", chat: false });
-  assert.deepEqual(parsePlan('{"islemler": "yok", "cevap": 5}'), { actions: [], comment: false, reply: "5", chat: false });
-  assert.deepEqual(parsePlan("{bozuk"), { actions: [], comment: false, reply: "", chat: false });
-  assert.deepEqual(parsePlan(null), { actions: [], comment: false, reply: "", chat: false });
+    { actions: [{ ad: "yemek", tarih: "2026-11-15" }], reply: "", chat: false });
+  assert.deepEqual(parsePlan('Tabii:\n```json\n{"islemler":[{"ad":"odevler"}],"cevap":""}\n```'),
+    { actions: [{ ad: "odevler" }], reply: "", chat: false });
+  assert.deepEqual(parsePlan("Merhaba, nasılsın?"), { actions: [], reply: "Merhaba, nasılsın?", chat: false });
+  assert.deepEqual(parsePlan('{"islemler": "yok", "cevap": 5}'), { actions: [], reply: "5", chat: false });
+  assert.deepEqual(parsePlan("{bozuk"), { actions: [], reply: "", chat: false });
+  assert.deepEqual(parsePlan(null), { actions: [], reply: "", chat: false });
   assert.equal(parsePlan({ islemler: [], cevap: "Kısaca: bir eğimdir.", sohbet: "Evet" }).chat, true);
   assert.equal(parsePlan({ islemler: Array(20).fill({ ad: "notlar" }), cevap: "" }).actions.length, 6);
 });
@@ -652,6 +652,12 @@ test("Jarvis kişiliği: varsayılan açık, kapatılabilir, komutlar değişmez
   assert.equal(await personaOn(kv), true);
   assert.match(plannerPrompt(NOW, [], true), /Konuşma tarzın/);
   assert.doesNotMatch(plannerPrompt(NOW, [], false), /Konuşma tarzın/);
+  // İstem her mesajla gider ve günlük kotanın çoğunu o yer.
+  assert.ok(plannerPrompt(NOW, [], true).length < 11000, `planlayıcı istemi uzadı: ${plannerPrompt(NOW, [], true).length} harf`);
+  assert.equal("yorum" in PLAN_SCHEMA.properties, false, "kullanılmayan alan istenmez");
+  assert.doesNotMatch(plannerPrompt(NOW, [], true), /"yorum"|yorum'a/, "kullanılmayan alan istemde anılmaz");
+  assert.match(plannerPrompt(NOW, [], true), /Konuşma tarzın: cevap'ta kullanıcıya "efendim" diye hitap et\.$/m);
+  assert.doesNotMatch(plannerPrompt(NOW, [], true), /Iron Man/, "tam kişilik metni sohbet modeline gider, planlayıcıya değil");
   assert.match(PERSONA, /Kötü bir haberde .* espri yapma/);
   assert.match(PERSONA, /Kendi görüşlerin var/);
   assert.match(PERSONA, /kalıp cümleler kurma/, "hizmetkâr kalıpları istenmez");
