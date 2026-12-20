@@ -179,6 +179,11 @@ export function toSteps(actions, nowMs, message = "") {
       steps.push({ type: "run", command: "ani", args: day !== null ? dateKey(day) : last ? "son" : "" });
     } else if (a.ad === "jarvis_durumu") {
       steps.push({ type: "run", command: "durum", args: "" });
+    } else if (["devamsizlik", "harcama", "cikis"].includes(a.ad)) {   // yalnız kurtarmadan gelir, ACTIONS'ta yok
+      steps.push({ type: "run", read: true, command: a.ad, args: a.ad === "harcama" && plain(a.metin ?? "") === "ay gecen" ? "ay gecen" : "" });
+    } else if (a.ad === "final") {
+      const code = plain(a.metin ?? "");
+      steps.push({ type: "run", read: true, command: "final", args: /^[a-z]{2,5}\d{3}[a-z]?$/.test(code) ? code : "" });
     } else if (a.ad === "kota") {
       steps.push({ type: "run", command: "kota", args: "" });
     } else if (a.ad === "hava") {

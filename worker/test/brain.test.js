@@ -887,3 +887,36 @@ test("firsatlar okuma işidir: /firsatlar çalışır, şemada ve istemde var", 
   assert.ok(PLAN_SCHEMA.properties.islemler.items.properties.ad.enum.includes("firsatlar"));
   assert.match(plannerPrompt(NOW, [], true), /\{"ad":"firsatlar"\} uygun yarışma ve programlar/);
 });
+
+// Planlayıcının tanımadığı dört komut: serbest okuma sorusu veriyle cevaplanır, kayıt ve başka gün tahmin edilmez
+test("kurtarma: devamsızlık, harcama, çıkış ve final okumaları", () => {
+  const ad = (text) => rescueAction(text, NOW)?.ad ?? null;
+  const cases = {
+    devamsizlik: ["XX101'den daha kaç saat kaçırabilirim?", "devamsızlığım ne durumda acaba", "devamsızlık hakkım kaldı mı"],
+    harcama: ["bu ay param nereye gitti ya", "harcamalarımı bir göster", "bu ay masraf ne kadar tuttu"],
+    cikis: ["evden kaçta çıksam iyi olur", "çıkış saatim kaç olmalı bugün"],
+    final: ["finalden kaç almam gerek sence", "XX101 finalinde kaç lazım bana"],
+  };
+  for (const [want, texts] of Object.entries(cases)) for (const text of texts) assert.equal(ad(text), want, text);
+  for (const text of [
+    "kaç mesaj hakkım kaldı?", "kaç hakkım kaldı", "devamsızlık nedir", "bugün XX101'e girmedim, hasta oldum",
+    "50 dakika harcadım", "yemeğe 100 TL harcadım ne kadar oldu", "zamanımı nereye harcadım",
+    "yarın kaçta çıkayım?", "cuma evden ne zaman çıkmalıyım", "çıkış yaptım", "çıkış uyarısını kapat", "dersten kaçta çıkayım",
+    "finali ne zaman", "finalim kaçta", "finalden kaç aldım", "bütünleme finalinden kaç lazım",
+  ]) assert.equal(ad(text), null, text);
+  assert.deepEqual(rescueAction("geçen ay ne kadar harcama yaptım", NOW), { ad: "harcama", metin: "ay gecen" });
+  assert.deepEqual(rescueAction("XX 101 finalinde kaç lazım", NOW), { ad: "final", metin: "xx101" });
+  assert.deepEqual(toSteps([{ ad: "harcama", metin: "ay gecen" }, { ad: "final", metin: "xx101" }, { ad: "final", metin: "<b>" }, { ad: "cikis" }, { ad: "devamsizlik" }], "", NOW),
+    [["harcama", "ay gecen"], ["final", "xx101"], ["final", ""], ["cikis", ""], ["devamsizlik", ""]].map(([command, args]) => ({ type: "run", read: true, command, args })));
+  assert.ok(!["devamsizlik", "harcama", "cikis", "final"].some((a) => plannerPrompt(NOW, []).includes(`"ad":"${a}"`)), "planlayıcı istemi büyümez");
+});
+
+test("kurtarma: devamsızlık sorusu sohbet modeline komutun verisiyle gider", async () => {
+  const ctx = problemCtx([plan([])]);
+  const talks = ["EE452 için 8 saat hakkın duruyor."], talked = [];
+  ctx.ai.talk = async (messages) => { talked.push(messages); return talks.shift(); };
+  await handleMessage(msg("EE452'den daha kaç saat kaçırabilirim?"), ctx);
+  assert.match(JSON.stringify(talked[0]), /EE452[^"]*0\/8 saat · 8 saat kaldı/);
+  assert.deepEqual(ctx.sent, ["EE452 için 8 saat hakkın duruyor."]);
+  assert.deepEqual(ctx.problems.map((p) => [p.kind, p.detail]), [["rescued", "devamsizlik"]]);
+});
