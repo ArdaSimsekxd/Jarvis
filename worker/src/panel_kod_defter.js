@@ -365,7 +365,9 @@ export const PANEL_JS_DEFTER = String.raw`  // ---------- Anı defteri: her gün
           .catch(function (err) { b.disabled = false; b.textContent = "Hatırlat"; b.title = err.message || "Kurulamadı, yeniden dene"; });
       });
       w.appendChild(b);
-      ul.appendChild(row(dayLabel(d.at), w, (d.allDay ? "" : fTime.format(new Date(d.at)) + " · ") + left(d.at) + (d.source ? " · " + d.source : "")));
+      var li = row(dayLabel(d.at), w, (d.allDay ? "" : fTime.format(new Date(d.at)) + " · ") + left(d.at) + (d.source ? " · " + d.source : ""));
+      if (d.mail) sourceMail(li, d.mail);
+      ul.appendChild(li);
     });
     wrap.appendChild(ul);
     box.appendChild(wrap);

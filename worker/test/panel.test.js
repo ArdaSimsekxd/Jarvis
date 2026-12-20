@@ -4,7 +4,7 @@ import { test } from "node:test";
 import fs from "node:fs";
 import vm from "node:vm";
 import {
-  MAX_PANEL_AUDIO, PANEL_KEY, WAKE_KEY, announcementCards, buildPanel, cmdPanel, dayFlow, isWav, greeting, handlePanel, homeworkItems, lessonDays, mailList, menuItems, panelGrades, upcomingItems,
+  MAX_PANEL_AUDIO, PANEL_KEY, WAKE_KEY, announcementCards, buildPanel, mailOf, cmdPanel, dayFlow, isWav, greeting, handlePanel, homeworkItems, lessonDays, mailList, menuItems, panelGrades, upcomingItems,
 } from "../src/panel.js";
 import { PANEL_HTML, PANEL_VERSION } from "../src/panel_page.js";
 import { parseSchedule, trToMs } from "../src/logic.js";
@@ -1790,4 +1790,102 @@ test("uyandırma: hızlı aç-kapa mikrofonu açık bırakmaz", async () => {
   assert.equal(live.length, 1, "tek canlı akış");
   assert.equal(live[0], w.streams.at(-1), "canlı olan son istek");
   assert.equal(w.contexts.filter((c) => !c.closed).length, 1, "tek açık ses bağlamı");
+});
+
+test("mailOf: tarih notunun maili ya da duyurusu, panelde hâlâ açılabiliyorsa", () => {
+  const mails = [{ uid: 7, subject: "Staj fuarı" }, { uid: "c1-55", subject: "📢 Ara sınav" }, null, "x"];
+  assert.equal(mailOf({ src: "c12-99" }, []), "c12-99", "duyuru her zaman Canvas'tan açılır");
+  assert.equal(mailOf({ src: "7" }, mails), "7");
+  assert.equal(mailOf({ src: "8" }, mails), null, "listeden düşen mail açılamaz");
+  assert.equal(mailOf({ text: "Fuar: Çarşamba 02.12. Kaynak: mail · Kariyer · Staj fuarı" }, mails), "7", "eski not konusundan bulunur");
+  assert.equal(mailOf({ text: "Fuar. Kaynak: Canvas duyurusu · Staj fuarı" }, mails), null);
+  assert.equal(mailOf({ text: "Kaynak yok" }, mails), null);
+  assert.equal(mailOf(null, null), null);
+  assert.equal(mailOf({ src: "7" }, "bozuk"), null);
+});
+
+test("panel verisi: tarih satırlarına bulunduğu mail eklenir, diğerlerine eklenmez", async () => {
+  const { ctx } = panelCtx();
+  const day = new Date(NOW + 5 * 86400000).toISOString().slice(0, 10);
+  await ctx.kv.put("mem:notes", JSON.stringify({ notes: [
+    { id: 1, kind: "tarih", day, time: "10:00", title: "Fuar", text: "Fuar: x. Kaynak: mail · B · S", at: NOW, src: "7" },
+    { id: 2, kind: "tarih", day, title: "Sınav", text: "Sınav: x. Kaynak: Canvas duyurusu · Sınav", at: NOW, src: "c1-55" },
+    { id: 3, kind: "tarih", day, title: "Eski", text: "Eski: x. Kaynak: mail · B · Silinmiş", at: NOW, src: "9" },
+  ] }));
+  const data = await buildPanel(ctx, SRC);
+  const byText = (list) => Object.fromEntries(list.map((x) => [String(x.text).split(":")[0], x.mail ?? null]));
+  assert.deepEqual(byText(data.upcoming.filter((u) => u.kind === "tarih")), { Fuar: "7", Sınav: "c1-55", Eski: null });
+  assert.ok(data.upcoming.filter((u) => u.kind !== "tarih").every((u) => !("mail" in u)));
+  assert.equal(data.dates.find((d) => d.id === 1)?.mail, "7");
+});
+
+// Sayfadaki mail açma kodunu (fillMail, openMail, sourceMail) küçük bir sahte DOM'da çalıştırır.
+function sourceMailPage(answer) {
+  const code = /var MAIL_SHOW[\s\S]*?(?=  function renderMails)/.exec(/<script>([\s\S]*?)<\/script>/.exec(PANEL_HTML)[1])[0];
+  const node = (tag) => ({
+    tag, className: "", children: [], attrs: {}, listeners: {}, disabled: false, type: "",
+    set textContent(v) { this._t = String(v); this.children = []; },
+    get textContent() { return (this._t ?? "") + this.children.map((c) => c.textContent).join(""); },
+    appendChild(c) { this.children.push(c); return c; },
+    get lastChild() { return this.children[this.children.length - 1]; },
+    setAttribute(k, v) { this.attrs[k] = String(v); },
+    addEventListener(t, fn) { this.listeners[t] = fn; },
+  });
+  const asked = [];
+  const sandbox = {
+    key: "k", revealPanel() {},
+    el: (tag, cls, text) => { const n = node(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; },
+    fetch: async (url) => { asked.push(url); return answer(url); },
+  };
+  vm.runInNewContext(code + "; this.sourceMail = sourceMail;", sandbox);
+  const row = () => { const li = node("li"); li.appendChild(node("span")); li.appendChild(node("span")); return li; };
+  return { sourceMail: sandbox.sourceMail, row, asked };
+}
+
+test("panel: MAİLİ GÖSTER maili satırın altında açar, KISALT kapatır; metin bir kez indirilir", async () => {
+  const p = sourceMailPage(() => Response.json({ mail: { text: "Fuar 2 Aralık'ta.", files: ["afis.pdf"] } }));
+  const li = p.row();
+  p.sourceMail(li, "7");
+  const [btn, body] = li.lastChild.children.slice(-2);
+  assert.equal(btn.textContent, "MAİLİ GÖSTER");
+  assert.equal(btn.className, "mini src");
+  assert.equal(btn.type, "button");
+  assert.equal(btn.attrs["aria-expanded"], "false");
+
+  btn.listeners.click();
+  assert.equal(btn.attrs["aria-expanded"], "true");
+  await settle();
+  assert.deepEqual(p.asked, ["/panel/mail?id=7"]);
+  assert.equal(btn.textContent, "KISALT");
+  assert.match(body.textContent, /Fuar 2 Aralık'ta\.Ek: afis\.pdf/);
+
+  btn.listeners.click();
+  assert.equal(btn.textContent, "MAİLİ GÖSTER");
+  assert.equal(btn.attrs["aria-expanded"], "false");
+  assert.equal(body.textContent, "");
+
+  btn.listeners.click();
+  await settle();
+  assert.equal(p.asked.length, 1, "ikinci açılış önbellekten");
+  assert.equal(btn.textContent, "KISALT");
+
+  const again = p.row();   // 3 dakikalık yenilemede açık satır açık kalır
+  p.sourceMail(again, "7");
+  assert.equal(again.lastChild.children.at(-2).textContent, "KISALT");
+  assert.match(again.lastChild.children.at(-1).textContent, /Fuar/);
+});
+
+test("panel: duyuru düğmesi DUYURUYU GÖSTER der; açılamazsa hata gösterilir ve düğme kapanır", async () => {
+  const p = sourceMailPage(() => Response.json({ error: "Duyuru bulunamadı." }, { status: 404 }));
+  const li = p.row();
+  p.sourceMail(li, "c1-55");
+  const [btn, body] = li.lastChild.children.slice(-2);
+  assert.equal(btn.textContent, "DUYURUYU GÖSTER");
+  btn.listeners.click();
+  await settle();
+  assert.deepEqual(p.asked, ["/panel/mail?id=c1-55"]);
+  assert.equal(btn.textContent, "DUYURUYU GÖSTER");
+  assert.equal(btn.attrs["aria-expanded"], "false");
+  assert.equal(btn.disabled, false);
+  assert.equal(body.textContent, "Duyuru bulunamadı.");
 });
