@@ -534,7 +534,7 @@ worker/                       Bot: komutlara anında cevap veren Cloudflare Work
 worker/src/fitness.js         Fitness randevuları (rezervasyon sitesinin API'si)
 jarvis/recent_mail.py         Son mailleri botun deposuna (Cloudflare KV) aktarır
 jarvis/panel_inbox.py         Canvas bildirimlerini botun deposuna kuyruk olarak yazar; bot panele bildirim olarak geçirir
-worker/src/brain.js           Yapay zekâ: normal cümleleri ve sesli mesajları komutlara çevirir
+worker/src/brain.js           Yapay zekâ: normal cümleleri ve sesli mesajları komutlara çevirir; parçaları beyin_*.js
 worker/src/sohbet.js          Sohbet: iş istemeyen mesajlara sohbet modeliyle uzun cevap (geçmiş, kısa kişisel bağlam); işlerin sonucunu konuşma diliyle anlatma
 worker/src/kota.js            Yapay zekâ kotası: her çağrının neuron tahmini, günlük sayaç, %80 uyarısı, /kota
 worker/src/web.js             İnternette arama ve sayfa özeti (Tavily)

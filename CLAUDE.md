@@ -45,6 +45,8 @@ Every command handler is `cmdX(args, ctx) → reply` (an HTML string or `{photo,
 
 ### Natural language (`src/brain.js`)
 
+`brain.js` keeps `converse`, `advise` and memory answers, and re-exports everything from its parts, so import from `brain.js`. Parts, each importing only the ones before it and never `brain.js`: `beyin_sabit.js` (models, keys, limits), `beyin_kurtarma.js` (`ACTIONS`, leak and stall guards, read rescue), `beyin_kisilik.js` (`/yeni`, persona), `beyin_istem.js` (`PLAN_SCHEMA`, `plannerPrompt`, `parsePlan`), `beyin_adimlar.js` (`reminderRequest`, `toSteps`), `beyin_gecmis.js` (conversation history), `beyin_onay.js` (`resolvePending`).
+
 The LLM (Workers AI, model in `wrangler.toml` `AI_MODEL`) never acts directly:
 1. `plannerPrompt` + `PLAN_SCHEMA` (JSON mode) turn the message into actions from the fixed `ACTIONS` enum. The planner prompt goes with every message and is most of the daily quota, so keep it terse (a test caps it at 11,000 chars; only a one-line persona hint goes in, the full `PERSONA` goes to the chat model).
 2. `toSteps` maps the actions to `run`/`say`/`confirm`/`reminder`/`rule` steps, which are ordinary slash commands sent through `runCommand`.
@@ -68,7 +70,7 @@ A new bot capability usually touches all of these:
 - a module in `worker/src/`
 - a `runCommand` entry in `index.js`
 - the `HELP` text in `logic.js`
-- (for natural language) the `ACTIONS` enum, the planner prompt and `toSteps` in `brain.js`
+- (for natural language) the `ACTIONS` enum (`beyin_kurtarma.js`), the planner prompt (`beyin_istem.js`) and `toSteps` (`beyin_adimlar.js`)
 - the `setMyCommands` list in `scripts/deploy_worker.sh`
 - the README command table and the "Yapı" section
 - a test file in `worker/test/`
