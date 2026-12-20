@@ -2,7 +2,7 @@ import { pickerIntent, pickerPrompt } from "./fitness_picker.js";
 // Jarvis botu: Telegram'dan gelen komutlara ve normal cümlelere cevap verir, hatırlatmaları zamanında gönderir.
 import {
   HELP, INBOX_KEY, MAIL_KEY, dateKey, dueJobs, esc, firstWord, fmtDateTime, formatGrades, formatMails, formatMenu, formatPending,
-  formatSchedule, fmtDate, isQuiet, parseCommand, parseDay, parseReminder, parseSchedule, plain,
+  formatSchedule, fmtDate, isQuiet, parseCommand, parseDay, parseReminder, parseSchedule, plain, sameKey,
 } from "./logic.js";
 import { cmdFitness, moveRequest, previewMove, runFitness } from "./fitness.js";
 import { decisionRequest } from "./karar.js";
@@ -1015,7 +1015,7 @@ export default {
     }
     if (request.method !== "POST" || url.pathname !== "/telegram") return new Response("Jarvis", { status: 200 });
     // Telegram her isteğe kurulumda verdiğimiz gizli değeri ekler; yoksa istek Telegram'dan değildir.
-    if (!env.WEBHOOK_SECRET || request.headers.get("X-Telegram-Bot-Api-Secret-Token") !== env.WEBHOOK_SECRET) {
+    if (!(await sameKey(request.headers.get("X-Telegram-Bot-Api-Secret-Token"), env.WEBHOOK_SECRET))) {
       return new Response("forbidden", { status: 403 });
     }
     let update = null;

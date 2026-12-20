@@ -703,7 +703,7 @@ def ensure_websockets():
     except ImportError:
         pass
     print("Gerekli bir parça kuruluyor (websockets), bir dakika sürebilir...")
-    r = subprocess.run([sys.executable, "-m", "pip", "install", "--user", "--quiet", "websockets"])
+    r = subprocess.run([sys.executable, "-m", "pip", "install", "--user", "--quiet", "websockets>=12,<16"])
     if r.returncode != 0:
         print("Kurulamadı. İnternet bağlantını kontrol edip dosyayı yeniden aç.")
         return False
@@ -724,7 +724,7 @@ def ensure_camera():
     except ImportError:
         pass
     print("Kamera için bir parça kuruluyor (opencv, ~40 MB), biraz sürebilir...")
-    r = subprocess.run([sys.executable, "-m", "pip", "install", "--user", "--quiet", "opencv-python-headless"])
+    r = subprocess.run([sys.executable, "-m", "pip", "install", "--user", "--quiet", "opencv-python-headless>=4.8,<5"])
     if r.returncode != 0:
         print("Kamera parçası kurulamadı; Jarvis yine çalışır, yalnızca kamera fotoğrafı çekemez.")
 

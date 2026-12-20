@@ -3,7 +3,7 @@ import { pickerState } from "./fitness_picker.js";
 // Bilgisayarı yöneten Jarvis. Windows'ta arka planda çalışan küçük program (pc/jarvis_pc.py), bu dosyadaki
 // Durable Object'e (PcHub) WebSocket ile bağlanır. Bot bir iş gönderir, program yapar ve sonucu yazar.
 // Program bağlantıyı kendisi açtığı için modemde ayar gerekmez. Yalnızca programın tanıdığı işler yapılır.
-import { dateKey, esc, isQuiet, noticeSection, noticeUrl, plain, trParts } from "./logic.js";
+import { dateKey, esc, isQuiet, noticeSection, noticeUrl, plain, sameKey, trParts } from "./logic.js";
 import { changeGoal } from "./hedef.js";
 import { changeResume, RESUME_KEY } from "./resume.js";
 import { PANEL_KEY } from "./panel.js";
@@ -287,7 +287,8 @@ export class PcHub {
   async authorized(request) {
     const token = bearer(request);
     const hash = await this.state.storage.get("token");
-    return Boolean(token && hash && (await sha256(token)) === hash);
+    if (!token) return false;
+    return await sameKey(await sha256(token), hash);
   }
 
   async fetch(request) {
@@ -419,7 +420,7 @@ export class PcHub {
       const now = Date.now();
       const guard = (await storage.get("login")) ?? {};
       if ((guard.until ?? 0) > now) return { ok: false, locked: true };
-      if (!body.expect || cleanCode(body.code) !== cleanCode(body.expect)) {
+      if (!(await sameKey(cleanCode(body.code), cleanCode(body.expect)))) {
         const tries = (guard.tries ?? 0) + 1;
         if (tries < LOGIN_TRIES) {
           await storage.put("login", { tries });
@@ -560,7 +561,7 @@ export class PcHub {
     if (!pending || pending.exp < Date.now()) {
       return json({ error: "Bu eşleştirme kodunun süresi dolmuş. Telegram'da /pc bağla yazıp yeni dosyayı aç." }, 410);
     }
-    if (cleanCode(body.code) !== pending.code) {
+    if (!(await sameKey(cleanCode(body.code), pending.code))) {
       pending.tries += 1;
       if (pending.tries >= PAIR_TRIES) await storage.delete("pair");
       else await storage.put("pair", pending);
@@ -750,7 +751,7 @@ export class PcHub {
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return json({ error: "WebSocket bekleniyordu" }, 426);
     const key = new URL(request.url).searchParams.get("k") ?? "";
     const real = await this.env.KV?.get(PANEL_KEY);
-    if (!key || !real || key !== real) return json({ error: "yetkisiz" }, 401);
+    if (!(await sameKey(key, real))) return json({ error: "yetkisiz" }, 401);
     const open = this.sockets("app");
     for (const ws of open.slice(0, Math.max(0, open.length - 4))) {   // en fazla 5 açık uygulama
       try { ws.close(4000, "çok bağlantı"); } catch { /* kapalı */ }

@@ -25,6 +25,27 @@ class PairingTest(unittest.TestCase):
         self.assertEqual(pc.strip_pairing(filled), source)
 
 
+
+class InstallTest(unittest.TestCase):
+    def _installed(self, func, module):
+        real_import = __import__
+
+        def fake_import(name, *args, **kwargs):
+            if name == module:
+                raise ImportError(name)
+            return real_import(name, *args, **kwargs)
+
+        with mock.patch("builtins.__import__", fake_import), \
+                mock.patch.object(pc.subprocess, "run", return_value=mock.Mock(returncode=1)) as run, \
+                mock.patch("builtins.print"):
+            func()
+        return run.call_args.args[0][-1]
+
+    def test_pip_kurulumlari_ana_surumle_sinirli(self):
+        self.assertEqual(self._installed(pc.ensure_websockets, "websockets"), "websockets>=12,<16")
+        self.assertEqual(self._installed(pc.ensure_camera, "cv2"), "opencv-python-headless>=4.8,<5")
+
+
 class HelpersTest(unittest.TestCase):
     def test_user_agent_is_not_pythons_default(self):
         # Cloudflare "Python-urllib" tanıtımıyla gelen istekleri 403 ile engelliyor

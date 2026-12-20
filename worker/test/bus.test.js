@@ -457,6 +457,12 @@ import { handlePanel, PANEL_KEY } from "../src/panel.js";
 import { BUS_CARD } from "../src/bus_card.js";
 import vm from "node:vm";
 
+// Sunucu tarafı anahtarı crypto.subtle ile özetler; tek bir tur yetmez, açık istekler bitene kadar beklenir.
+const inflight=[];
+const track=p=>{inflight.push(p);return p;};
+async function settle(){
+  for(;;){await new Promise(setImmediate);if(!inflight.length)return;await Promise.allSettled(inflight.splice(0));}
+}
 function cardPost(ctx, key="test") {
   ctx.kv.values.set(PANEL_KEY,"test");
   return body=>handlePanel(new Request("https://jarvis.test/panel/bus",{
@@ -539,7 +545,7 @@ test("durak kartında geç gelen liste yeni seçimi ezmez, hat tarifesi ve geri 
       assert.equal(url,"/panel/bus");
       const body=JSON.parse(opts.body);
       if(body.action==="saved") await pending;
-      return post(body);
+      return track(post(body));
     }};
   vm.runInNewContext(BUS_CARD,sandbox);
   sandbox.busBubble(el("div"),"🚌 Durak seç");
@@ -547,7 +553,6 @@ test("durak kartında geç gelen liste yeni seçimi ezmez, hat tarifesi ve geri 
   function flat(n){return [n,...n.children.flatMap(flat)];}
   const find=t=>flat(box).find(n=>n.text===t);
   const row=()=>flat(box).find(n=>n.cls==="busRow");
-  const settle=()=>new Promise(setImmediate);
   const form=flat(box).find(n=>n.tag==="form");
   form.firstChild.value="AGÜ";
   form.onsubmit({preventDefault(){}});
