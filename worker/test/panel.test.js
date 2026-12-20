@@ -1941,3 +1941,52 @@ test("ses bantları: mikrofon analizöründen okunur, kayıt yokken null", () =>
   page.rec = { ...me, an: null };
   assert.equal(micBands(), null, "analizör açılamadıysa bant yok");
 });
+
+test("panel: sohbetteki ekran görüntüsü yalnızca anahtarla ve sohbette varsa Telegram'dan okunur", async () => {
+  const { ctx } = panelCtx();
+  const asked = [];
+  ctx.tgFile = async (f) => { asked.push(f); if (f === "bozuk_AAAAAAAAAA") throw new Error("x"); return new Uint8Array([0xff, 0xd8, 0xff, 1]); };
+  const src = { ...SRC, chatLog: async () => [{ w: "bot", t: "🖥", at: 1, img: "ekran_AAAAAAAAAA" }, { w: "bot", t: "🖥", at: 2, img: "bozuk_AAAAAAAAAA" }] };
+  const get = (f, key = "dogru-anahtar") => handlePanel(req(`/panel/foto?f=${encodeURIComponent(f)}`, { key }), ctx, src);
+  const ok = await get("ekran_AAAAAAAAAA");
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers.get("Content-Type"), "image/jpeg");
+  assert.deepEqual([...new Uint8Array(await ok.arrayBuffer())], [0xff, 0xd8, 0xff, 1]);
+  assert.equal((await get("ekran_AAAAAAAAAA", "yanlis")).status, 401);
+  assert.equal((await get("baskasi_AAAAAAAAAA")).status, 404, "sohbette olmayan bir Telegram dosyası okunmaz");
+  assert.equal((await get("../x")).status, 404);
+  assert.equal((await get("bozuk_AAAAAAAAAA")).status, 502);
+  assert.deepEqual(asked, ["ekran_AAAAAAAAAA", "bozuk_AAAAAAAAAA"]);
+});
+
+test("panel: sohbetteki ekran görüntüsü bir kez indirilir, açılamazsa yazı kalır", async () => {
+  const script = /<script>([\s\S]*?)<\/script>/.exec(PANEL_HTML)[1];
+  const code = script.slice(script.indexOf("  var shotUrls = {};"), script.indexOf("  function bubble("));
+  const node = (tag, cls, text) => ({ tag, className: cls || "", textContent: text || "", children: [], listeners: {},
+    appendChild(c) { this.children.push(c); c.parent = this; return c; },
+    replaceWith(n) { const i = this.parent.children.indexOf(this); this.parent.children[i] = n; },
+    addEventListener(t, fn) { this.listeners[t] = fn; } });
+  const asked = [];
+  let fail = false;
+  const page = {
+    key: "k", el: node, keepBottom() {}, window: { open() {} }, encodeURIComponent,
+    URL: { createObjectURL: () => "blob:x" },
+    fetch: async (url, init) => { asked.push([url, init.headers.Authorization]); return fail ? new Response("", { status: 404 }) : new Response(new Uint8Array([1])); },
+  };
+  const shot = vm.runInNewContext(code + "; shot", page);
+  const t1 = node("div"), t2 = node("div");
+  shot(t1, "ekran_AAAAAAAAAA"); shot(t2, "ekran_AAAAAAAAAA");
+  await settle();
+  assert.deepEqual(asked, [["/panel/foto?f=ekran_AAAAAAAAAA", "Bearer k"]], "aynı fotoğraf bir kez");
+  assert.equal(t1.children[0].src, "blob:x");
+  assert.equal(t2.children[0].alt, "Bilgisayarın ekran görüntüsü");
+  fail = true;
+  const t3 = node("div");
+  shot(t3, "bozuk_AAAAAAAAAA");
+  await settle();
+  assert.equal(t3.children[0].textContent, "Görüntü açılamadı.");
+  fail = false;
+  shot(node("div"), "bozuk_AAAAAAAAAA");
+  await settle();
+  assert.equal(asked.length, 3, "başarısız indirme önbelleğe girmez, yeniden denenir");
+});

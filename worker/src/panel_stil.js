@@ -229,6 +229,7 @@ body[data-mode=panel][data-view=sheet] .home { transform: scale(.95); opacity: .
 .day + .line.me { margin-top: 0; border-top: 0; padding-top: 9px; }
 .who { display: flex; flex-direction: column; gap: 1px; padding-top: 2px; font: 600 12px/1.45 var(--hud); letter-spacing: .14em; text-transform: uppercase; color: var(--text-3); }
 .line .who b { font-weight: 700; }
+.line .shot { display: block; margin-top: 8px; width: 100%; max-width: 560px; aspect-ratio: 16 / 9; object-fit: contain; background: var(--sig-dim); border: 1px solid var(--line); cursor: zoom-in; }
 .line.bot .who b { color: var(--sig); }
 .who time { letter-spacing: .06em; }
 .txt { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }

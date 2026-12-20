@@ -109,7 +109,7 @@ Kart, Kaldığım yer kaydını ve bugünün akışındaki mevcut ve sıradaki k
 
 Windows ajanının 5. sürümü başlangıç ile ağ kesintisi sonrası yeniden bağlanmayı ayırır. Önceki sürümlerde günün ilk bağlantısı başlangıç sayılır. Güncellemek için değişiklik yayımlandıktan sonra `/pc bağla` ile yeni dosyayı kur. Eski ajan çalışıyorsa bir sonraki Windows oturumunda yeni sürüm devreye girer.
 
-Jarvis Windows bilgisayarını Telegram'dan yönetebilir: "bilgisayarı kilitle", "sesi 30 yap", "Spotify'ı aç", "ekranın fotoğrafını at", "indirilenlerdeki son dosyayı gönder" ya da `/pc kilitle`, `/pc ekran`, `/pc ses 30`, `/pc aç spotify`, `/pc dosyalar`. Bütün liste: `/pc yardım`.
+Jarvis Windows bilgisayarını Telegram'dan yönetebilir: "bilgisayarı kilitle", "sesi 30 yap", "Spotify'ı aç", "ekranın fotoğrafını at", "indirilenlerdeki son dosyayı gönder" ya da `/pc kilitle`, `/pc ekran`, `/pc ses 30`, `/pc aç spotify`, `/pc dosyalar`. Bütün liste: `/pc yardım`. Ekran görüntüsü ve kamera fotoğrafı Telegram'a gittikten sonra panelin Konuşma'sına da Jarvis satırı olarak düşer; resim saklanmaz, panel onu Telegram'dan okur (dokununca tam boy açılır).
 
 **Kurulum (bir kez):**
 1. Bilgisayarda Python yoksa [python.org/downloads](https://www.python.org/downloads/) adresinden kur. Kurulumun ilk ekranında **Add python.exe to PATH** kutusunu işaretle.

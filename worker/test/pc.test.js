@@ -144,6 +144,7 @@ test("dosya yükleme anahtar ister ve Telegram'a gider", async () => {
     assert.equal(calls[0].init.body.get("chat_id"), "42");
     assert.equal(calls[0].init.body.get("caption"), "🖥 Ekran");
     assert.equal(calls[0].init.body.get("photo").name, "ekran.jpg");
+    assert.deepEqual((await internal(hub, "chatget")).log, [], "Telegram fotoğraf kimliği vermediyse sohbete yazılmaz");
   } finally {
     globalThis.fetch = realFetch;
   }
@@ -430,13 +431,35 @@ test("PcHub: sorun kaydı ve okuma", async () => {
   assert.deepEqual((await internal(hub, "sorunlar", { since: items[1].at })).items, []);
 });
 
-test("PcHub işleri bölmeden önceki 33 işle aynı; bilinmeyen ve prototip adları bilinmeyen iştir", async () => {
+test("PcHub işleri bölmeden önceki 33 iş ve chatphoto; bilinmeyen ve prototip adları bilinmeyen iştir", async () => {
   const ops = ["plans", "fitnessPicker", "goal", "resume", "pair", "unpair", "chatget", "chatadd", "inbox", "feed",
-    "notices", "chatclear", "cget", "cput", "aiuse", "aiget", "sorun", "sorunlar", "notify", "lcheck", "lreset",
+    "notices", "chatclear", "chatphoto", "cget", "cput", "aiuse", "aiget", "sorun", "sorunlar", "notify", "lcheck", "lreset",
     "vapid", "pushsub", "pushclear", "pushunsub", "push", "find", "findstop", "lost", "where", "welcome", "status", "send"];
   assert.deepEqual([...PC_OPS].sort(), [...ops].sort());
   const hub = new PcHub(fakeState(), {});
   for (const op of ["yok", "toString", "constructor", "__proto__", "hasOwnProperty"]) {
     assert.deepEqual(await internal(hub, op), { error: "bilinmeyen iş" }, op);
+  }
+});
+
+
+
+test("ekran görüntüsü panelin sohbetine de düşer; dosya düşmez", async () => {
+  const { hub, token } = await pairedHub();
+  const realFetch = globalThis.fetch;
+  const photo = { ok: true, result: { photo: [{ file_id: "kucuk_AAAAAAAAAA" }, { file_id: "buyuk-AgACAgQAAxkDAAI" }] } };
+  globalThis.fetch = async () => new Response(JSON.stringify(photo), { status: 200 });
+  const sent = [];
+  hub.broadcast = (d) => sent.push(d);
+  try {
+    const up = (tur, not) => hub.fetch(post("/pc/upload", "jpegverisi", { Authorization: `Bearer ${token}`, "X-Tur": tur, "X-Ad": "e.jpg", ...(not ? { "X-Not": encodeURIComponent(not) } : {}) }));
+    assert.equal((await up("foto", "🖥 Ekran görüntüsü 14:05")).status, 200);
+    assert.equal((await up("dosya", "rapor")).status, 200);
+    const { log } = await internal(hub, "chatget");
+    assert.equal(log.length, 1);
+    assert.deepEqual([log[0].w, log[0].t, log[0].img], ["bot", "🖥 Ekran görüntüsü 14:05", "buyuk-AgACAgQAAxkDAAI"], "en büyük boyu");
+    assert.deepEqual(sent, [{ tip: "yenile" }], "açık paneller hemen görür");
+  } finally {
+    globalThis.fetch = realFetch;
   }
 });

@@ -23,7 +23,26 @@ export const PANEL_JS_SOHBET = String.raw`  // ---------- sohbet: ekranın kendi
   // Konuşma bir kayıt defteri gibi: solda kim ve saat, sağda yazı. at verilmezse şimdiki saat yazılır, 0 ise saat yazılmaz.
 ${FITNESS_CARD}
 ${BUS_CARD}
-  function bubble(who, html, cls, at) {
+  // Sohbetteki fotoğraf (bilgisayarın ekran görüntüsü): anahtarla okunur, dokununca tam boy açılır
+  var shotUrls = {};
+  function shot(t, f) {
+    var img = el("img", "shot");
+    img.alt = "Bilgisayarın ekran görüntüsü";
+    img.decoding = "async";
+    t.appendChild(img);
+    if (!shotUrls[f]) {
+      shotUrls[f] = fetch("/panel/foto?f=" + encodeURIComponent(f), { headers: { Authorization: "Bearer " + key } })
+        .then(function (res) { if (!res.ok) throw new Error("http"); return res.blob(); })
+        .then(function (b) { return URL.createObjectURL(b); })
+        .catch(function (err) { delete shotUrls[f]; throw err; });
+    }
+    shotUrls[f].then(function (u) {
+      img.src = u;
+      img.addEventListener("click", function () { window.open(u, "_blank"); });
+      keepBottom();
+    }).catch(function () { img.replaceWith(el("div", "empty", "Görüntü açılamadı.")); });
+  }
+  function bubble(who, html, cls, at, img) {
     var m = el("div", "line " + who + (cls ? " " + cls : "") + (drawing ? "" : " new"));
     var w = el("div", "who"), when = at === undefined ? Date.now() : at;
     w.appendChild(el("b", null, who === "bot" ? "Jarvis" : "Sen"));
@@ -31,6 +50,7 @@ ${BUS_CARD}
     var t = el("div", "txt");
     if (who === "bot") t.appendChild(rich(html)); else t.textContent = html;
     if (who === "bot") { fitnessBubble(t,html); busBubble(t,html); }
+    if (img) shot(t, img);
     m.appendChild(w);
     m.appendChild(t);
     m.txt = t;
@@ -58,7 +78,7 @@ ${BUS_CARD}
         day = k;
         log.appendChild(el("div", "day", (isToday(h.at) ? "Bugün · " : "") + fDate.format(new Date(h.at))));
       }
-      bubble(h.w, h.t, "", h.at || 0);
+      bubble(h.w, h.t, "", h.at || 0, h.img);
     });
     if (!history.length) bubble("bot", "Ne yapmamı istersin efendim? Örnek: <i>bu hafta beni ne bekliyor?</i>, <i>yarın 15:00'te kütüphaneyi hatırlat</i>, <i>bilgisayarı kilitle</i>");
     drawing = false;

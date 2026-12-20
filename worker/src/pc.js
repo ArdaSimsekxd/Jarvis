@@ -560,6 +560,9 @@ export class PcHub {
       console.error("bilgisayardan gelen dosya gönderilemedi", res.status);
       return json({ error: "Telegram dosyayı kabul etmedi." }, 502);
     }
+    // Ekran görüntüsü ve kamera fotoğrafı panelin sohbetine de düşer (Telegram'ın en büyük boyutunun kimliğiyle)
+    const img = asPhoto ? (await res.json().catch(() => null))?.result?.photo?.at(-1)?.file_id : null;
+    if (typeof img === "string") await this.internal("chatphoto", { img, t: caption }).catch((err) => console.error("fotoğraf sohbete yazılamadı", err?.message));
     return json({ ok: true });
   }
 

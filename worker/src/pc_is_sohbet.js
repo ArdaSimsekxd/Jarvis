@@ -1,6 +1,7 @@
 // PcHub.internal işleri: Panel sohbetinin ortak geçmişi, bildirim kutusu (inbox, feed) ve bildirim listesi.
 // Her iş (hub, body) alır; hub PcHub'ın kendisidir (depo hub.state.storage). pc.js bu tabloyu OPS'a ekler; bu dosya pc.js'i içe almaz.
 import { noticeSection } from "./logic.js";
+import { PHOTO_ID } from "./panel.js";
 
 const CHAT_LOG_MAX = 60;      // panel sohbetinde saklanan en fazla mesaj
 const CHAT_TEXT_MAX = 4000;
@@ -52,6 +53,17 @@ export const SOHBET_OPS = {
     const log = [...((await storage.get("chatlog")) ?? []), ...items].slice(-CHAT_LOG_MAX);
     await storage.put("chatlog", log);
     return { ok: true, count: log.length };
+  },
+  // Bilgisayardan gelen fotoğraf (ekran görüntüsü, kamera) sohbete Jarvis satırı olarak düşer. Resim saklanmaz:
+  // Telegram'ın verdiği kimlikle panel onu /panel/foto üzerinden Telegram'dan okur.
+  async chatphoto(hub, body) {
+    if (typeof body.img !== "string" || !PHOTO_ID.test(body.img)) return { error: "fotoğraf kimliği yok" };
+    const storage = hub.state.storage;
+    const line = { w: "bot", t: String(body.t || "🖥 Bilgisayardan fotoğraf").slice(0, CHAT_TEXT_MAX), at: Date.now(), img: body.img };
+    await storage.put("chatlog", [...((await storage.get("chatlog")) ?? []), line].slice(-CHAT_LOG_MAX));
+    await storage.delete("cache:data");
+    hub.broadcast({ tip: "yenile" });
+    return { ok: true };
   },
   inbox: (hub, body) => addNotices(hub, "inbox", body),
   feed: (hub, body) => addNotices(hub, "feed", body),
