@@ -8,7 +8,9 @@ export const PANEL_JS_VERI = String.raw`  // Açılan mailler 3 dakikalık yenil
     box.appendChild(el("div", "mailtext", m.text || "(Bu mailde yazı yok.)"));
     if (m.files && m.files.length) box.appendChild(el("div", "sub", "Ek: " + m.files.join(", ")));
   }
-  function openMail(m, box, btn, entering) {
+  // open: hangi mailler açık (kart ya da tarih satırları), closed: kapalıyken düğmenin yazısı
+  function openMail(m, box, btn, entering, open, closed) {
+    open = open || mailOpen; closed = closed || "DEVAMINI GÖSTER";
     if (mailBody[m.id]) { fillMail(box, mailBody[m.id]); btn.textContent = "KISALT"; if (entering) revealPanel(box,true); return; }
     btn.disabled = true; btn.textContent = "…";
     fetch("/panel/mail?id=" + encodeURIComponent(m.id), { headers: { Authorization: "Bearer " + key }, cache: "no-store" })
@@ -16,13 +18,32 @@ export const PANEL_JS_VERI = String.raw`  // Açılan mailler 3 dakikalık yenil
       .then(function (full) {
         mailBody[m.id] = full;
         btn.disabled = false;
-        if (mailOpen[m.id]) { fillMail(box, full); btn.textContent = "KISALT"; if (entering) revealPanel(box,true); }
+        if (open[m.id]) { fillMail(box, full); btn.textContent = "KISALT"; if (entering) revealPanel(box,true); }
       })
       .catch(function (err) {
-        mailOpen[m.id] = false; btn.disabled = false; btn.textContent = "DEVAMINI GÖSTER";
+        open[m.id] = false; btn.disabled = false; btn.textContent = closed;
+        btn.setAttribute("aria-expanded", "false");
         box.textContent = "";
         box.appendChild(el("div", "empty", err.message || "Mail açılamadı, biraz sonra yeniden dene."));
       });
+  }
+  // Tarihin bulunduğu mail ya da duyuru: satırın altında tamamı açılır (Yaklaşanlar ve Hatırlatmalar)
+  var srcOpen = {};
+  function sourceMail(li, id) {
+    var closed = /^c\d+-\d+$/.test(id) ? "DUYURUYU GÖSTER" : "MAİLİ GÖSTER";
+    var b = el("button", "mini src", closed), body = el("div"), m = { id: id };
+    b.type = "button";
+    b.setAttribute("aria-expanded", String(Boolean(srcOpen[id])));
+    b.addEventListener("click", function () {
+      srcOpen[id] = !srcOpen[id];
+      b.setAttribute("aria-expanded", String(srcOpen[id]));
+      if (srcOpen[id]) return openMail(m, body, b, false, srcOpen, closed);
+      body.textContent = "";
+      b.textContent = closed;
+    });
+    li.lastChild.appendChild(b);
+    li.lastChild.appendChild(body);
+    if (srcOpen[id]) openMail(m, body, b, false, srcOpen, closed);
   }
   function renderMails(data) {
     var box = $("mails"), ul = el("ul", "list"), list = data.mails || [];

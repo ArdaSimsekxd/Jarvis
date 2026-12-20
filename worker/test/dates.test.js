@@ -100,12 +100,15 @@ test("mail ve duyuru kaynakları: Canvas kopya mailleri atlanır, HTML yazıya �
     { uid: 8, from: "Canvas", subject: "Yeni duyuru", at: NOW, text: "https://canvas.agu.edu.tr/courses/12/announcements/99" },
   ]);
   assert.deepEqual(mails.map((m) => m.id), ["mail:7"]);
+  assert.equal(mails[0].link, "7");
   const anns = announcementItems([
     { type: "Announcement", id: 5, announcement_id: 55, title: "Ara sınav", created_at: "2026-11-21T10:00:00Z", message: "<p>Sınav <b>27 Kasım</b> 10:30&nbsp;da</p><p>Başarılar</p>" },
     { type: "Conversation", id: 6 },
   ]);
   assert.equal(anns.length, 1);
   assert.equal(anns[0].id, "ann:55");
+  assert.equal(anns[0].link, "", "ders kimliği yoksa panelde açılamaz");
+  assert.equal(announcementItems([{ type: "Announcement", id: 5, announcement_id: 55, course_id: 12 }])[0].link, "c12-55");
   assert.equal(anns[0].text, "Sınav 27 Kasım 10:30 da\nBaşarılar");
   assert.equal(htmlText("a &amp;lt; b"), "a &lt; b");
 });
@@ -128,6 +131,7 @@ test("yeni mailden tarih bulunur, kaydedilir ve haber verilir; hatırlatma ancak
   assert.match(mem.notes[0].text, /Staj fuarı: Çarşamba 02\.12 13:00\. Kaynak: mail · Kariyer Merkezi · Staj fuarı/);
 
   assert.equal(mem.notes[0].time, "13:00");
+  assert.equal(mem.notes[0].src, "7", "tarih bulunduğu maili hatırlar");
 
   // Hatırlatma kendiliğinden kurulmaz; haber komut ya da panel anmadan sorar, sıradaki "evet" kurar
   assert.equal(ctx.reminders.list.length, 0);

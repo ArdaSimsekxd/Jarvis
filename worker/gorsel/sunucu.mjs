@@ -8,6 +8,12 @@ import { parseSchedule } from "../src/logic.js";
 export const PORT = 8799, KEY = "k";
 const H = 3600e3, ago = (h) => new Date(Date.now() - h * H).toISOString();
 const values = new Map([[PANEL_KEY, KEY], [WAKE_KEY, JSON.stringify(JSON.parse(readFileSync(new URL("../test/fixtures/uyandirma.json", import.meta.url), "utf8")).model)], ["mail:recent", JSON.stringify({ mails: [{ uid: 7, from: "Bölüm Sekreterliği", subject: "Ara sınav salonları", at: Date.now() - H, text: "Merhaba" }] })]]);
+// Maillerden bulunmuş iki tarih: biri mailden (MAİLİ GÖSTER), biri duyurudan (DUYURUYU GÖSTER)
+const inDays = (d) => new Date(Date.now() + d * 24 * H + 3 * H).toISOString().slice(0, 10);
+values.set("mem:notes", JSON.stringify({ notes: [
+  { id: 1, kind: "tarih", day: inDays(3), time: "10:00", title: "Ara sınav", at: Date.now(), src: "7", text: "Ara sınav: salonlar açıklandı. Kaynak: mail · Bölüm Sekreterliği · Ara sınav salonları" },
+  { id: 2, kind: "tarih", day: inDays(5), title: "Proje teslimi", at: Date.now(), src: "c2-41", text: "Proje teslimi: x. Kaynak: Canvas duyurusu · Proje" },
+] }));
 const kv = { async get(k) { return values.get(k) ?? null; }, async put(k, v) { values.set(k, v); }, async delete(k) { values.delete(k); }, async list() { return { keys: [] }; } };
 const store = new Map();
 // FAKE_DEVICES=0: hiçbir cihaz bildirim almıyor (zil uyarısı görünür)

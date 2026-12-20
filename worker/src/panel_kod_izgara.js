@@ -216,7 +216,9 @@ ${WAKE_DETECTOR}
       if (u.kind === "hatirlatma" && u.key) w.appendChild(delButton("/panel/reminder", { key: u.key }));
       if (u.kind === "tarih" && u.id) w.appendChild(delButton("/panel/date", { id: u.id }));
       if (u.kind === "fitness" && u.date) w.appendChild(delButton("/panel/fitness", { date: u.date }));   // sitede iptal edilir
-      ul.appendChild(row(dayLabel(u.at), w, u.allDay ? "" : fTime.format(new Date(u.at)) + " · " + left(u.at)));
+      var li = row(dayLabel(u.at), w, u.allDay ? "" : fTime.format(new Date(u.at)) + " · " + left(u.at));
+      if (u.mail) sourceMail(li, u.mail);
+      ul.appendChild(li);
     });
     box.appendChild(ul);
     $("cUpcoming").textContent = data.upcoming.length + " kayıt";

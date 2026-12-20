@@ -120,6 +120,18 @@ export function mailList(mails) {
 // Kimlik "c<ders>-<duyuru>": "Devamını göster" duyurunun tamamını Canvas'tan bu kimlikle okur.
 export const ANN_ID = /^c(\d{1,15})-(\d{1,15})$/;
 
+// Tarih notunun bulunduğu mail ya da duyuru (paneldeki kimliği), panelde hâlâ açılabiliyorsa. Mail ajanı yalnız son
+// mailleri saklar; listeden düşen mail açılamaz. Eski notlarda kimlik yok: kaynak yazısındaki konudan aranır.
+export function mailOf(note, mails) {
+  const id = String(note?.src ?? "");
+  if (ANN_ID.test(id)) return id;
+  const list = (Array.isArray(mails) ? mails : []).filter((m) => m && typeof m === "object" && m.uid !== undefined);
+  if (id) return list.some((m) => String(m.uid) === id) ? id : null;
+  const from = /\. Kaynak: mail · ([\s\S]+)$/.exec(String(note?.text ?? ""))?.[1];
+  const hit = from && list.find((m) => String(m.subject ?? "").trim() && from.includes(String(m.subject).trim()));
+  return hit ? String(hit.uid) : null;
+}
+
 function announcementMail(it, course) {
   return {
     uid: `c${it.course_id}-${it.announcement_id ?? it.id}`,
@@ -245,13 +257,19 @@ export async function buildPanel(ctx, src) {
     const p = trParts(now);
     const week = weekEvents({schedule:ctx.schedule,names,fitness:fitnessBookings(fit,trToMs(p.y,p.m,p.d)-1,7),
       reminders,notes:mem.notes}, now);
+    const byId = new Map(mem.notes.map((n) => [n.id, n]));
+    const linked = (x) => {   // tarih satırına bulunduğu mail ("MAİLİ GÖSTER")
+      const n = byId.get(x.id);
+      const mail = n?.kind === "tarih" ? mailOf(n, mails?.mails) : null;
+      return mail ? { ...x, mail } : x;
+    };
     return {
       week, weekDay:dateKey(now),
       lessons: lessonDays(ctx.schedule, now, names),
       dayFitness: fitnessBookings(fit, trToMs(p.y, p.m, p.d) - 1, 1).map(({ startMs, endMs }) => ({ startMs, endMs })),
-      upcoming: upcomingItems({ notes: mem.notes, reminders, fitness }, now),
+      upcoming: upcomingItems({ notes: mem.notes, reminders, fitness }, now).map(linked),
       reminders: reminderItems(reminders, now),
-      dates: dateSuggestions(mem.notes, reminders, now),
+      dates: dateSuggestions(mem.notes, reminders, now).map(linked),
       aklimda,
       ani,
       mails: mailList(mails?.mails),

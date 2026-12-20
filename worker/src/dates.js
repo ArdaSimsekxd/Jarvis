@@ -42,7 +42,7 @@ export function mailItems(mails) {
   return (Array.isArray(mails) ? mails : [])
     .filter((m) => m && m.uid !== undefined && !CANVAS_COPY.test(String(m.text ?? "")))
     .map((m) => ({
-      id: `mail:${m.uid}`, source: "mail", from: String(m.from ?? ""), title: String(m.subject ?? ""),
+      id: `mail:${m.uid}`, link: String(m.uid), source: "mail", from: String(m.from ?? ""), title: String(m.subject ?? ""),
       at: Number(m.at) || 0, text: String(m.text ?? ""),
     }));
 }
@@ -53,6 +53,7 @@ export function announcementItems(stream) {
     .map((it) => ({
       id: `ann:${it.announcement_id ?? it.id}`, source: "duyuru", from: "", title: String(it.title ?? ""),
       at: Date.parse(it.created_at ?? it.updated_at ?? "") || 0, text: htmlText(it.message),
+      link: /^\d+$/.test(String(it.course_id)) ? `c${it.course_id}-${it.announcement_id ?? it.id}` : "",   // paneldeki duyuru kimliği
     }));
 }
 
@@ -177,7 +178,7 @@ export async function processItem(item, ctx) {
 
   const source = sourceText(item);
   const saved = await addNotes(ctx.kv, events.map((ev) => makeNote({
-    kind: "tarih", day: ev.day, time: ev.timed ? `${two(ev.hh)}:${two(ev.mm)}` : "", title: ev.what,
+    kind: "tarih", day: ev.day, time: ev.timed ? `${two(ev.hh)}:${two(ev.mm)}` : "", title: ev.what, src: item.link,
     text: `${ev.what}: ${whenText(ev)}. Kaynak: ${source}`,
   }, ctx.now)), { careful: true, wait: ctx.wait });
 
