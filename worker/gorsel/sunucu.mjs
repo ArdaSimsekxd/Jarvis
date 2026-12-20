@@ -41,7 +41,11 @@ const chatLog = [{ w: "me", t: "ekranın fotoğrafını at", at: Date.now() - 60
 // 16:9 deneme resmi: koyu zemin üstünde kırmızı bir çerçeve (SVG'den değil, elle kurulmuş küçük bir PNG)
 const shotPng = makePng(320, 180);
 const ctx = {
-  now: Date.now(), kv, canvas: () => ({}), tgFile: async (f) => { if (f !== SHOT) throw new Error("yok"); return shotPng; },
+  now: Date.now(), kv,
+  // Notlar'daki Final düğmesi: EE452 Canvas ağırlıklı (tablo çıkar), EE301 ağırlıksız (açıklama çıkar)
+  canvas: async (path) => path.startsWith("courses?")
+    ? [{ id: 1, course_code: "EE452", apply_assignment_group_weights: true }, { id: 2, course_code: "EE301", apply_assignment_group_weights: false }]
+    : [{ name: "Vize", group_weight: 40, assignments: [{ points_possible: 100, submission: { score: 72 } }] }, { name: "Final", group_weight: 60, assignments: [{ points_possible: 100, submission: null }] }], tgFile: async (f) => { if (f !== SHOT) throw new Error("yok"); return shotPng; },
   schedule: parseSchedule("Pazar 13:00-14:45 EE301\nPazartesi 10:00-11:45 EE452\nSalı 09:00-10:45 EE301"),
   cache: { get: async (n) => store.get(n) ?? null, put: async (n, v) => { store.set(n, v); } },
   pc: { call: async (op) => op === "notify" ? (store.delete("data"), { ok: true }) : op === "status" ? { paired: true, online: true, devices } : op === "notices" ? { items: notices } : { messages: [], items: [], log: [] } },

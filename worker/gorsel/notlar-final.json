@@ -1,0 +1,5 @@
+[{"wait":3500,"js":"document.querySelector('[data-go=s-notlar]').click(); 1"},
+ {"wait":1800,"shot":"notlar-kapali"},
+ {"js":"document.querySelectorAll('.finalBox .mini').forEach(function(b){b.click()}); 1"},
+ {"wait":1500,"js":"var b=document.querySelector('.finalBox'); b && b.scrollIntoView({block:'center'}); 1"},
+ {"wait":600,"shot":"notlar-acik"}]

@@ -14,6 +14,7 @@ import { dateSuggestions, htmlText, remindNote } from "./dates.js";
 import { cmdFitness, fitnessBookings, loadState } from "./fitness.js";
 import { PANEL_HTML, PANEL_VERSION } from "./panel_page.js";
 import { cmdDevamsizlik, loadDevam, standing } from "./devam.js";
+import { cmdFinal } from "./final.js";
 import { countdownText, examAt, examLabel, upcomingExams } from "./sinav.js";
 import { ICON_180, ICON_512 } from "./app_icons.js";
 import { CLOUD_VOICES, MAX_SPOKEN, sayText } from "./ses.js";
@@ -814,6 +815,14 @@ export async function handlePanel(request, ctx, src) {
     return json({ ok: changed, text: short }, changed ? 200 : 409);
   }
   // Çıkış hesabı yalnız istenince: otobüs gelişleri bu düğmeyle okunur.
+  // Notlar: bir dersin final hesabı yalnız istenince (en fazla 2 Canvas isteği; not grupları 10 dk önbellekte). Kayıt yok.
+  if (path === "/panel/final" && request.method === "POST") {
+    if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
+    const code = String((await request.json().catch(() => ({}))).code ?? "").trim();
+    if (!code || code.length > 60) return json({ error: "ders" }, 400);
+    const text = replyText(await cmdFinal(code, ctx)).split("\n").filter((l) => !l.includes("/final")).join("\n");
+    return json({ text });
+  }
   if (path === "/panel/cikis" && request.method === "POST") {
     if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
     if (!src.cikis) return json({ error: "yok" }, 404);

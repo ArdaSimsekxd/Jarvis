@@ -2164,3 +2164,35 @@ test("panel dersler: çıkış hesabı yalnız anahtarla ve düz yazı olarak d�
   assert.match(r.text, /^🚌 Önce şunları ayarla: \/cikis durak/);
   assert.doesNotMatch(r.text, /<code>/);
 });
+
+// Notlar: tek tıkla final hesabı. Panel yüklenirken Canvas'a sorulmaz, yalnız düğmeyle.
+test("panel final: anahtar ve ders denetlenir, sonuç düz yazı ve ipucusuz döner", async () => {
+  const { ctx } = dersCtx();
+  const reads = [], store = new Map();
+  const groups = [
+    { name: "Vize", group_weight: 40, assignments: [{ points_possible: 100, submission: { score: 60 } }] },
+    { name: "Final", group_weight: 60, assignments: [{ points_possible: 100, submission: null }] },
+  ];
+  ctx.canvas = async (path) => { reads.push(path); return path.startsWith("courses?") ? [{ id: 7, course_code: "XX101", apply_assignment_group_weights: true }] : groups; };
+  ctx.cache = { get: async (n) => store.get(n) ?? null, put: async (n, v) => { store.set(n, v); } };
+  const call = (body, key = "dogru-anahtar") => handlePanel(req("/panel/final", { method: "POST", key, body }), ctx, SRC);
+  assert.equal((await call({ code: "XX101" }, "yanlis")).status, 401);
+  assert.equal((await call({ code: "" })).status, 400);
+  assert.equal((await call({ code: "x".repeat(61) })).status, 400);
+  const r = await (await call({ code: "XX101" })).json();
+  assert.match(r.text, /70 ortalama: finalden en az 76,7/);
+  assert.doesNotMatch(r.text, /<b>|\/final/);
+  assert.equal(reads.length, 2, "ders listesi ve not grupları");
+  await call({ code: "XX101" });
+  assert.equal(reads.length, 3, "not grupları önbellekten");
+  ctx.canvas = null;
+  assert.match((await (await call({ code: "XX101" })).json()).text, /Canvas bağlantısı henüz kurulmamış/);
+});
+
+test("panel final: panel yüklemesi Canvas'ın final uçlarına sormaz", async () => {
+  const { ctx } = dersCtx();
+  const paths = [];
+  ctx.canvas = async (p) => { paths.push(p); return []; };
+  await buildPanel(ctx, SRC);
+  assert.equal(paths.filter((p) => /assignment_groups|enrollment_state=active/.test(p)).length, 0);
+});
