@@ -270,6 +270,8 @@ export const PANEL_JS_UYANDIRMA = String.raw`  // ---------- uyandırma sözü: 
       if (rec !== me) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
       me.stream = stream;
       me.src = ac.createMediaStreamSource(stream);
+      // Çekirdek senin sesinle hareket etsin: bantlar her karede analizörden okunur (micBands), kayda dokunmaz
+      try { me.an = ac.createAnalyser(); me.an.fftSize = 1024; me.an.smoothingTimeConstant = 0.55; me.src.connect(me.an); me.freq = new Uint8Array(me.an.frequencyBinCount); } catch (e) { me.an = null; }
       me.node = ac.createScriptProcessor(4096, 1, 1);
       me.node.onaudioprocess = function (e) {
         if (rec !== me) return;
@@ -302,6 +304,18 @@ export const PANEL_JS_UYANDIRMA = String.raw`  // ---------- uyandırma sözü: 
       cleanup();
       micState("Mikrofon izni yok. iPhone'da Ayarlar > Safari > Mikrofon'dan izin ver, sonra yeniden dene.");
     });
+  }
+  // Mikrofondaki sesin bantları (0..1) ya da kayıt yoksa null; bant sınırları voiceEnvelope ile aynı, oda gürültüsü düşülür
+  function bandAvg(f, a, b) { var s = 0; for (var i = a; i < b; i++) s += f[i]; return s / Math.max(1, b - a) / 255; }
+  function micBands() {
+    var me = rec;
+    if (!me || !me.an) return null;
+    var f = me.freq, hz = me.ac.sampleRate / me.an.fftSize;
+    var at = function (h) { return Math.max(1, Math.min(f.length, Math.round(h / hz))); };
+    me.an.getByteFrequencyData(f);
+    var L0 = at(90), L1 = at(300), M1 = at(2000), H1 = at(6000);
+    return [Math.min(1, Math.max(0, bandAvg(f, L0, L1) - 0.18) * 2.2), Math.min(1, Math.max(0, bandAvg(f, L1, M1) - 0.12) * 2.6),
+      Math.min(1, Math.max(0, bandAvg(f, M1, H1) - 0.06) * 3.2)];
   }
   // Mikrofona gelen sesin düzeyi: mikrofon tuşunun halkası ve Jarvis'in çevresindeki halka gerçek sesle büyür
   function meter(v) {

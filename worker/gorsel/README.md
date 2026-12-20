@@ -1,6 +1,6 @@
 # Panelin görsel kontrolü
 
-Testler sayfanın kodunu sınar ama nasıl göründüğünü göremez. Bu düzenek paneli sahte veriyle yerelde açar ve başsız Chrome'la ekran görüntüsü alır; gerçek Canvas, KV ya da Telegram'a dokunmaz.
+Testler sayfanın kodunu sınar ama nasıl göründüğünü göremez. Bu düzenek paneli sahte veriyle yerelde açar ve başsız Chrome'la ekran görüntüsü alır; gerçek Canvas, KV ya da Telegram'a dokunmaz. Chrome sahte bir mikrofonla (bip sesi) açılır; mikrofona basan bir adım çekirdeğin sese tepkisini de gösterir.
 
 ```bash
 cd worker

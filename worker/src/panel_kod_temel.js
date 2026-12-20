@@ -189,6 +189,9 @@ export const PANEL_JS_TEMEL = String.raw`(function () {
     var px = 0, py = 0, pOn = false, pvx = 0, pvy = 0, down = null, moved = false;
     var signalAge=0, warning=false, voicePeak=0;
     var lvl = 0, lvlT = 0, think = 0, R = 50, K = 0.045, DAMP = 0.86;
+    // Ses bantları (0..1): pes nefesi, halkaları ve küreyi büyütür, orta halkalarda dönen bir dalga yapar, tiz parçacıkları
+    // titretip çekirdeği parlatır; hece vurgusunda ortadan dalga çıkar (en fazla 1/8 saniyede bir). Bant yoksa hepsi söner.
+    var vlo = 0, vmid = 0, vhi = 0, vPrev = 0, vKick = 0;
     // Bakış (gzx, gzy: -1..1) ve nişan: look 0 boşta gezinir, 1 imlece bakar, 2 bir kutuya kilitlenir.
     // hold: basılan kutuya, yazılan mesaja ya da cevaba kısa bir süre bakma; bitince imleç bir kutunun üstünde değilse (over)
     // bakış serbest kalır. Yoksa Jarvis ilk cevaptan sonra oraya kilitli kalıyor, tarayan ışığı da dönmüyordu.
@@ -201,6 +204,12 @@ export const PANEL_JS_TEMEL = String.raw`(function () {
       voicePeak *= 0.88;
       var amp = b.contains("j-listen") ? lvlT : speaking ? Math.max(voicePeak, speechLevel()) : 0;
       lvl += (amp - lvl) * 0.25;
+      var vb = (b.contains("j-listen") ? micBands() : speaking ? speechBands() : null) || [0, 0, 0];
+      vlo += (vb[0] - vlo) * (vb[0] > vlo ? 0.45 : 0.12); vmid += (vb[1] - vmid) * (vb[1] > vmid ? 0.5 : 0.14); vhi += (vb[2] - vhi) * (vb[2] > vhi ? 0.6 : 0.2);
+      var vOn = vlo + vmid + vhi > 0.01, sway = vOn ? 0 : 1;   // gerçek ses varken yapay salınım durur
+      var ve = (vb[0] + vb[1]) / 2;
+      if (ve > 0.18 && ve > vPrev * 1.5 + 0.05 && now - vKick > 125) { burst(200, 200, Math.min(7, 2 + ve * 6)); vKick = now; }
+      vPrev = vPrev * 0.8 + ve * 0.2;
       think += ((thinking ? 1 : 0) - think) * 0.08;
       // Boştayken bakış yavaşça gezinir; imleç Jarvis'in üstündeyse karşıya (sana) bakar
       var wx = tgx, wy = tgy;
@@ -210,6 +219,7 @@ export const PANEL_JS_TEMEL = String.raw`(function () {
       if (hold && !--hold && !over) look = 0;
       aimOn += ((look === 2 || hold ? 1 : 0) - aimOn) * 0.09;
       flash *= 0.93;
+      flash = Math.max(flash, vhi * 0.25);
       for (q = 0; q < G; q++) {
         if (q === AIM) rot[q] += turn(aimA - rot[q]) * 0.14;
         else rot[q] += SPEED[q] * TAU / 60 * (q === THINK ? 1 : q === SCAN && thinking ? 2.5 : mult);
@@ -218,17 +228,18 @@ export const PANEL_JS_TEMEL = String.raw`(function () {
         gc[q] = Math.cos(rot[q]); gs[q] = Math.sin(rot[q]); gr[q] = 1; ga[q] = off ? 0.55 : 1;
       }
       ga[AIM] *= 0.2 + 0.8 * aimOn;
-      gr[TICKS] = 1 + lvl * 0.04; gr[SEG] = 1 + lvl * 0.07; gr[DOTS] = 1 + lvl * 0.05;
+      gr[TICKS] = 1 + lvl * 0.04 + vlo * 0.06 + vmid * 0.05; gr[SEG] = 1 + lvl * 0.07 + vlo * 0.1; gr[DOTS] = 1 + lvl * 0.05 + vmid * 0.08;
       ga[THINK] = think; ga[SCAN] *= 1 - think * 0.5;
       orbTime += 0.008 * (off ? 0.3 : 1 + think * 2);
-      var t = orbTime, radius = 144 * (1 + lvl * 0.14 - think * 0.16 + (speaking ? 0.018 * Math.sin(now / 90) : 0.032 * Math.sin(t * 2.6)));
+      var t = orbTime, radius = 144 * (1 + lvl * 0.14 + vlo * 0.22 - think * 0.16 + (speaking ? 0.018 * sway * Math.sin(now / 90) : 0.032 * Math.sin(t * 2.6)));
       pvx *= 0.7; pvy *= 0.7;
       for (i = 0; i < N; i++) {
         var gq = gp[i], tx, ty;
         var dep = DEPTH[gq];
         if (gq === TEXT) {
           tx = 200 + hx[i] + gzx * dep; ty = 200 + hy[i] + gzy * dep;
-          if (lvl > 0.02) { tx += Math.sin(now / 37 + rn[i] * 40) * lvl * 2.5; ty += Math.cos(now / 41 + rn[i] * 50) * lvl * 2.5; }
+          var jt2 = lvl * 2.5 + vhi * 4 + vmid * 1.5;
+          if (jt2 > 0.05) { tx += Math.sin(now / 37 + rn[i] * 40) * jt2; ty += Math.cos(now / 41 + rn[i] * 50) * jt2; }
         } else if (gq === GLOBE) {
           // Dönüş açısını kürenin derinliği ve yüzey dalgasıyla değiştir.
           var X = gx[i], Y = gy[i], Z = gz[i];
@@ -249,6 +260,11 @@ export const PANEL_JS_TEMEL = String.raw`(function () {
           var m = gr[gq];
           // Baktığı kutunun yönünde halkalar hafifçe dışarı şişer
           if (aimOn > 0.02 && gq !== DUST && gq !== AIM) { var c = Math.cos(ha[i] + rot[gq] - aimA); if (c > 0) { c = c * c; m += aimOn * 0.04 * c * c * c; } }
+          // Sesle halkada dönen dalga (orta bant) ve tizde ince titreşim
+          if (vOn && gq !== AIM) {
+            m += vmid * 0.11 * (0.5 + 0.5 * Math.sin(ha[i] * 5 + now / 140 + gq)) + vlo * 0.03 * Math.sin(ha[i] * 3 - now / 260);
+            if (vhi > 0.03) m += vhi * 0.035 * Math.sin(now / 19 + rn[i] * 70);
+          }
           tx = 200 + (hx[i] * gc[gq] - hy[i] * gs[gq]) * m + gzx * dep; ty = 200 + (hx[i] * gs[gq] + hy[i] * gc[gq]) * m + gzy * dep;
         }
         var ax = (tx - x[i]) * K, ay = (ty - y[i]) * K;

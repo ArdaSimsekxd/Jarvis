@@ -107,6 +107,31 @@ export const PANEL_JS_SES = String.raw`  // ---------- konuşma modu: bir dokunu
   // Cevabı okur; bitince done çağrılır. audio: Jarvis'in cevapla birlikte gönderdiği Google sesi (base64 MP3)
   // MP3 dalgasını ayrı çöz. Çalar ve ses çıkışı, ölçüm desteklenmese bile aynı şekilde çalışır.
   var voiceWave=null;
+  // Ses bantları (0..1): pes 300 Hz altı (nefes), orta 300-2000 Hz (konuşmanın gövdesi), tiz 2000 üstü (s, ş, ç).
+  // MP3 zaten measureSpeech'te çözülüyor; 20 ms'lik dilimlerin bantları bir kez, tek geçişte çıkarılır (çalmayı geciktirmez).
+  function voiceEnvelope(d, r) {
+    var win = Math.max(1, Math.round(r * 0.02)), out = [], lp = 0, lp2 = 0, mx = [0.001, 0.001, 0.001];
+    var aL = 1 - Math.exp(-2 * Math.PI * 300 / r), aH = 1 - Math.exp(-2 * Math.PI * 2000 / r);
+    for (var i = 0; i + win <= d.length; i += win) {
+      var sl = 0, sm = 0, sh = 0;
+      for (var j = i; j < i + win; j++) {
+        var v = d[j];
+        lp += aL * (v - lp); lp2 += aH * (v - lp2);
+        sl += lp * lp; sm += (lp2 - lp) * (lp2 - lp); sh += (v - lp2) * (v - lp2);
+      }
+      var o = [Math.sqrt(sl / win), Math.sqrt(sm / win), Math.sqrt(sh / win)];
+      for (var q = 0; q < 3; q++) if (o[q] > mx[q]) mx[q] = o[q];
+      out.push(o);
+    }
+    // En yüksek dilime göre ölçeklenir: her ses ve hızda çekirdek aynı genişlikte hareket eder
+    return out.map(function (o) { return [o[0] / mx[0], o[1] / mx[1], o[2] / mx[2]]; });
+  }
+  // Çalan anın bantları; Google sesi çalmıyorsa ya da çözülemediyse null (telefonun kendi sesinde eski salınım kalır)
+  function speechBands(){
+    if(!voiceWave || !voiceWave.bands || !player || player.paused) return null;
+    var o=voiceWave.bands[Math.min(voiceWave.bands.length-1,Math.floor(player.currentTime/0.02))];
+    return o ? [o[0]*0.9,o[1]*0.85,o[2]*0.7] : null;
+  }
   function speechLevel(){
     if(!voiceWave || !player || player.paused) return 0;
     var start=Math.floor(player.currentTime*voiceWave.rate), samples=voiceWave.samples;
@@ -120,7 +145,8 @@ export const PANEL_JS_SES = String.raw`  // ---------- konuşma modu: bir dokunu
       var bytes=Uint8Array.from(atob(mp3),function(ch){return ch.charCodeAt(0);});
       var decoder=new window.OfflineAudioContext(1,1,16000);
       var buffer=await decoder.decodeAudioData(bytes.buffer);
-      if(sayEnd===end && player && !player.paused) voiceWave={samples:buffer.getChannelData(0),rate:buffer.sampleRate};
+      var samples=buffer.getChannelData(0);
+      if(sayEnd===end && player && !player.paused) voiceWave={samples:samples,rate:buffer.sampleRate,bands:voiceEnvelope(samples,buffer.sampleRate)};
     } catch(e) { /* Tarayıcı MP3 çözemezse temel konuşma hareketi sürer. */ }
   }
   function say(text, done, audio, mark) {

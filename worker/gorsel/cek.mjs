@@ -13,7 +13,8 @@ const W = +(process.env.W || 1920), H = +(process.env.H || 1080);
 const CHROME = process.env.CHROME || ["C:/Program Files/Google/Chrome/Application/chrome.exe", "/usr/bin/google-chrome", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"].find((p) => fs.existsSync(p));
 if (!CHROME) throw new Error("Chrome bulunamadı: CHROME ortam değişkenine yolunu yaz.");
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "jarvis-chrome-"));
-const chrome = spawn(CHROME, ["--headless=new", "--remote-debugging-port=9333", "--user-data-dir=" + profile, `--window-size=${W},${H}`, "--hide-scrollbars", "about:blank"], { stdio: "ignore" });
+// Sahte mikrofon (bip sesi), izin sormadan: mikrofon ve çekirdeğin ses bantları da çekilebilsin
+const chrome = spawn(CHROME, ["--headless=new", "--remote-debugging-port=9333", "--user-data-dir=" + profile, `--window-size=${W},${H}`, "--hide-scrollbars", "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "about:blank"], { stdio: "ignore" });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 try {
   let target;
