@@ -4,7 +4,7 @@ import { test } from "node:test";
 import fs from "node:fs";
 import vm from "node:vm";
 import {
-  MAX_PANEL_AUDIO, PANEL_KEY, WAKE_KEY, announcementCards, buildPanel, mailOf, cmdPanel, dayFlow, isWav, greeting, handlePanel, homeworkItems, lessonDays, mailList, menuItems, panelGrades, upcomingItems,
+  announcementCards, buildPanel, cmdPanel, dayFlow, greeting, handlePanel, homeworkItems, isWav, lessonDays, mailList, mailOf, MAX_PANEL_AUDIO, menuItems, MUTE_KEY, PANEL_KEY, panelGrades, senderKey, subjectKey, upcomingItems, WAKE_KEY,
 } from "../src/panel.js";
 import { PANEL_HTML, PANEL_VERSION } from "../src/panel_page.js";
 import { parseSchedule, trToMs } from "../src/logic.js";
@@ -394,6 +394,46 @@ test("panel: maillerde bulunan tarihe 🔔 ile hatırlatma kurulur, kendiliğind
   assert.equal(again.status, 409, "ikinci kez kurulmaz");
   assert.deepEqual((await (await handlePanel(req("/panel/api", { key: "dogru-anahtar" }), ctx, src)).json()).dates, [], "kurulunca listeden düşer");
   assert.equal((await handlePanel(req("/panel/date", { method: "POST", key: "dogru-anahtar", body: { id: 99 } }), ctx, SRC)).status, 400);
+});
+
+test("panel: İLGİLENMİYORUM gönderen ya da konuyu susturur, maili listeden çıkarır; GERİ AL kaldırır", async () => {
+  // tests/test_mail_notifier.py'de aynı örnekler: iki taraf aynı anahtarı üretmeli
+  for (const [subject, k] of [["RE: Fwd: Haftalık  Bülten!", "haftalik bulten"], ["YNT: İLT: Öğrenci Dekanlığı Duyurusu", "ogrenci dekanligi duyurusu"],
+    ["(konusuz)", "konusuz"], ["Şenlik ÇAĞRISI 2027", "senlik cagrisi 2027"]]) assert.equal(subjectKey(subject), k);
+  assert.equal(senderKey({ addr: "Kulup@AGU.edu.tr", from: "Kulüp" }), "kulup@agu.edu.tr");
+  assert.equal(senderKey({ from: "Öğrenci Dekanlığı" }), "ogrenci dekanligi");
+
+  const { ctx, sent } = panelCtx();
+  await ctx.kv.put("mail:recent", JSON.stringify({ mails: [
+    { uid: 7, from: "Kulüp", addr: "kulup@agu.edu.tr", subject: "Etkinlik", at: 1, text: "a" },
+    { uid: 8, from: "Kulüp", addr: "kulup@agu.edu.tr", subject: "Yeni etkinlik", at: 2, text: "b" },
+    { uid: 9, from: "Kütüphane", subject: "RE: Haftalık bülten", at: 3, text: "c" },
+    { uid: 10, from: "Hoca", addr: "hoca@agu.edu.tr", subject: "Haftalık Bülten", at: 4, text: "d" },
+  ] }));
+  const K = { key: "dogru-anahtar" };
+  const mute = (body) => handlePanel(req("/panel/mute", { ...K, method: "POST", body }), ctx, SRC);
+  assert.equal((await mute({ id: 7, by: "from" })).status, 200);
+  assert.equal((await mute({ id: 9, by: "subject" })).status, 200);
+  assert.equal((await mute({ id: 9, by: "subject" })).status, 400, "susturulan mail listeden çıktı");
+  assert.equal((await mute({ id: 8, by: "kimse" })).status, 400);
+  assert.equal((await handlePanel(req("/panel/mute", { method: "POST", body: { id: 8, by: "from" } }), ctx, SRC)).status, 401);
+  assert.deepEqual(JSON.parse(await ctx.kv.get("mail:recent")).mails, [], "Jarvis'in listesinden de hemen çıkar: aynı gönderen ve aynı konu");
+  assert.deepEqual(JSON.parse(await ctx.kv.get(MUTE_KEY)), {
+    from: [{ k: "kulup@agu.edu.tr", n: "kulup", label: "Kulüp" }], subject: [{ k: "haftalik bulten", label: "RE: Haftalık bülten" }],
+  });
+  assert.ok(sent.some(([op]) => op === "notify"), "açık paneller yenilenir");
+
+  // Mail ajanı susturmadan önce yazmış olsa da panel göstermez
+  await ctx.kv.put("mail:recent", JSON.stringify({ mails: [{ uid: 11, from: "Kulüp", subject: "X", at: 5 }, { uid: 12, from: "Hoca", subject: "Y", at: 6 }] }));
+  ctx.cache = null;
+  const data = await (await handlePanel(req("/panel/api", K), ctx, SRC)).json();
+  assert.deepEqual(data.mails.filter((m) => !m.id.startsWith("c")).map((m) => m.id), ["12"], "adresi saklanmamış eski kayıt adıyla eşleşir");
+  assert.deepEqual(data.muted, [{ by: "from", k: "kulup@agu.edu.tr", label: "Kulüp" }, { by: "subject", k: "haftalik bulten", label: "RE: Haftalık bülten" }]);
+
+  const unmute = (body) => handlePanel(req("/panel/mute", { ...K, method: "DELETE", body }), ctx, SRC);
+  assert.equal((await unmute({ by: "from", k: "kulup@agu.edu.tr" })).status, 200);
+  assert.equal((await unmute({ by: "from", k: "kulup@agu.edu.tr" })).status, 404);
+  assert.deepEqual(JSON.parse(await ctx.kv.get(MUTE_KEY)).from, []);
 });
 
 test("panelden yalnızca güvenli bilgisayar işleri yapılır", async () => {
@@ -1989,4 +2029,58 @@ test("panel: sohbetteki ekran görüntüsü bir kez indirilir, açılamazsa yaz�
   shot(node("div"), "bozuk_AAAAAAAAAA");
   await settle();
   assert.equal(asked.length, 3, "başarısız indirme önbelleğe girmez, yeniden denenir");
+});
+
+test("panel: İLGİLENMİYORUM düğmesi seçenekleri açıp kapar, Canvas duyurusunda yok; GERİ AL listeyi geri getirir", async () => {
+  const script = /<script>([\s\S]*?)<\/script>/.exec(PANEL_HTML)[1];
+  const code = script.slice(script.indexOf("  function muteButton(li, w, m) {"), script.indexOf("  function renderMenu(data) {"));
+  const node = (tag, cls, text) => ({ tag, className: cls || "", textContent: text || "", children: [], attrs: {}, listeners: {}, disabled: false,
+    appendChild(c) { this.children.push(c); c.parent = this; return c; },
+    remove() { if (this.parent) this.parent.children.splice(this.parent.children.indexOf(this), 1); this.parent = null; },
+    setAttribute(k, v) { this.attrs[k] = v; }, addEventListener(t, fn) { this.listeners[t] = fn; }, focus() {},
+    querySelectorAll(sel) { const out = []; const walk = (n) => n.children.forEach((c) => { if (c.tag === sel) out.push(c); walk(c); }); walk(this); return out; },
+    querySelector(sel) { return this.querySelectorAll(sel)[0] || null; },
+    getBoundingClientRect() { return { width: 10, height: 10 }; } });
+  const state = node("div");
+  const sent = [], loads = [], unmade = [];
+  const page = {
+    key: "k", el: (t, c, x) => node(t, c, x), $: () => state, load: () => loads.push(1), core: { unmake: (r) => unmade.push(r) },
+    document: { createTextNode: (t) => node("#text", "", t) }, Array, JSON,
+    row: (when, w) => { const li = node("li", "row"); li.appendChild(w); return li; },
+    fetch: async (url, init) => { sent.push([url, init.method, JSON.parse(init.body)]); return new Response("{}", { status: 200 }); },
+  };
+  vm.runInNewContext(code + "; this.muteButton = muteButton; this.renderMuted = renderMuted;", page);
+  const ul = node("ul"), w = node("span", "mail"), li = page.row("", w);
+  ul.appendChild(li);
+  page.muteButton(li, w, { id: "8", from: "Kariyer Merkezi", subject: "Haftalık bülten" });
+  const b = w.children[0];
+  assert.equal(b.textContent, "İLGİLENMİYORUM");
+  b.listeners.click();
+  assert.equal(b.attrs["aria-expanded"], "true");
+  const pick = w.children[1];
+  assert.deepEqual(pick.querySelectorAll("button").map((x) => x.textContent), ["BU GÖNDERENDEN: Kariyer Merkezi", "BU KONUDA", "VAZGEÇ"]);
+  b.listeners.click();
+  assert.equal(b.attrs["aria-expanded"], "false");
+  assert.equal(w.children.length, 1, "ikinci dokunuş seçenekleri kapar");
+  b.listeners.click();
+  w.children[1].querySelectorAll("button")[0].listeners.click();
+  await settle();
+  assert.deepEqual(sent, [["/panel/mute", "POST", { id: "8", by: "from" }]]);
+  assert.equal(state.textContent, "Tamam, Kariyer Merkezi artık gelmeyecek.");
+  assert.equal(unmade.length, 1, "mail parçacıklara dağılır");
+  assert.equal(ul.children.length, 0, "listeden çıkar");
+  assert.equal(loads.length, 1);
+
+  const box = node("div");
+  page.renderMuted(box, []);
+  assert.equal(box.children.length, 0, "susturulan yoksa liste yok");
+  page.renderMuted(box, [{ by: "from", k: "kulup@agu.edu.tr", label: "Fotoğrafçılık Kulübü" }]);
+  assert.equal(box.children[0].textContent, "İLGİLENMEDİKLERİN (1)");
+  const undo = box.querySelectorAll("button")[0];
+  undo.listeners.click();
+  await settle();
+  assert.deepEqual(sent[1], ["/panel/mute", "DELETE", { by: "from", k: "kulup@agu.edu.tr" }]);
+  assert.equal(state.textContent, "Fotoğrafçılık Kulübü bundan sonra yine gelecek.");
+  assert.equal(loads.length, 2);
+  assert.match(script, /if \(!\/\^c\\d\+-\\d\+\$\/\.test\(m\.id\)\) muteButton\(li, w, m\);/, "Canvas duyurusunda düğme yok");
 });

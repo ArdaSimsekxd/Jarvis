@@ -8,7 +8,7 @@ import { parseSchedule } from "../src/logic.js";
 
 export const PORT = 8799, KEY = "k";
 const H = 3600e3, ago = (h) => new Date(Date.now() - h * H).toISOString();
-const values = new Map([[PANEL_KEY, KEY], [WAKE_KEY, JSON.stringify(JSON.parse(readFileSync(new URL("../test/fixtures/uyandirma.json", import.meta.url), "utf8")).model)], ["mail:recent", JSON.stringify({ mails: [{ uid: 7, from: "Bölüm Sekreterliği", subject: "Ara sınav salonları", at: Date.now() - H, text: "Merhaba" }] })]]);
+const values = new Map([[PANEL_KEY, KEY], [WAKE_KEY, JSON.stringify(JSON.parse(readFileSync(new URL("../test/fixtures/uyandirma.json", import.meta.url), "utf8")).model)], ["mail:recent", JSON.stringify({ mails: [{ uid: 7, from: "Bölüm Sekreterliği", subject: "Ara sınav salonları", at: Date.now() - H, text: "Merhaba" }, { uid: 8, from: "Kariyer Merkezi", addr: "kariyer@agu.edu.tr", subject: "Haftalık bülten", at: Date.now() - 2 * H, text: "Bu hafta" }] })], ["mail:mute", JSON.stringify({ from: [{ k: "kulup@agu.edu.tr", label: "Fotoğrafçılık Kulübü" }], subject: [] })]]);
 // Maillerden bulunmuş tarihler: mailden (MAİLİ GÖSTER), duyurudan (DUYURUYU GÖSTER) ve dün başlayıp yarın biten bir fuar
 const inDays = (d) => new Date(Date.now() + d * 24 * H + 3 * H).toISOString().slice(0, 10);
 values.set("mem:notes", JSON.stringify({ notes: [
@@ -42,7 +42,7 @@ const ctx = {
   now: Date.now(), kv, canvas: () => ({}), tgFile: async (f) => { if (f !== SHOT) throw new Error("yok"); return shotPng; },
   schedule: parseSchedule("Pazar 13:00-14:45 EE301\nPazartesi 10:00-11:45 EE452\nSalı 09:00-10:45 EE301"),
   cache: { get: async (n) => store.get(n) ?? null, put: async (n, v) => { store.set(n, v); } },
-  pc: { call: async (op) => op === "status" ? { paired: true, online: true, devices } : op === "notices" ? { items: notices } : { messages: [], items: [], log: [] } },
+  pc: { call: async (op) => op === "notify" ? (store.delete("data"), { ok: true }) : op === "status" ? { paired: true, online: true, devices } : op === "notices" ? { items: notices } : { messages: [], items: [], log: [] } },
 };
 const SRC = {
   canvas: async () => ({

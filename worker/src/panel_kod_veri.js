@@ -70,7 +70,9 @@ export const PANEL_JS_VERI = String.raw`  // Açılan mailler 3 dakikalık yenil
         w.appendChild(b);
         if (mailOpen[m.id]) openMail(m, body, b);
       }
-      ul.appendChild(row(m.at ? ago(m.at) : "", w));
+      var li = row(m.at ? ago(m.at) : "", w);
+      if (!/^c\d+-\d+$/.test(m.id)) muteButton(li, w, m);   // Canvas duyurusu mail ajanından gelmez
+      ul.appendChild(li);
     });
     box.appendChild(ul);
     if (list.length > MAIL_SHOW) {
@@ -79,6 +81,74 @@ export const PANEL_JS_VERI = String.raw`  // Açılan mailler 3 dakikalık yenil
       more.addEventListener("click", function () { mailAll = !mailAll; renderMails(data); });
       box.appendChild(more);
     }
+    renderMuted(box, data.muted || []);
+  }
+  function muteButton(li, w, m) {
+    var b = el("button", "mini", "İLGİLENMİYORUM"), pick = null;
+    b.type = "button";
+    b.setAttribute("aria-expanded", "false");
+    b.addEventListener("click", function () {
+      if (pick) { pick.remove(); pick = null; b.setAttribute("aria-expanded", "false"); return; }
+      pick = el("div", "mutebox");
+      pick.setAttribute("role", "group");
+      pick.setAttribute("aria-label", "Ne gelmesin: " + (m.subject || "bu mail"));
+      pick.appendChild(el("span", "q", "Bundan sonra ne gelmesin?"));
+      [["from", "BU GÖNDERENDEN: " + m.from], ["subject", "BU KONUDA"]].forEach(function (o) {
+        var c = el("button", "mini", o[1]);
+        c.type = "button";
+        if (o[0] === "subject") c.title = m.subject;
+        c.addEventListener("click", function () {
+          Array.prototype.forEach.call(pick.querySelectorAll("button"), function (x) { x.disabled = true; });
+          c.textContent = "…";
+          $("mailState").textContent = "";
+          fetch("/panel/mute", { method: "POST", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify({ id: m.id, by: o[0] }) })
+            .then(function (res) { return res.json().catch(function () { return {}; }).then(function (d) { if (!res.ok) throw new Error(d.error || ""); }); })
+            .then(function () {
+              $("mailState").textContent = o[0] === "from" ? "Tamam, " + m.from + " artık gelmeyecek." : "Tamam, bu konuda mail artık gelmeyecek.";
+              core.unmake(li.getBoundingClientRect());   // mail parçacıklara dağılıp listeden çıkar
+              li.remove();
+              load();
+            })
+            .catch(function (err) {
+              Array.prototype.forEach.call(pick.querySelectorAll("button"), function (x) { x.disabled = false; });
+              c.textContent = o[1];
+              $("mailState").textContent = err.message || "Jarvis'e ulaşılamadı, yeniden dener misin?";
+            });
+        });
+        pick.appendChild(c);
+      });
+      var no = el("button", "mini", "VAZGEÇ");
+      no.type = "button";
+      no.addEventListener("click", function () { pick.remove(); pick = null; b.setAttribute("aria-expanded", "false"); b.focus(); });
+      pick.appendChild(no);
+      w.appendChild(pick);
+      b.setAttribute("aria-expanded", "true");
+      pick.querySelector("button").focus();
+    });
+    w.appendChild(b);
+  }
+  // Susturulanlar: GERİ AL ile yeniden gelir
+  function renderMuted(box, muted) {
+    if (!muted.length) return;
+    box.appendChild(el("div", "subhead", "İLGİLENMEDİKLERİN (" + muted.length + ")"));
+    var ul = el("ul", "list");
+    muted.forEach(function (x) {
+      var w = el("span", "rem"), t = el("span");
+      t.appendChild(document.createTextNode(x.label));
+      w.appendChild(t);
+      var b = el("button", "mini", "GERİ AL");
+      b.type = "button";
+      b.setAttribute("aria-label", "Geri al: " + x.label);
+      b.addEventListener("click", function () {
+        b.disabled = true; b.textContent = "…";
+        fetch("/panel/mute", { method: "DELETE", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify({ by: x.by, k: x.k }) })
+          .then(function (res) { if (!res.ok && res.status !== 404) throw new Error("http"); $("mailState").textContent = x.label + " bundan sonra yine gelecek."; load(); })
+          .catch(function () { b.disabled = false; b.textContent = "GERİ AL"; $("mailState").textContent = "Jarvis'e ulaşılamadı, yeniden dener misin?"; });
+      });
+      w.appendChild(b);
+      ul.appendChild(row(x.by === "from" ? "Gönderen" : "Konu", w));
+    });
+    box.appendChild(ul);
   }
 
   function renderMenu(data) {

@@ -103,7 +103,7 @@ export const PANEL_BODY = String.raw`<div id="gate" class="gate hidden">
         <section class="panel" id="s-odev"><h2>Ödevler <span class="count" id="cHomework"></span></h2><div id="homework"></div></section>
         <section class="panel" id="s-yakin"><h2>Yaklaşanlar <span class="count" id="cUpcoming"></span></h2><div id="upcoming"></div></section>
         <section class="panel" id="s-hatir"><h2>Hatırlatmalar <span class="count"><span id="cReminders"></span><button type="button" class="mini" id="addReminder">+ Ekle</button></span></h2><div id="reminders"></div></section>
-        <section class="panel" id="s-mail"><h2>Son mailler <span class="count" id="cMails"></span></h2><div id="mails"></div></section>
+        <section class="panel" id="s-mail"><h2>Son mailler <span class="count" id="cMails"></span></h2><div class="toast" id="mailState" aria-live="polite"></div><div id="mails"></div></section>
         <section class="panel" id="s-notlar"><h2>Notlar <span class="count" id="cNotlar"></span></h2><div id="grades"></div></section>
         <section class="panel" id="s-akl"><h2>Aklımda <span class="count" id="cAklimda"></span></h2>
           <section class="resumeBox">
