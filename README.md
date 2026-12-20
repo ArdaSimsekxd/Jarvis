@@ -238,7 +238,7 @@ Telegram'da Jarvis botuna yazılır:
 | `/sil 2` | Listedeki 2 numaralı hatırlatmayı siler |
 | `/not metin` | Metni hafızaya kaydeder |
 | `/hafiza` | Hafızaya son kaydedilenler; `/hafiza staj` içinde "staj" geçenleri, `/hafiza 12` 12 numaralı notu (fotoğrafsa fotoğrafıyla) gösterir, `/hafiza sil 12` siler |
-| `/tarihler` | Mail ve Canvas duyurularından bulunan yaklaşan tarihler; `/tarihler hatirlat 12` o tarih için hatırlatma kurar |
+| `/tarihler` | Mail ve Canvas duyurularından bulunan yaklaşan tarihler, sınavlarda kaç gün kaldığıyla; `/tarihler hatirlat 12` o tarih için hatırlatma kurar |
 | `/firsatlar` | Sana uygun bulduğum son yarışma ve programlar; `/firsatlar tara` şimdi bakar |
 | `/ara yarın Kayseri Ankara otobüs` | İnternette arar, kaynaklı kısa cevap yazar (`TAVILY_API_KEY` gerekir) |
 | `/ozetle https://...` | Bağlantıdaki sayfayı okuyup özetler; arkasına soru da yazılabilir |
@@ -357,7 +357,7 @@ Panelde saatin altındaki **Şimdi ne yapayım?** düğmesine dokun, `/simdi` ya
 
 Önce devam eden ders ve randevulara, sonra yedi gün içindeki en yakın teslime, ardından Kaldığım yer kaydına ve son olarak Aklımda listesinin ilk maddesine bakar. Eksik kaynak varsa boş zaman varsaymaz. Öneri kayıtlı programa dayanır. İş, yol ve diğer kişisel planların kayıtlı değilse onları hesaba katamaz. Takvimi değiştirmez ve otomatik bildirim başlatmaz.
 
-`/gunum` veya “Bugün beni ne bekliyor?” kalan dersleri, fitness randevularını, Canvas teslimlerini ve hatırlatmaları Türkiye saatine göre sıralar. `/gunum yarın` ertesi günü gösterir. Ders ve fitness saatleri çakışırsa uyarı verir.
+`/gunum` veya “Bugün beni ne bekliyor?” kalan dersleri, fitness randevularını, Canvas teslimlerini ve hatırlatmaları Türkiye saatine göre sıralar. `/gunum yarın` ertesi günü gösterir. Ders ve fitness saatleri çakışırsa uyarı verir. 7 gün içindeki sınavları (mail ve duyurulardan bulunan, başlığında sınav, vize, final, quiz, midterm ya da bütünleme geçen tarihler) "🎓 XX101 vizesi · 2 gün sonra" diye en üstte gösterir. 3 gün içinde sınav varsa ve ondan önce teslim edilecek bir ödev yoksa çalışma önerisini o sınava ayırır; blok sınav saatini geçmez, saati geçen sınav listeden düşer. `/simdi` de aynı kuralla önerir.
 
 Jarvis 08.00–22.00 arasında görünen etkinliklere göre 45 dakikalık bir çalışma aralığı arar. En yakın teslimi dikkate alır. Kaynak eksikse veya bağlı fitness hesabının son güncellemesi iki saati geçtiyse eksikliği gösterir ve öneriyi atlar. Yol süresini ve dış takvimleri hesaba katmaz. Planı görüntülemek yeni bir hatırlatma veya randevu oluşturmaz.
 

@@ -5,6 +5,7 @@
 import { askJson, looseJson } from "./ai.js";
 import { MAIL_KEY, PENDING_KEY, WEEKDAYS, esc, fmtDateTime, isQuiet, plain, trParts, trToMs } from "./logic.js";
 import { addNotes, loadMemory, makeNote, words } from "./memory.js";
+import { daysLeft, examPassed, isExam } from "./sinav.js";
 
 export const SEEN_KEY = "dates:seen";
 const SCAN_EVERY_MIN = 10;      // mail ajanı da 10 dakikada bir çalışır
@@ -357,6 +358,11 @@ export async function cmdTarihler(args, ctx) {
   if (!coming.length) {
     return "📅 Mail ve duyurulardan bulduğum yaklaşan bir tarih yok. Yeni gelen mail ve Canvas duyurularına 10 dakikada bir bakıyorum.";
   }
-  const lines = coming.slice(0, 20).map((n) => `• <b>#${n.id}</b> ${esc(n.text.replace(/\. Kaynak: .*$/, ""))}`);
+  const left = (n) => {
+    if (!isExam(n) || examPassed(n, ctx.now)) return "";
+    const d = daysLeft(n.day, ctx.now);
+    return ` <i>(${d === 0 ? "bugün" : d === 1 ? "yarın" : `${d} gün kaldı`})</i>`;
+  };
+  const lines = coming.slice(0, 20).map((n) => `• <b>#${n.id}</b> ${esc(n.text.replace(/\. Kaynak: .*$/, ""))}${left(n)}`);
   return `📅 <b>Yaklaşan tarihler</b> (mail ve duyurulardan)\n${lines.join("\n")}\n\nHatırlat: <code>/tarihler hatirlat 12</code> · Ayrıntı: <code>/hafiza 12</code> · Yanlışsa sil: <code>/hafiza sil 12</code>`;
 }
