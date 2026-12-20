@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { PC_HELP, PcHub, cmdPc, injectPairing, pairCode, parsePc, sha256 } from "../src/pc.js";
+import { PC_HELP, PC_OPS, PcHub, cmdPc, injectPairing, pairCode, parsePc, sha256 } from "../src/pc.js";
 import { toSteps } from "../src/brain.js";
 import worker from "../src/index.js";
 import { trToMs } from "../src/logic.js";
@@ -428,4 +428,15 @@ test("PcHub: sorun kaydı ve okuma", async () => {
   const { items } = await internal(hub, "sorunlar", { since: 0 });
   assert.deepEqual(items.map((p) => [p.kind, p.msg]), [["miss", "m"], ["miss", "n"]]);
   assert.deepEqual((await internal(hub, "sorunlar", { since: items[1].at })).items, []);
+});
+
+test("PcHub işleri bölmeden önceki 33 işle aynı; bilinmeyen ve prototip adları bilinmeyen iştir", async () => {
+  const ops = ["plans", "fitnessPicker", "goal", "resume", "pair", "unpair", "chatget", "chatadd", "inbox", "feed",
+    "notices", "chatclear", "cget", "cput", "aiuse", "aiget", "sorun", "sorunlar", "notify", "lcheck", "lreset",
+    "vapid", "pushsub", "pushclear", "pushunsub", "push", "find", "findstop", "lost", "where", "welcome", "status", "send"];
+  assert.deepEqual([...PC_OPS].sort(), [...ops].sort());
+  const hub = new PcHub(fakeState(), {});
+  for (const op of ["yok", "toString", "constructor", "__proto__", "hasOwnProperty"]) {
+    assert.deepEqual(await internal(hub, op), { error: "bilinmeyen iş" }, op);
+  }
 });
