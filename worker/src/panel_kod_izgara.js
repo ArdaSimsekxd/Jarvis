@@ -221,11 +221,37 @@ ${WAKE_DETECTOR}
     if (totals.length) {
       box.appendChild(el("h3", "subhead", "Derslerde güncel durum"));
       var tl = el("ul", "list");
-      totals.forEach(function (t) { tl.appendChild(row(t.course, t.shown)); });
+      totals.forEach(function (t) {
+        var li = row(t.course, t.shown);
+        li.querySelector(".what").appendChild(finalButton(t.course));
+        tl.appendChild(li);
+      });
       box.appendChild(tl);
     }
   }
 
+  // Final hesabı: düğme satırın altında bir kutu açar, tekrar basınca kapanır. Sonuç bir kez alınır, açık kutu yeniden sormaz.
+  function finalButton(course) {
+    var wrap = el("span", "finalBox"), b = el("button", "mini", "Final"), out = el("div", "toast"), done = false;
+    b.type = "button";
+    b.setAttribute("aria-expanded", "false");
+    b.setAttribute("aria-label", course + " için finalden kaç alman gerektiği");
+    out.hidden = true;
+    wrap.appendChild(b); wrap.appendChild(out);
+    b.addEventListener("click", function () {
+      var open = b.getAttribute("aria-expanded") === "true";
+      b.setAttribute("aria-expanded", open ? "false" : "true");
+      out.hidden = open;
+      if (open || done || b.disabled) return;
+      b.disabled = true; out.textContent = "Canvas'a bakıyorum…";
+      fetch("/panel/final", { method: "POST", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify({ code: course }) })
+        .then(function (res) { if (!res.ok) throw new Error("http"); return res.json(); })
+        .then(function (r) { out.textContent = r.text || ""; done = true; })
+        .catch(function () { out.textContent = "Final hesabını şu an yapamadım, biraz sonra yeniden dener misin?"; })   // done kalmaz: sonraki açılış yeniden sorar
+        .finally(function () { b.disabled = false; });
+    });
+    return wrap;
+  }
   // "Sil": ilk dokunuş "Emin misin?" diye sorar, ikincisi siler ve paneli yeniler (zaten silinmişse de yeniler).
   // Jarvis bir sonuç yazdıysa (fitness iptali) yazma çubuğunun üstünde görünür.
   function delButton(url, body) {

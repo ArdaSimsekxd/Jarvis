@@ -397,6 +397,8 @@ dialog.assembling {
 .row .sub.hak.warn { color: var(--red); }
 .row .mini.done { color: var(--sig); border-color: var(--sig-line); }
 .what > .mini { display: flex; margin-top: 10px; }
+.finalBox { display: block; margin-top: 10px; }
+.finalBox .toast { white-space: pre-line; margin-top: 8px; }
 .datebox { margin-bottom: 20px; }
 .datebox .subhead { margin-top: 0; }
 .mail b { display: block; font-weight: 600; }
