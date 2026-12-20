@@ -13,6 +13,7 @@ Küçük ajanlardan oluşan kişisel asistan. Otomatik bildirimler yalnız Jarvi
 | **Hava uyarısı** | Sabah 07:00 ve akşam 21:00 | Kayseri'de kar, buzlanma, dondurucu yağmur, kuvvetli yağmur, fırtına, kuvvetli rüzgâr ya da -10°C altı bekleniyorsa sabah bugün, akşam yarın için yazar; yol kaygansa ilk dersini hatırlatıp erken çıkmanı söyler. Önemli bir şey yoksa yazmaz |
 | **İnisiyatif** | 10:30, 14:00, 18:00, 22:00 | Jarvis kimse sormadan durumu gözden geçirir (dersler, teslimler, hatırlatmalar, tarihler, Aklımda, hava, son konuşma); söylemeye değer bir bağlantı görürse kısa bir mesaj yazar, görmezse susar |
 | **Takip** | Akşam 19:00 | Söylediğin planları ("yarın hocaya mail atacağım") o gün akşam sorar; günlerdir Aklımda'da bekleyen işleri hatırlatır |
+| **Anı defteri** | Her akşam 23:00 | Bugünün sayfası boşsa bir kez hatırlatır (seri varsa "bozulmasın" der); sayfa eklendiyse sessiz kalır. |
 | **Fitness randevusu** | Randevu açılınca | Söylediğin gün ve saatler için okulun rezervasyon sitesinden fitness randevusu alır, sonucu haber verir |
 | **Bot** | Anında | Telegram'dan yazdığın komutlara, normal cümlelere ve sesli mesajlara cevap verir, kişisel hatırlatmaları zamanında gönderir |
 

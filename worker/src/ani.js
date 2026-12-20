@@ -7,6 +7,8 @@ export const ANI_KEY = "ani";                     // { days: { "2026-11-22": { c
 export const imgKey = (day) => `ani:img:${day}`;
 export const MAX_ANI_BYTES = 1536 * 1024;         // panel fotoğrafı ~1440 px'e küçültüp gönderir (genelde 200-500 KB)
 export const MAX_CAPTION = 200;
+export const REMIND_KEY = "ani:hatirlat";          // son hatırlatılan gün (günde bir kez)
+const REMIND_HOUR = 23;                            // akşam 23:00
 const DAY = 24 * 60 * 60 * 1000;
 const MONTHS = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
 
@@ -98,6 +100,23 @@ export function streak(days, nowMs) {
 
 export function aniList(index) {
   return Object.keys(index.days).sort().map((d) => ({ d, cap: index.days[d].cap ?? "", v: index.days[d].v ?? "0" }));
+}
+
+// Zamanlayıcı (2 dakikada bir): 23:00'te bugünün sayfası boşsa bir kez hatırlatır. Sayfa doluysa sessiz kalır.
+export async function aniReminder(ctx) {
+  if (trParts(ctx.now).hh !== REMIND_HOUR) return false;
+  const today = dateKey(ctx.now);
+  if ((await ctx.kv.get(REMIND_KEY)) === today) return false;
+  const index = await loadAni(ctx.kv);
+  await ctx.kv.put(REMIND_KEY, today, { expirationTtl: 2 * 24 * 3600 });
+  if (index.days[today]) return false;
+  const s = streak(index.days, ctx.now);
+  await ctx.send([
+    "📖 <b>Anı defteri</b>: bugünün sayfası henüz boş.",
+    "Günün bir fotoğrafını altına <code>anı</code> yazıp gönder (ör. <code>anı kütüphanede final haftası</code>) ya da panelde Anı defterinden ekle.",
+    s ? `${s} günlük serin var, bozulmasın.` : "",
+  ].filter(Boolean).join("\n"));
+  return true;
 }
 
 // Panel kartı için kısa özet

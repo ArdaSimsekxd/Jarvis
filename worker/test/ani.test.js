@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { ANI_KEY, aniCaption, aniSummary, cmdAni, imgKey, loadAni, saveAni, streak, validDay } from "../src/ani.js";
+import { ANI_KEY, REMIND_KEY, aniCaption, aniReminder, aniSummary, cmdAni, imgKey, loadAni, saveAni, streak, validDay } from "../src/ani.js";
 import { toSteps } from "../src/brain.js";
 import { handleMessage } from "../src/index.js";
 import { PANEL_KEY, handlePanel } from "../src/panel.js";
@@ -146,4 +146,26 @@ test("anı: /ani dün komutu fotoğrafı Telegram'a gönderir", async () => {
   const ctx = { now: NOW, chatId: "42", kv, send: async () => true, sendPhoto: async (photo, caption) => { photos.push([photo.length, caption]); return true; } };
   await handleMessage({ chat: { id: 42 }, text: "/ani dün" }, ctx);
   assert.deepEqual(photos, [[310, "📖 <b>21 Kasım 2026</b> · dün\nSayfa 1/1"]]);
+});
+
+test("anı: her gün 23:00'te bugünün sayfası boşsa bir kez hatırlatılır", async () => {
+  const at = (h, m = 0, d = 22) => trToMs(2026, 11, d, h, m);
+  const days = { "2026-11-20": { cap: "", at: 1, v: "1" }, "2026-11-21": { cap: "", at: 1, v: "1" } };
+  const kv = fakeKv({ [ANI_KEY]: JSON.stringify({ days }) });
+  const sent = [];
+  const ctx = (now) => ({ now, kv, send: async (t) => { sent.push(t); } });
+  assert.equal(await aniReminder(ctx(at(22, 58))), false, "23:00'ten önce değil");
+  assert.equal(await aniReminder(ctx(at(23, 0))), true);
+  assert.match(sent[0], /bugünün sayfası henüz boş[\s\S]*<code>anı<\/code>[\s\S]*2 günlük serin var/);
+  assert.equal(await aniReminder(ctx(at(23, 2))), false, "günde bir kez");
+  assert.equal(kv.values.get(REMIND_KEY), "2026-11-22");
+  // Ertesi gün sayfa eklenmiş: hatırlatma gitmez
+  await kv.put(ANI_KEY, JSON.stringify({ days: { ...days, "2026-11-23": { cap: "", at: 1, v: "1" } } }));
+  assert.equal(await aniReminder(ctx(at(23, 0, 23))), false);
+  assert.equal(sent.length, 1);
+  // Serisi olmayan gün: seri cümlesi yok
+  const empty = fakeKv();
+  const out = [];
+  assert.equal(await aniReminder({ now: at(23, 0), kv: empty, send: async (t) => { out.push(t); } }), true);
+  assert.doesNotMatch(out[0], /serin/);
 });
