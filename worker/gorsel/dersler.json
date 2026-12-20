@@ -1,0 +1,4 @@
+[{"wait":3500,"js":"document.querySelector('[data-go=s-bugun]').click(); 1"},
+ {"wait":1800,"shot":"dersler"},
+ {"js":"document.getElementById('cikisNow').click(); var b=[...document.querySelectorAll('#lessons .row .mini')][0]; b && b.click(); 1"},
+ {"wait":900,"shot":"dersler-onay"}]

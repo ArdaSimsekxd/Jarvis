@@ -268,6 +268,24 @@ export const PANEL_JS_SES = String.raw`  // ---------- konuşma modu: bir dokunu
   }
   $("fitnessNow").addEventListener("click", function () { openFitness("book", -1); });
   $("transportNow").addEventListener("click", function () { openBus(""); });
+  // Harcama panelde tutulmaz: Konuşma açılır, cümleyle yazılır ("yemeğe 150 lira harcadım").
+  $("spendNow").addEventListener("click", function () {
+    showChat();
+    var input = $("chatInput");
+    input.placeholder = "örn. yemeğe 150 lira harcadım";
+    input.focus();
+  });
+  // Çıkış hesabı otobüs gelişlerini okur; yalnız bu düğmeyle istenir.
+  $("cikisNow").addEventListener("click", function () {
+    var b = $("cikisNow"), out = $("cikisText");
+    if (b.disabled) return;
+    b.disabled = true; out.textContent = "Otobüslere bakıyorum…";
+    fetch("/panel/cikis", { method: "POST", headers: { Authorization: "Bearer " + key } })
+      .then(function (res) { if (!res.ok) throw new Error("http"); return res.json(); })
+      .then(function (r) { out.textContent = r.text || ""; })
+      .catch(function () { out.textContent = "Çıkış saatini şu an hesaplayamadım, biraz sonra yeniden dener misin?"; })
+      .finally(function () { b.disabled = false; });
+  });
   $("guideNow").addEventListener("click", function () {
     var b = $("guideNow"), text = "Şimdi ne yapayım?";
     if (b.disabled) return;
