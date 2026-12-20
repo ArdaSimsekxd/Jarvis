@@ -1,11 +1,10 @@
 // Devamsızlık sayacı: kaçırılan ders saatleri elle girilir, süreler ders programından (DERS_PROGRAMI) gelir.
 // Hak = haftalık ders saati × dönem haftası × sınır yüzdesi. Kayıt yalnız KV'de; yapay zekâ, Canvas ve cron yok.
-import { dateKey, esc, parseDay, plain, trParts, trToMs } from "./logic.js";
+import { dateKey, esc, pastDay, plain, trParts } from "./logic.js";
 
 export const DEVAM_KEY = "devam";   // { weeks?, courses: { KOD: { limit?, days: [{ day: "YYYY-AA-GG", hours }] } } }
 export const DEFAULT_WEEKS = 14;
 export const DEFAULT_LIMIT = 30;
-const DAY = 24 * 3600 * 1000;
 
 export const DEVAM_HELP = [
   "🗓 <b>Devamsızlık</b>",
@@ -76,18 +75,6 @@ export function devamWarnings(state, schedule, codes) {
     if (s.used && s.weekly && s.left < s.weekly) out.push(`⚠️ ${code} devamsızlık: ${s.left >= 0 ? `${s.left} saat hakkın kaldı` : "sınır aşıldı"}`);
   }
   return out;
-}
-
-// "dun", "pazartesi", "5.1", "2027-01-05" -> o günün başlangıcı. Haftanın günü en yakın geçmiş gündür. Gelecek gün olmaz.
-function pastDay(word, nowMs) {
-  const p = trParts(nowMs);
-  const today = trToMs(p.y, p.m, p.d);
-  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(word);
-  let day = iso ? trToMs(+iso[1], +iso[2], +iso[3]) : parseDay(word, nowMs);
-  if (day == null || !Number.isFinite(day)) return null;
-  // Yalnız haftanın günü adı ileriye düşer (parseDay sıradakini verir); onu geçen haftaya çek.
-  if (!iso && day > today && !/^\d/.test(word) && plain(word) !== "yarin") day -= 7 * DAY;
-  return day > today ? null : day;
 }
 
 export async function cmdDevamsizlik(args, ctx) {
