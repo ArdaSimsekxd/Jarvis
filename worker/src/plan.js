@@ -28,8 +28,14 @@ export function weekEvents({schedule,names,fitness=[],reminders=[],notes=[],home
   for (const x of reminders) add("reminder",x.at,x.text);
   for (const n of notes) {
     if (n.kind !== "tarih" || typeof n.day !== "string") continue;
-    const at = trToMs(...n.day.split("-").map(Number));
-    if (Number.isFinite(at) && dateKey(at) === n.day) add("date",at,String(n.text).split(". Kaynak:")[0],{allDay:true});
+    // Birden çok gün süren olay (until) her gününde görünür; add bu haftanın dışındaki günleri atar
+    const last = /^\d{4}-\d{2}-\d{2}$/.test(n.until ?? "") && n.until > n.day ? n.until : n.day;
+    const [y,m,d] = n.day.split("-").map(Number);
+    for (let i=0; i<=14; i++) {
+      const at = trToMs(y,m,d+i);
+      if (!Number.isFinite(at) || dateKey(at) > last || (i === 0 && dateKey(at) !== n.day)) break;
+      add("date",at,String(n.text).split(". Kaynak:")[0],{allDay:true});
+    }
   }
   for (const x of homework) add("due",x.due,x.name,{detail:x.course,url:x.url});
   return rows.sort((a,b)=>a.at-b.at);

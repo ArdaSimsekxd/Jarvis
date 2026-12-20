@@ -134,3 +134,23 @@ test("gecikmiş Canvas teslimi bildirimlerde kalır, etkinlikler gece yarısınd
     homework:[{name:"Gecikti",due:start-H}]},start);
   assert.deepEqual(result.map(x=>x.title),["Gecikti","Bugün"]);
 });
+
+test("birden çok gün süren tarih haftalık takvimde her gününde görünür; until'siz not eskisi gibi",()=>{
+  const start=trToMs(2026,12,10);
+  const notes=[
+    {kind:"tarih",day:"2026-12-12",until:"2026-12-13",text:"Kongre: Cumartesi 12.12 – Pazar 13.12. Kaynak: mail"},
+    {kind:"tarih",day:"2026-12-08",until:"2026-12-11",text:"Fuar: Salı 08.12 – Cuma 11.12. Kaynak: mail"},
+    {kind:"tarih",day:"2026-12-15",until:"2026-12-20",text:"Sergi. Kaynak: mail"},
+    {kind:"tarih",day:"2026-12-14",text:"Vize: Pazartesi 14.12. Kaynak: mail"},
+    {kind:"tarih",day:"2026-12-11",until:"bozuk",text:"Tek gün. Kaynak: mail"},
+    {kind:"tarih",day:"2026-12-11",until:"2026-12-10",text:"Ters. Kaynak: mail"},
+  ];
+  const rows=weekEvents({notes},start).map(x=>[x.title.split(":")[0],new Date(x.at+3*H).toISOString().slice(5,10),x.allDay]);
+  assert.deepEqual(rows,[
+    ["Fuar","12-10",true],["Fuar","12-11",true],["Tek gün","12-11",true],["Ters","12-11",true],
+    ["Kongre","12-12",true],["Kongre","12-13",true],["Vize","12-14",true],
+    ["Sergi","12-15",true],["Sergi","12-16",true],
+  ]);
+  const ids=weekEvents({notes},start).map(x=>x.id);
+  assert.equal(new Set(ids).size,ids.length,"her günün satırı ayrı kimlikte");
+});
