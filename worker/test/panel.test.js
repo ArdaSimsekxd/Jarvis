@@ -1353,7 +1353,7 @@ test("küre küçük ve büyük tuvalde canlı parçacıklarla çizilir, geçiş
   const start = PANEL_HTML.indexOf("var core = (function");
   const source = PANEL_HTML.slice(start, PANEL_HTML.indexOf("  })();", start) + 7);
   for (const width of [250, 620]) {
-    let now = 0, curves = 0, particles = 0, queue = [];
+    let now = 0, curves = 0, particles = 0, queue = [], bands = null;
     const states = new Set();
     const host = { classList: { add() {}, contains: s => states.has(s) }, addEventListener() {} };
     const ctx = {
@@ -1372,6 +1372,7 @@ test("küre küçük ve büyük tuvalde canlı parçacıklarla çizilir, geçiş
       $: id => id.endsWith("Cv") ? canvas : host, wide: () => width > 400, mode: "panel", view: "chat",
       document: doc, window: { innerWidth: 1200, innerHeight: 850, performance: { now: () => now }, requestAnimationFrame: fn => queue.push(fn) },
       Math, Number, Date, Float32Array, Float64Array, Uint16Array, Uint8Array,
+      micBands: () => bands, speechBands: () => null, speechLevel: () => 0,
     });
     function frame(dt) {
       now += dt;
@@ -1386,6 +1387,10 @@ test("küre küçük ve büyük tuvalde canlı parçacıklarla çizilir, geçiş
     core.burst();
     frame(34);
     assert.ok(curves > 0);
+    bands = [0.9, 0.7, 0.6];   // ses bantları: çizim sonlu kalır
+    for (let i = 0; i < 6; i++) frame(34);
+    assert.ok(curves > 0 && particles > 0);
+    bands = null;
     const box = { left: 0, top: 0, width, height: width };
     const duration = core.move(box, { ...box, left: 600 });
     assert.ok(duration > 400);
@@ -1894,4 +1899,43 @@ test("panel: duyuru düğmesi DUYURUYU GÖSTER der; açılamazsa hata gösterili
   assert.equal(btn.attrs["aria-expanded"], "false");
   assert.equal(btn.disabled, false);
   assert.equal(body.textContent, "Duyuru bulunamadı.");
+});
+
+// Sayfadaki ses bandı hesaplarını (voiceEnvelope, micBands) tek başına çalıştırır; ctx sayfanın genel adlarıdır (rec).
+function bandCode(name, ctx = {}) {
+  const script = /<script>([\s\S]*?)<\/script>/.exec(PANEL_HTML)[1];
+  const at = script.indexOf(name === "micBands" ? "  function bandAvg(" : "  function voiceEnvelope(");
+  const end = script.indexOf(name === "micBands" ? "  // Mikrofona gelen sesin düzeyi" : "  // Çalan anın bantları", at);
+  assert.ok(at > 0 && end > at, name);
+  return vm.runInNewContext(script.slice(at, end) + "; " + name, Object.assign(ctx, { Math }));
+}
+
+test("ses bantları: Jarvis'in sesinde pes, orta ve tiz kendi dilimlerinde öne çıkar; sessizlik 0", () => {
+  const voiceEnvelope = bandCode("voiceEnvelope"), r = 16000, seg = r / 2;
+  const tone = (hz) => Array.from({ length: seg }, (_, i) => 0.5 * Math.sin(2 * Math.PI * hz * i / r));
+  const env = voiceEnvelope(Float32Array.from([...tone(150), ...tone(1000), ...tone(4000), ...new Array(seg).fill(0)]), r);
+  assert.equal(env.length, 4 * seg / 320, "20 ms'lik dilimler");
+  const mean = (k, q) => { const s = env.slice(k * 25 + 5, k * 25 + 25); return s.reduce((a, o) => a + o[q], 0) / s.length; };
+  for (const q of [0, 1, 2]) {
+    for (const k of [0, 1, 2].filter((x) => x !== q)) assert.ok(mean(q, q) > 1.5 * mean(k, q), `bant ${q} kendi diliminde en güçlü`);
+  }
+  assert.ok(env.every((o) => o.every((v) => v >= 0 && v <= 1)));
+  assert.ok(env.slice(-20).every((o) => o.every((v) => v < 0.01)), "sessizlik");
+  assert.equal(voiceEnvelope(new Float32Array(300), r).length, 0, "20 ms'den kısa ses bant vermez");
+});
+
+test("ses bantları: mikrofon analizöründen okunur, kayıt yokken null", () => {
+  let level = 0;
+  const me = { ac: { sampleRate: 48000 }, freq: new Uint8Array(512), an: { fftSize: 1024, getByteFrequencyData: (f) => f.fill(level) } };
+  const page = { rec: me };
+  const micBands = bandCode("micBands", page);
+  assert.deepEqual([...micBands()], [0, 0, 0], "sessiz oda gürültü eşiğinin altında");
+  level = 255;
+  assert.deepEqual([...micBands()], [1, 1, 1]);
+  level = 60;
+  assert.ok(micBands().every((v) => v > 0 && v < 1));
+  page.rec = null;
+  assert.equal(micBands(), null);
+  page.rec = { ...me, an: null };
+  assert.equal(micBands(), null, "analizör açılamadıysa bant yok");
 });
