@@ -58,6 +58,12 @@ export const PANEL_JS_TEMEL = String.raw`(function () {
   }
   function isToday(ms) { return Boolean(ms) && fKey.format(new Date(ms)) === fKey.format(new Date()); }
   function empty(box, text) { box.textContent = ""; box.appendChild(el("div", "empty", text)); }
+  // Satır parçacıklara dağılıp söner (Jarvis'in çekirdeğinin parçacıkları), sonra veri yenilenir
+  function vanish(item, then) {
+    core.unmake(item.getBoundingClientRect(), 70);
+    item.classList.add("gone");
+    setTimeout(then, 560);
+  }
   function row(when, title, sub, cls) {
     var li = el("li", "row" + (cls ? " " + cls : ""));
     li.appendChild(el("span", "when", when));
