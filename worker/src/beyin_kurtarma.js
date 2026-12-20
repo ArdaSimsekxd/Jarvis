@@ -53,6 +53,18 @@ const ASKS = /(goster|listele|\bliste|\bneler\b|\bne var\b|\bvar mi\b|ne durumda
 const CHANGES = /\b(ekle|sil|iptal|kaldir|bitir|bitti|kaydet|ayarla)/;   // bir şeyi değiştirmek isteniyorsa tahmin edilmez
 const RESCUE = [
   { ad: "kota", topic: /\bkota/, not: /(internet|mobil|\bgb\b|\bmb\b|ders|erasmus|kontenjan)/ },   // başka kotalar değil
+  // Planlayıcı bu dört komutu tanımaz (istem büyümesin diye ACTIONS'ta yoklar); serbest okuma sorusu sohbet modeline
+  // veri olmadan gitmesin. Kayıt cümleleri ("girmedim", "150 TL harcadım") kurtarılmaz: model "kaydettim" demesin.
+  { ad: "devamsizlik", topic: /(devamsiz|\bdevam hakk|kac (?:saat|ders|kez|kere|hafta) (?:daha )?(?:kacirabil|gelmeyebil|girmeyebil|gitmeyebil|asabil))/,
+    ask: /(ne durumda|\bkac|kaldi|goster|listele|var mi|hakk|astim|asar mi|sinir|kacirabil|gelmeyebil|girmeyebil|gitmeyebil)/,
+    not: /(\bkota|mesaj|internet|\bgb\b|nedir|neden|nasil hesap|girmedim|gitmedim|katilmadim|kacirdim|gelmedim)/ },
+  { ad: "harcama", topic: /(harcama|harcadim|masraf|\bgider(im|ler)|\bparam\b)/, ask: /(ne kadar|\bkac|goster|listele|nereye|ne durumda|toplam|ozet|\bneler\b|\bne\b)/,
+    not: /(\d ?(tl|lira)\b|₺|\bsaat|dakika|zaman|vakit|emek|enerji|harcamadim|odemedim)/ },
+  // /cikis bugünün canlı otobüsüne bakar: başka bir gün sorulduysa tahmin edilmez
+  { ad: "cikis", topic: /(cikis saat|cikmam (lazim|gerek)|cikmaliyim|cikayim|ciksam|evden (ne zaman|kacta))/, today: true,
+    not: /(cikis yap|ciktim|kapat|\bac\b|uyari|okuldan|dersten|sinavdan|isten|toplanti|evden cik(t|ar))/ },
+  { ad: "final", topic: /\bfinal(in|i|e|de|den|inde|inden|im|imde|imden)?\b/, ask: /(\bkac\b|ne kadar|lazim|gerek|almaliyim|almam)/,
+    not: /(ne zaman|tarih|kacta|finalist|butunleme|\bbut\b|nerede|salon|hangi gun|sonuc|aciklan|\baldim)/ },
   { ad: "fitness_liste", topic: /\bfitness|\bspor salon/, ask: ASKS },
   { ad: "aklimda_liste", topic: /\baklimda/, ask: ASKS },
   { ad: "jarvis_durumu", topic: /(sistem durum|jarvis(in)? durum|her sey yolunda mi|bildirimler (neden|niye) gelmiyor)/ },
@@ -88,6 +100,12 @@ export function rescueAction(message, nowMs = Date.now(), history = []) {
   const hit = RESCUE.find((r) => r.topic.test(s) && !r.not?.test(s) && (!r.ask || r.ask.test(s)));
   if (hit) {
     const action = { ad: hit.ad };
+    if (hit.today && (OTHER_DAY.test(s) || /\byarin/.test(s))) return null;
+    if (hit.ad === "harcama" && /\bgecen ay/.test(s)) action.metin = "ay gecen";
+    if (hit.ad === "final") {
+      const code = /\b([a-z]{2,5}) ?(\d{3}[a-z]?)\b/.exec(s);
+      if (code) action.metin = code[1] + code[2];
+    }
     if (hit.day) {
       if (OTHER_DAY.test(s)) return null;
       const p = trParts(nowMs);
