@@ -27,6 +27,7 @@ import { cmdEczane } from "./pharmacy.js";
 import { busIntent, busLocation, cmdOtobus, crawlBus } from "./bus.js";
 import { cmdTramvay, crawlTram } from "./tram.js";
 import { checkCikis, cmdCikis } from "./cikis.js";
+import { cmdFinal } from "./final.js";
 import { selfCheck } from "./saglik.js";
 import { cmdHatalar } from "./hatalar.js";
 import { serveProblems } from "./sorunlar.js";
@@ -535,6 +536,7 @@ async function executeCommand(cmd, ctx) {
   if (cmd.command === "yemek") return cmdYemek(cmd.args, ctx);
   if (["odevler", "odev"].includes(cmd.command)) return cmdCanvas(ctx, formatPending);
   if (cmd.command === "notlar") return cmdCanvas(ctx, formatGrades);
+  if (cmd.command === "final") return cmdFinal(cmd.args, ctx);
   if (["dersler", "ders", "program"].includes(cmd.command)) return cmdDersler(cmd.args, ctx);
   if (["fitness", "spor"].includes(cmd.command)) return cmdFitness(cmd.args, ctx);
   if (["mailler", "mail", "posta"].includes(cmd.command)) return cmdMailler(cmd.args, ctx);
