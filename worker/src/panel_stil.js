@@ -395,6 +395,10 @@ dialog.assembling {
 .mail b { display: block; font-weight: 600; }
 .mailpre { margin-top: 6px; font-size: 14px; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .mail .mini, .mini.src { margin-top: 10px; }
+.mail .mini + .mini { margin-left: 8px; }
+.mutebox { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; animation: rise .3s var(--out); }
+.mutebox .q { flex: 1 0 100%; font: 600 12px var(--hud); letter-spacing: .1em; text-transform: uppercase; color: var(--text-2); }
+.mutebox .mini { margin-top: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .mailtext { margin-top: 10px; padding: 4px 0 4px 14px; border-left: 2px solid var(--sig-line); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.6; max-height: 60vh; overflow-y: auto; animation: rise .4s var(--out); }
 
 /* bilgisayar: tuş takımı */
