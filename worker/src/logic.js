@@ -531,6 +531,7 @@ export const HELP = [
   "/odevler — bekleyen ve geciken ödevler",
   "/notlar — son girilen notlar",
   "/final EE101 — hedef ortalama için finalden kaç alman gerektiği (Canvas ağırlıklarıyla; yoksa elle: <code>/final yardım</code>)",
+  "/devamsizlik — derslerde kaç saat devamsızlık hakkın kaldı (kaydet: <code>/devamsizlik XX101</code>; ayrıntı: <code>/devamsizlik yardım</code>)",
   "/dersler — bugünün dersleri (ya da: <code>/dersler yarın</code>, <code>/dersler salı</code>)",
   "",
   "/fitness salı 13:00-14:30 — her salı fitness randevusu al (tek gün için: <code>/fitness 27.11 13:00-14:30</code>)",

@@ -227,6 +227,7 @@ Telegram'da Jarvis botuna yazılır:
 | `/odevler` | Bekleyen ve geciken ödevler (Canvas'tan o an okunur) |
 | `/notlar` | Son girilen notlar ve derslerdeki güncel durum |
 | `/final EE101` | Hedef ortalama (50-90 ya da `/final EE101 hedef 70`) için finalden kaç alman gerektiği. Canvas ağırlıkları yoksa hesap uydurmaz; `/final EE101 agirlik vize 30 odev 20 final 50` ile elle girilir, `agirlik sil` ile silinir. Final notu girilmişse dönem ortalamasını gösterir. Bütünleme hesaba katılmaz |
+| `/devamsizlik` | Her derste kullanılan ve kalan devamsızlık hakkı (saat). `/devamsizlik XX101` bugünkü dersi devamsızlık sayar, süre ders programından gelir; `/devamsizlik XX101 1` yalnız 1 saatini, `dun` ya da `2027-01-05` başka günü kaydeder; `sil` geri alır. Hak = haftalık ders saati × dönem haftası × sınır; varsayılan 14 hafta ve %30, `/devamsizlik donem 14` ve `/devamsizlik XX101 sinir 20` ile değişir. Sınıra bir haftalık ders kalınca hem kayıtta hem Günüm'de uyarır. Kayıt yalnız Jarvis'in deposunda (KV) durur, yapay zekâ kotası harcamaz |
 | `/dersler` | Bugünün dersleri. `/dersler yarın`, `/dersler salı` da olur |
 | `/fitness salı 13:00-14:30` | Her salı o saate fitness randevusu alır. Ayrıntı aşağıda |
 | `/yemek` | Bugünün menüsü. `/yemek yarın`, `/yemek cuma`, `/yemek 17.11` de olur |
