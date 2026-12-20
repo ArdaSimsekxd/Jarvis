@@ -36,7 +36,7 @@ Her satır bir vaka:
 ## Çalışma düzeni
 
 1. `node eval/run.js` ile ölç. Sonuç `eval/results/` klasörüne yazılır.
-2. `src/brain.js`'teki talimatı değiştir.
+2. `src/beyin_istem.js`'teki talimatı (`plannerPrompt`) değiştir.
 3. Tekrar çalıştır, sonra iki sonucu karşılaştır: `node eval/compare.js eval/results/eski.json eval/results/yeni.json`
 
 Başka bir modeli denemek için: `node eval/run.js --model @cf/google/gemma-4-26b-a4b-it`
