@@ -4,7 +4,7 @@
 
 ## Doğrulama
 
-Yerelde `python -m unittest discover tests` ile 112 Python testi, `cd worker && node --test` ile 564 Worker testi geçti. `git diff HEAD --check` hata vermedi. Aşağıdaki kontrollerde saat, cihaz ve dış hizmetler simüle edildi.
+Yerelde `python -m unittest discover tests` ile 114 Python testi, `cd worker && node --test` ile 592 Worker testi geçti. `git diff HEAD --check` hata vermedi. Aşağıdaki kontrollerde saat, cihaz ve dış hizmetler simüle edildi.
 
 | Senaryo | Gözlenen sonuç | Test |
 | --- | --- | --- |
