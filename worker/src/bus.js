@@ -63,7 +63,7 @@ export function mentionedStop(text) {
 
 // "1 250", "okul 250", "9 nolu durak 250 hattı": sondaki hat kodu ve önündeki durak -> { stop: "1", line: "250" }.
 // Hat yoksa null. Hat kodunda rakam vardır ("250", "15"); durak adı ("okul") hat sayılmaz.
-const LINE_CODE = /^[a-z]?\d{1,3}[a-z]?$/;
+export const LINE_CODE = /^[a-z]?\d{1,3}[a-z]?$/;
 export function splitLine(text) {
   const words = plain(text).replace(/['’]\S*/g, " ").replace(/[^\p{L}\d ]/gu, " ").split(/\s+/).filter((w) => w && !CODE_FILLER.test(w));
   return words.length >= 2 && LINE_CODE.test(words.at(-1)) ? { stop: words.slice(0, -1).join(" "), line: words.at(-1) } : null;
@@ -563,7 +563,7 @@ export async function loadStops(kv) {
 
 const saveStops = (kv, stops) => kv.put(BUS_KEY, JSON.stringify({ stops: stops.slice(0, MAX_STOPS) }));
 
-function findStop(stops, word) {
+export function findStop(stops, word) {
   const w = plain(word);
   if (/^\d+$/.test(w)) return stops.find((s) => s.id === String(Number(w))) ?? null;
   return stops.find((s) => plain(s.label) === w) ?? stops.find((s) => w.length >= 3 && plain(s.label).startsWith(w))
