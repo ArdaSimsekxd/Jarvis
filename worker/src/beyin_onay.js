@@ -52,7 +52,7 @@ async function completeTime(message, ctx, run, draft) {
 // Onay bekleyen bir iş varsa ve mesaj "evet"/"hayır" ise sonucu döndürür; yoksa null (mesaj normal işlenir).
 export async function resolvePending(message, ctx, run, moveOnly = false) {
   const pending = await readJson(ctx.kv, PENDING_KEY);
-  if (moveOnly && !pending?.move) return null;
+  if (moveOnly && !pending?.move && pending?.command !== "yedek") return null;   // AI yokken de: randevu taşıma ve yedek onayı
   if (!pending) return null;
   if (pending.timeDraft) return completeTime(message, ctx, run, pending.timeDraft);
   await ctx.kv.delete(PENDING_KEY);   // başka bir şey yazıldıysa da bekleyen iş düşer
@@ -107,7 +107,9 @@ export async function resolvePending(message, ctx, run, moveOnly = false) {
   if (["evet", "onay", "onayla", "onayliyorum", "tamam", "olur", "yap", "aynen"].includes(word)) {
     return run({ command: pending.command, args: pending.args });
   }
-  if (["hayir", "vazgec", "vazgectim", "iptal", "bosver", "yok"].includes(word)) return "Tamam, vazgeçtim.";
+  if (["hayir", "vazgec", "vazgectim", "iptal", "bosver", "yok"].includes(word)) {
+    return pending.command === "yedek" ? run({ command: "yedek", args: "vazgec" }) : "Tamam, vazgeçtim.";   // bekleyen yedek de silinir
+  }
   return null;
 }
 

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { YEDEK_KEY, buildBackup, cmdYedek, monthKeys, weeklyBackup } from "../src/yedek.js";
+import { RESTORE_KEY, YEDEK_KEY, applyRestore, buildBackup, cmdYedek, monthKeys, parseBackup, previewRestore, weeklyBackup } from "../src/yedek.js";
+import { PENDING_KEY } from "../src/logic.js";
 import { handleMessage } from "../src/index.js";
 import { HELP, trToMs } from "../src/logic.js";
 import { readFileSync } from "node:fs";
@@ -103,4 +104,101 @@ test("yedek: haftalık yedek pazar 21:30'dan sonra bir kez gider, başarısızsa
 test("yedek: yardımda ve komut menüsünde", () => {
   assert.match(HELP, /\/yedek/);
   assert.match(readFileSync(new URL("../../scripts/deploy_worker.sh", import.meta.url), "utf8"), /"command":"yedek"/);
+});
+
+// ---- Geri yükleme ----
+const LATER = SUNDAY + 3600000;
+function restoreCtx(kv, now = SUNDAY, reminders = []) {
+  const list = [...reminders];
+  return {
+    list,
+    ctx: {
+      kv, now, maxReminders: 100,
+      reminders: async () => list,
+      saveReminder: async (at, text, ev) => { list.push({ at, text, ev }); },
+    },
+  };
+}
+const fileOf = async (kv) => JSON.stringify(await buildBackup(kv, SUNDAY, async () => [{ at: LATER, text: "ilaç", ev: null }, { at: 5, text: "eski" }]));
+
+test("geri yükleme: yedek alınıp boş KV'ye yüklenince aynı kayıtlar döner, onaysız hiçbir şey yazılmaz", async () => {
+  const src = full();
+  const file = await fileOf(src);
+  const kv = fakeKv();
+  const { list, ctx } = restoreCtx(kv);
+  const summary = await previewRestore(file, ctx);
+  assert.match(summary, /Hafıza: şu an boş, eklenir/);
+  assert.match(summary, /Harcama: 2 ay/);
+  assert.match(summary, /Hatırlatmalar: 1 eklenir, atlanan: 1 geçmiş/);
+  assert.doesNotMatch(summary, /kitap|ilaç|100|kurus/);
+  assert.deepEqual([...kv.values.keys()].sort(), [PENDING_KEY, RESTORE_KEY].sort(), "onaydan önce yalnız bekleyen iş");
+  assert.match(await applyRestore(ctx), /Yedek geri yüklendi: 14 kayıt yazıldı, 1 hatırlatma eklendi/);
+  for (const key of ["mem:notes", "aklimda", "devam", "harcama:2026-12", "final:agirlik:77", "otobus"]) assert.equal(kv.values.get(key), src.values.get(key), key);
+  assert.deepEqual(JSON.parse(kv.values.get("fit:state")), { rules: [{ day: 1 }] });
+  assert.equal(kv.values.get("panel:key"), undefined);
+  assert.deepEqual(list, [{ at: LATER, text: "ilaç", ev: null }]);
+  assert.equal(kv.values.get(RESTORE_KEY), undefined);
+  assert.match(await applyRestore(ctx), /Onay bekleyen bir yedek yok/);
+});
+
+test("geri yükleme: bilinmeyen ad, yanlış sürüm, bozuk JSON ve biçimsiz kayıt bütün dosyayı reddeder", async () => {
+  const ok = { surum: 1, tarih: "x", veriler: { aklimda: { items: [] } } };
+  const bad = [
+    "{bozuk", JSON.stringify({ ...ok, surum: 2 }), JSON.stringify({ surum: 1 }),
+    JSON.stringify({ ...ok, veriler: { aklimda: {}, "panel:key": "x" } }),
+    JSON.stringify({ ...ok, veriler: { harcama: { "2026-13": {} } } }),
+    JSON.stringify({ ...ok, veriler: { final_agirliklari: { abc: {} } } }),
+    JSON.stringify({ ...ok, veriler: { hatirlatmalar: [{ at: "yarın", text: "x" }] } }),
+    JSON.stringify({ ...ok, veriler: { fitness: { rules: [], site: {} } } }),
+    JSON.stringify({ ...ok, veriler: { aklimda: null } }),
+  ];
+  for (const text of bad) {
+    assert.ok(parseBackup(text).error, text);
+    const kv = fakeKv({ aklimda: "eski" });
+    assert.match(await previewRestore(text, restoreCtx(kv).ctx), /Geri yüklemedim/);
+    assert.deepEqual([...kv.values.keys()], ["aklimda"]);
+  }
+  assert.ok(parseBackup(JSON.stringify(ok)).data);
+});
+
+test("geri yükleme: üstüne yazma uyarısı, fit:state önbelleği korunur, kopya ve 100 sınırı", async () => {
+  const kv = fakeKv({ aklimda: "{}", "fit:state": JSON.stringify({ rules: [], site: { list: [1] } }) });
+  const many = Array.from({ length: 3 }, (_, i) => ({ at: LATER + i, text: `h${i}` }));
+  const file = JSON.stringify({ surum: 1, tarih: new Date(SUNDAY).toISOString(), veriler: { aklimda: { items: [] }, fitness: { rules: [{ day: 2 }] }, hatirlatmalar: many } });
+  const existing = [{ at: LATER, text: "h0" }, ...Array.from({ length: 98 }, (_, i) => ({ at: LATER + 100 + i, text: `x${i}` }))];
+  const { list, ctx } = restoreCtx(kv, SUNDAY, existing);
+  const summary = await previewRestore(file, ctx);
+  assert.match(summary, /Aklımda: mevcut kaydın üzerine yazılır/);
+  assert.match(summary, /Hatırlatmalar: 1 eklenir, atlanan: 1 zaten var, 1 sınır \(100\) yüzünden/);
+  assert.match(await applyRestore(ctx), /1 hatırlatma eklendi\.\n1 hatırlatma 100 sınırı yüzünden eklenmedi/);
+  assert.equal(list.length, 100);
+  assert.deepEqual(JSON.parse(kv.values.get("fit:state")), { rules: [{ day: 2 }], site: { list: [1] } });
+});
+
+test("geri yükleme: evet yazar, hayır bekleyen yedeği siler", async () => {
+  const file = JSON.stringify({ surum: 1, tarih: "", veriler: { aklimda: { items: [1] } } });
+  const kv = fakeKv();
+  const sent = [];
+  const base = { kv, now: SUNDAY, chatId: 1, send: async (t) => sent.push(t), id: () => "a1" };
+  await previewRestore(file, restoreCtx(kv).ctx);
+  await handleMessage({ chat: { id: 1 }, text: "hayır" }, base);
+  assert.match(sent.at(-1), /vazgeçtim/);
+  assert.equal(kv.values.get(RESTORE_KEY), undefined);
+  assert.equal(kv.values.get("aklimda"), undefined);
+  await previewRestore(file, restoreCtx(kv).ctx);
+  await handleMessage({ chat: { id: 1 }, text: "evet" }, base);
+  assert.match(sent.at(-1), /Yedek geri yüklendi: 1 kayıt/);
+  assert.equal(kv.values.get("aklimda"), JSON.stringify({ items: [1] }));
+});
+
+test("geri yükleme: Telegram'daki yedek dosyası özet alır, başka belge eski cevabı alır", async () => {
+  const kv = fakeKv(), sent = [], files = [];
+  const file = JSON.stringify({ surum: 1, tarih: "", veriler: { aklimda: { items: [] } } });
+  const ctx = { kv, now: SUNDAY, chatId: 1, telegram: true, send: async (t) => sent.push(t), tgFile: async (id, max) => { files.push([id, max]); return new TextEncoder().encode(file); } };
+  await handleMessage({ chat: { id: 1 }, document: { file_id: "f1", file_name: "jarvis-yedek-2026-12-27.json", mime_type: "application/json" } }, ctx);
+  assert.match(sent[0], /Yedek geri yükleme/);
+  assert.deepEqual(files, [["f1", 1024 * 1024]]);
+  await handleMessage({ chat: { id: 1 }, document: { file_id: "f2", file_name: "rapor.pdf", mime_type: "application/pdf" } }, ctx);
+  assert.match(sent[1], /Dosyaları henüz saklayamıyorum/);
+  assert.equal(files.length, 1);
 });
