@@ -30,7 +30,7 @@ import { selfCheck } from "./saglik.js";
 import { cmdHatalar } from "./hatalar.js";
 import { serveProblems } from "./sorunlar.js";
 import { cmdAklimda } from "./aklimda.js";
-import { MAX_ANI_BYTES, aniCaption, cmdAni, loadAni, saveAni, savedText } from "./ani.js";
+import { MAX_ANI_BYTES, aniCaption, aniReminder, cmdAni, loadAni, saveAni, savedText } from "./ani.js";
 import { checkNotifications, checkPushDevices, cmdDurum, lastRun } from "./durum.js";
 import { checkWeather, cmdHava } from "./hava.js";
 import { sendNem } from "./nemlendirici.js";
@@ -1052,6 +1052,7 @@ export default {
       selfCheck(c).catch((err) => console.error("kendini deneme çalışmadı", err?.message)),
       checkWeather(c).catch((err) => console.error("hava uyarısı çalışmadı", err?.message)),
       sendNem(c).catch((err) => console.error("nemlendirici hatırlatması gitmedi", err?.message)),
+      aniReminder(c).catch((err) => console.error("anı defteri hatırlatması çalışmadı", err?.message)),
       think(c, (text) => rememberOwn(c, text)).catch((err) => console.error("inisiyatif çalışmadı", err?.message)),
       sendFollowups(c, (text) => rememberOwn(c, text)).catch((err) => console.error("takip çalışmadı", err?.message)),
       learnUser(c).catch((err) => console.error("tanıma notu güncellenemedi", err?.message)),

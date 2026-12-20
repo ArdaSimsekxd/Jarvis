@@ -1,6 +1,7 @@
 // Paneli sahte veriyle yerelde sunar: gerçek handlePanel, sahte KV, Canvas ve PcHub. Gerçek hesaplara hiç istek atmaz.
 // Kullanım: node gorsel/sunucu.mjs  ->  http://localhost:8799/panel#k
 import http from "node:http";
+import zlib from "node:zlib";
 import { readFileSync } from "node:fs";
 import { handlePanel, PANEL_KEY, WAKE_KEY } from "../src/panel.js";
 import { parseSchedule } from "../src/logic.js";
@@ -20,8 +21,25 @@ const store = new Map();
 // FAKE_DEVICES=0: hiçbir cihaz bildirim almıyor (zil uyarısı görünür)
 const devices = Number(process.env.FAKE_DEVICES ?? 1);
 const notices = [{ w: "bot", t: "📊 [EE452] <b>Not girildi:</b> Lab 1 → <b>85/100</b>", at: Date.now() - H, s: "s-notlar" }, { w: "bot", t: "📢 [EE301] <b>Yeni duyuru:</b> Salon değişti", at: Date.now() - 2 * H }];
+// Sohbette bir ekran görüntüsü satırı (Telegram yerine yerel küçük bir resim) ve bugünün yemek menüsü kalorisiyle
+function makePng(w, h) {
+  const { deflateSync } = zlib;
+  const raw = Buffer.alloc((w * 3 + 1) * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const edge = x < 4 || y < 4 || x >= w - 4 || y >= h - 4, bar = y > 20 && y < 30 && x > 20 && x < w * 0.6;
+    const o = y * (w * 3 + 1) + 1 + x * 3; raw[o] = edge || bar ? 220 : 18; raw[o + 1] = edge || bar ? 40 : 14; raw[o + 2] = edge || bar ? 60 : 20;
+  }
+  const crc = (b) => { let c = ~0; for (const v of b) { c ^= v; for (let k = 0; k < 8; k++) c = c >>> 1 ^ (0xEDB88320 & -(c & 1)); } return ~c >>> 0; };
+  const chunk = (t, d) => { const l = Buffer.alloc(4); l.writeUInt32BE(d.length); const td = Buffer.concat([Buffer.from(t), d]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([l, td, c]); };
+  const ih = Buffer.alloc(13); ih.writeUInt32BE(w, 0); ih.writeUInt32BE(h, 4); ih[8] = 8; ih[9] = 2;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ih), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+}
+const SHOT = "ekran_AAAAAAAAAAAAAAAA";
+const chatLog = [{ w: "me", t: "ekranın fotoğrafını at", at: Date.now() - 60e3 }, { w: "bot", t: "🖥 Ekran görüntüsü", at: Date.now() - 50e3, img: SHOT }];
+// 16:9 deneme resmi: koyu zemin üstünde kırmızı bir çerçeve (SVG'den değil, elle kurulmuş küçük bir PNG)
+const shotPng = makePng(320, 180);
 const ctx = {
-  now: Date.now(), kv, canvas: () => ({}),
+  now: Date.now(), kv, canvas: () => ({}), tgFile: async (f) => { if (f !== SHOT) throw new Error("yok"); return shotPng; },
   schedule: parseSchedule("Pazar 13:00-14:45 EE301\nPazartesi 10:00-11:45 EE452\nSalı 09:00-10:45 EE301"),
   cache: { get: async (n) => store.get(n) ?? null, put: async (n, v) => { store.set(n, v); } },
   pc: { call: async (op) => op === "status" ? { paired: true, online: true, devices } : op === "notices" ? { items: notices } : { messages: [], items: [], log: [] } },
@@ -35,7 +53,8 @@ const SRC = {
       [2, [{ name: "Ara sınav", points_possible: 100, submission: { score: 72, graded_at: ago(72) } }]],
     ]),
   }),
-  reminders: async () => [], names: async () => ({}), menu: async () => null,
+  reminders: async () => [], names: async () => ({}), chatLog: async () => chatLog,
+  menu: async () => ({ days: { [new Date(Date.now() + 3 * H).toISOString().slice(0, 10)]: { "Çorba": "Mercimek", "Ana yemek": "Etli nohut", Kalori: 1030, "Vejetaryen kalori": 1025 } } }),
 };
 
 http.createServer(async (q, s) => {

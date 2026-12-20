@@ -66,8 +66,8 @@ export const PANEL_JS_TEPKI = String.raw`  // ---------- Jarvis kutulara tepki v
       .then(function (r) {
         if (!r || !Array.isArray(r.log) || pending) return;
         var log = r.log.filter(function (h) { return h && (h.w === "me" || h.w === "bot") && typeof h.t === "string"; })
-          .map(function (h) { return { w: h.w, t: h.t, at: Number(h.at) || 0 }; }).slice(-60);
-        var same = log.length === history.length && log.every(function (h, i) { return h.w === history[i].w && h.t === history[i].t; });
+          .map(function (h) { return typeof h.img === "string" ? { w: h.w, t: h.t, at: Number(h.at) || 0, img: h.img } : { w: h.w, t: h.t, at: Number(h.at) || 0 }; }).slice(-60);
+        var same = log.length === history.length && log.every(function (h, i) { return h.w === history[i].w && h.t === history[i].t && h.img === history[i].img; });
         if (same) return;
         var seen = history.length ? Number(history[history.length - 1].at) || 0 : 0;
         var fresh = seen ? log.filter(function (h) { return h.at > seen; }) : [];

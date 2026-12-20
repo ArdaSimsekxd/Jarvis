@@ -13,6 +13,7 @@ Küçük ajanlardan oluşan kişisel asistan. Otomatik bildirimler yalnız Jarvi
 | **Hava uyarısı** | Sabah 07:00 ve akşam 21:00 | Kayseri'de kar, buzlanma, dondurucu yağmur, kuvvetli yağmur, fırtına, kuvvetli rüzgâr ya da -10°C altı bekleniyorsa sabah bugün, akşam yarın için yazar; yol kaygansa ilk dersini hatırlatıp erken çıkmanı söyler. Önemli bir şey yoksa yazmaz |
 | **İnisiyatif** | 10:30, 14:00, 18:00, 22:00 | Jarvis kimse sormadan durumu gözden geçirir (dersler, teslimler, hatırlatmalar, tarihler, Aklımda, hava, son konuşma); söylemeye değer bir bağlantı görürse kısa bir mesaj yazar, görmezse susar |
 | **Takip** | Akşam 19:00 | Söylediğin planları ("yarın hocaya mail atacağım") o gün akşam sorar; günlerdir Aklımda'da bekleyen işleri hatırlatır |
+| **Anı defteri** | Her akşam 23:00 | Bugünün sayfası boşsa bir kez hatırlatır (seri varsa "bozulmasın" der); sayfa eklendiyse sessiz kalır. |
 | **Fitness randevusu** | Randevu açılınca | Söylediğin gün ve saatler için okulun rezervasyon sitesinden fitness randevusu alır, sonucu haber verir |
 | **Bot** | Anında | Telegram'dan yazdığın komutlara, normal cümlelere ve sesli mesajlara cevap verir, kişisel hatırlatmaları zamanında gönderir |
 
@@ -108,7 +109,7 @@ Kart, Kaldığım yer kaydını ve bugünün akışındaki mevcut ve sıradaki k
 
 Windows ajanının 5. sürümü başlangıç ile ağ kesintisi sonrası yeniden bağlanmayı ayırır. Önceki sürümlerde günün ilk bağlantısı başlangıç sayılır. Güncellemek için değişiklik yayımlandıktan sonra `/pc bağla` ile yeni dosyayı kur. Eski ajan çalışıyorsa bir sonraki Windows oturumunda yeni sürüm devreye girer.
 
-Jarvis Windows bilgisayarını Telegram'dan yönetebilir: "bilgisayarı kilitle", "sesi 30 yap", "Spotify'ı aç", "ekranın fotoğrafını at", "indirilenlerdeki son dosyayı gönder" ya da `/pc kilitle`, `/pc ekran`, `/pc ses 30`, `/pc aç spotify`, `/pc dosyalar`. Bütün liste: `/pc yardım`.
+Jarvis Windows bilgisayarını Telegram'dan yönetebilir: "bilgisayarı kilitle", "sesi 30 yap", "Spotify'ı aç", "ekranın fotoğrafını at", "indirilenlerdeki son dosyayı gönder" ya da `/pc kilitle`, `/pc ekran`, `/pc ses 30`, `/pc aç spotify`, `/pc dosyalar`. Bütün liste: `/pc yardım`. Ekran görüntüsü ve kamera fotoğrafı Telegram'a gittikten sonra panelin Konuşma'sına da Jarvis satırı olarak düşer; resim saklanmaz, panel onu Telegram'dan okur (dokununca tam boy açılır).
 
 **Kurulum (bir kez):**
 1. Bilgisayarda Python yoksa [python.org/downloads](https://www.python.org/downloads/) adresinden kur. Kurulumun ilk ekranında **Add python.exe to PATH** kutusunu işaretle.
@@ -153,7 +154,7 @@ Bölümlerin içinde:
 - **Anı defteri:** her güne bir fotoğraf ve kısa not. **Bugünü ekle** ile bugünün fotoğrafını ekle, **Defteri aç** ile sayfaları parmağınla çevir (sayfa sesi defterin üstündeki **Ses açık** düğmesiyle kapatılır). Fotoğraf telefonda ~1440 px'e küçültülür, KV'de günde bir kayıt olarak durur ve yalnızca panel anahtarıyla ya da Telegram'da `/ani` ile görülür
 - bütün bekleyen hatırlatmalar ayrı bir kartta (SİL'e iki kez dokununca silinir, "+ EKLE" alttaki yazma çubuğunu açar). Kartın üstünde maillerde ve duyurularda bulunan tarihler durur; **HATIRLAT**'a basınca o tarih için hatırlatma kurulur
 - son mailler ve Canvas duyuruları (📢) tek listede, yeniden eskiye (en fazla 15): konu, gönderen ve kısa önizleme; **DEVAMINI GÖSTER** mailin ya da duyurunun tamamını açar (duyuru o anda Canvas'tan okunur), **TÜM MAİLLER** listenin hepsini gösterir
-- yemekhane menüsü
+- yemekhane menüsü (günün kalorisi de: "Kalori: 820 kcal · vejetaryen menü 760 kcal", Telegram'daki `/yemek` ile aynı)
 - bilgisayarın açık mı (kilitle, ekran görüntüsü, uyku, ses ve müzik düğmeleriyle)
 
 - **Açmak:** Telegram'da `/panel` yaz, gelen bağlantıya dokun.
