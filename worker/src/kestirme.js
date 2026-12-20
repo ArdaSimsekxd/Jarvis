@@ -11,7 +11,7 @@ import { lessonDays, lessonsFor, menuItems, newKey } from "./panel.js";
 import { goodbyeReply, isGoodbye, speakable, spoken } from "./ses.js";
 
 export const KESTIRME_KEY = "kestirme:key";
-const LAST_PREFIX = "kestirme:son:";
+export const LAST_PREFIX = "kestirme:son:";
 export const COOLDOWN_S = 2 * 60 * 60;   // aynı tetikleyici bu sürede bir kez yazar (birden çok alarm, konumdaki oynamalar)
 export const EVENTS = ["uyandim", "okul", "ev"];
 const GATHER_MS = 9000;                  // kestirme cevabı bekler; yavaş kalan kaynak atlanır

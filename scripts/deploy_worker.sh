@@ -87,7 +87,7 @@ curl -sS "$TG/setMyCommands" -H "Content-Type: application/json" -d '{"commands"
   {"command":"deprem","description":"Son depremler ve deprem uyarısı"},
   {"command":"kargo","description":"Kargo takibi: /kargo takip-numarası"},
   {"command":"eczane","description":"Bu gece nöbetçi eczaneler (Kayseri)"},
-  {"command":"otobus","description":"Otobüs kaç dakikada gelir: /otobus 7548"},
+  {"command":"otobus","description":"Otobüs kaç dakikada gelir: /otobus 7548"},{"command":"cikis","description":"Derse yetişmek için ne zaman çıkmalıyım"},
   {"command":"tramvay","description":"Tramvay kaç dakikada gelir: /tramvay ildem"},
   {"command":"kisilik","description":"Jarvis konuşma tarzı: aç ya da kapat"},
   {"command":"yeni","description":"Yeni sohbet: önceki konuşmayı unut"},

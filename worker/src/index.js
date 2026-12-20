@@ -26,6 +26,7 @@ import { checkCargo, cmdKargo } from "./cargo.js";
 import { cmdEczane } from "./pharmacy.js";
 import { busIntent, busLocation, cmdOtobus, crawlBus } from "./bus.js";
 import { cmdTramvay, crawlTram } from "./tram.js";
+import { checkCikis, cmdCikis } from "./cikis.js";
 import { selfCheck } from "./saglik.js";
 import { cmdHatalar } from "./hatalar.js";
 import { serveProblems } from "./sorunlar.js";
@@ -554,6 +555,7 @@ async function executeCommand(cmd, ctx) {
   if (["eczane", "nobetci", "nobetcieczane"].includes(cmd.command)) return cmdEczane(cmd.args, ctx);
   if (["otobus", "otobüs", "durak", "otobusler"].includes(cmd.command)) return cmdOtobus(cmd.args, ctx);
   if (["tramvay", "tram", "tramvaylar"].includes(cmd.command)) return cmdTramvay(cmd.args, ctx);
+  if (["cikis", "çıkış", "cik"].includes(cmd.command)) return cmdCikis(cmd.args, ctx);
   if (["aklimda", "aklımda", "yapilacak", "yapilacaklar", "todo"].includes(cmd.command)) return cmdAklimda(cmd.args, ctx);
   if (["ani", "anı", "anilar", "anılar", "anidefteri"].includes(cmd.command)) return cmdAni(cmd.args, ctx);
   if (["kisilik", "kişilik", "jarvis"].includes(cmd.command)) return cmdKisilik(cmd.args, ctx);
@@ -1050,6 +1052,7 @@ export default {
       checkCargo(c).catch((err) => console.error("kargo kontrolü çalışmadı", err?.message)),
       crawlBus(c).catch((err) => console.error("durak taraması çalışmadı", err?.message)),
       crawlTram(c).catch((err) => console.error("tramvay taraması çalışmadı", err?.message)),
+      checkCikis(c).catch((err) => console.error("çıkış uyarısı çalışmadı", err?.message)),
       checkNotifications(c).catch(() => console.error("Bildirim iş akışı kontrol edilemedi.")),
       // c.send panele yazar; bu uyarı panele bakmayan kişi için, doğrudan Telegram'a gider
       checkPushDevices({ ...c, send: sender(env) }).catch((err) => console.error("bildirim cihazı kontrol edilemedi", err?.message)),
