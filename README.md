@@ -226,6 +226,7 @@ Telegram'da Jarvis botuna yazılır:
 | `/mailler` | Okul mailine gelen son mailler; `/mailler 1` en son maili tam metniyle, `/mailler burs` içinde "burs" geçenleri gösterir; `/mailler oku 3` listedeki 3. mailin tamamını okur, uzunsa sayfa sayfa (`/mailler oku 3 2` ikinci sayfa; "son mailin tamamını oku" da olur). Liste 10 dakikada bir güncellenir |
 | `/odevler` | Bekleyen ve geciken ödevler (Canvas'tan o an okunur) |
 | `/notlar` | Son girilen notlar ve derslerdeki güncel durum |
+| `/final EE101` | Hedef ortalama (50-90 ya da `/final EE101 hedef 70`) için finalden kaç alman gerektiği. Canvas ağırlıkları yoksa hesap uydurmaz; `/final EE101 agirlik vize 30 odev 20 final 50` ile elle girilir, `agirlik sil` ile silinir. Final notu girilmişse dönem ortalamasını gösterir. Bütünleme hesaba katılmaz |
 | `/dersler` | Bugünün dersleri. `/dersler yarın`, `/dersler salı` da olur |
 | `/fitness salı 13:00-14:30` | Her salı o saate fitness randevusu alır. Ayrıntı aşağıda |
 | `/yemek` | Bugünün menüsü. `/yemek yarın`, `/yemek cuma`, `/yemek 17.11` de olur |
