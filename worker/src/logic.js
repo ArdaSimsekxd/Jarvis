@@ -11,6 +11,18 @@ export function esc(text) {
   return String(text ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
+const sha = async (text) => new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
+
+// Gizli anahtar karşılaştırması: iki değer özetlenip bayt bayt karşılaştırılır, uzunluk ve süre anahtardan bilgi
+// sızdırmaz. Boş ya da metin olmayan değer hiçbir zaman eşleşmez (iki boş anahtar "doğru" sayılmasın).
+export async function sameKey(given, real) {
+  if (typeof given !== "string" || typeof real !== "string" || !given || !real) return false;
+  const [a, b] = await Promise.all([sha(given), sha(real)]);
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 1) diff |= a[i] ^ b[i];
+  return diff === 0;
+}
+
 // Türkçe harfleri sadeleştirir: "Yarın" -> "yarin", "ÇARŞAMBA" -> "carsamba"
 export function plain(text) {
   return String(text ?? "")

@@ -2,6 +2,7 @@
 // Günlük Claude görevi bunları /sorunlar'dan okur, teste çevirir ve düzeltme PR'ı açar.
 // Liste KV'de değil PcHub'da durur: her mesajda yazılabilir, KV'nin günlük 1.000 yazma sınırı buna yetmez.
 // Kayıt hiçbir zaman cevabı bozmaz: noteProblem hatayı yutar.
+import { sameKey } from "./logic.js";
 
 export const PROBLEM_KINDS = ["ai-down", "ai-quota", "rescued", "stalled", "leak", "miss"];
 export const PROBLEM_MAX = 100;
@@ -29,16 +30,6 @@ export async function noteProblem(ctx, item) {
   } catch (err) {
     console.error("sorun kaydedilemedi", err?.message);
   }
-}
-
-const digest = async (text) => new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
-
-// İki anahtar özetlenip bayt bayt karşılaştırılır: uzunluk ve süre anahtardan bilgi sızdırmaz.
-async function sameKey(given, real) {
-  const [a, b] = await Promise.all([digest(given), digest(real)]);
-  let diff = 0;
-  for (let i = 0; i < a.length; i += 1) diff |= a[i] ^ b[i];
-  return diff === 0;
 }
 
 // GET /sorunlar?since=<ms>: günlük Claude görevi okur. Yalnız SORUN_KEY ile açılır; panel anahtarı burada geçmez.

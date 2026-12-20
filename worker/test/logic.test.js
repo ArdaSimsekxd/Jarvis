@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { handleMessage, runSchedule, sendDueReminders } from "../src/index.js";
 import {
   dateKey, dueJobs, firstWord, fmtDateTime, formatGrades, formatMenu, formatPending, formatSchedule,
-  parseCommand, parseDay, parseReminder, parseSchedule, trToMs,
+  parseCommand, parseDay, parseReminder, parseSchedule, sameKey, trToMs,
 } from "../src/logic.js";
 
 // Cuma 13.11.2026 10:00 Türkiye saati
@@ -467,4 +467,20 @@ test("eşzamanlı kayıtlar birbirini ezmez, sahte geçmiş satırı işlenmez",
   const text = ctx.sent.pop();
   assert.equal(text.match(/Tamamlandı/g).length, 2);
   assert.doesNotMatch(text, /GİZLİ|function/);
+});
+
+test("sameKey: aynı anahtar eşleşir, farklısı eşleşmez", async () => {
+  assert.equal(await sameKey("gizli-anahtar", "gizli-anahtar"), true);
+  assert.equal(await sameKey("gizli-anahtar", "gizli-anahtaR"), false);
+  assert.equal(await sameKey("kisa", "cok-daha-uzun-anahtar"), false);
+});
+
+test("sameKey: boş ya da metin olmayan değer hiç eşleşmez", async () => {
+  assert.equal(await sameKey("", ""), false);
+  assert.equal(await sameKey("", "anahtar"), false);
+  assert.equal(await sameKey("anahtar", ""), false);
+  assert.equal(await sameKey(null, null), false);
+  assert.equal(await sameKey(undefined, "anahtar"), false);
+  assert.equal(await sameKey("anahtar", null), false);
+  assert.equal(await sameKey(123, 123), false);
 });

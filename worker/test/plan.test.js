@@ -60,6 +60,12 @@ test("hafta Türkiye saatinde başlar, dış kayıtları değiştirmeden işaret
     assert.equal(result.planner.marks.length,1-rev);
   }
 });
+// Sunucu tarafı anahtarı crypto.subtle ile özetler; tek bir tur yetmez, açık istekler bitene kadar beklenir.
+const inflight=[];
+const track=p=>{inflight.push(p);return p;};
+async function settle(){
+  for(;;){await new Promise(setImmediate);if(!inflight.length)return;await Promise.allSettled(inflight.splice(0));}
+}
 function ui(){
   const {request}=mock(), nodes=new Map(), signals=[];
   const el=(tag,cls,text)=>({
@@ -71,7 +77,7 @@ function ui(){
   const fmt=opts=>new Intl.DateTimeFormat("tr-TR",{timeZone:"Europe/Istanbul",...opts});
   const reveals=[];
   const sandbox={revealPanel:(node,quick)=>reveals.push(quick),$,el,key:"test",core:{signal:v=>signals.push(v)},fTime:fmt({hour:"2-digit",minute:"2-digit"}),fDay:fmt({day:"numeric"}),fDate:fmt({weekday:"long"}),
-    fetch:async(url,opts)=>request(opts.body?JSON.parse(opts.body):undefined)};
+    fetch:async(url,opts)=>track(request(opts.body?JSON.parse(opts.body):undefined))};
   vm.runInNewContext(GUN_SCRIPT,sandbox);
   const flat=n=>[n,...n.children.flatMap(flat)];
   const all=()=>flat($("dayPanel"));
@@ -80,7 +86,6 @@ function ui(){
   refresh();
   return {$,all,click,signals,refresh,reveals};
 }
-const settle=()=>new Promise(setImmediate);
 test("haftada boş aralıktan form açılır, düzenleme sırasında yenileme taslağı korur, sonuç Günüm'de görünür",async()=>{
   const {$,all,click,refresh,signals,reveals}=ui();
   $("weekNow").onclick();

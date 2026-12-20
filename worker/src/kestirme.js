@@ -6,7 +6,7 @@ import { loadItems } from "./aklimda.js";
 import { personaOn } from "./brain.js";
 import { fitnessBookings, loadState } from "./fitness.js";
 import { DAY_FROM, currentText, daySummary, fetchForecast, markMorningSent, weatherAlerts } from "./hava.js";
-import { WEEKDAYS, dateKey, esc, plain, trParts, trToMs } from "./logic.js";
+import { WEEKDAYS, dateKey, esc, plain, sameKey, trParts, trToMs } from "./logic.js";
 import { lessonDays, lessonsFor, menuItems, newKey } from "./panel.js";
 import { goodbyeReply, isGoodbye, speakable, spoken } from "./ses.js";
 
@@ -174,7 +174,7 @@ const reply = (text, status = 200) => new Response(text, {
 
 async function keyOk(kv, url) {
   const real = await kv.get(KESTIRME_KEY);
-  return Boolean(real) && url.searchParams.get("k") === real;
+  return await sameKey(url.searchParams.get("k"), real);
 }
 
 // /kestirme/<olay>?k=<anahtar> isteğini karşılar. Anahtar yanlışsa hiçbir şey yapılmaz.

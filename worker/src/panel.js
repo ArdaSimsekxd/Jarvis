@@ -7,7 +7,7 @@ import { fitnessPicker } from "./fitness_picker.js";
 import { muted } from "./rehber.js";
 import { addItem, doneById, loadItems } from "./aklimda.js";
 import { MAX_ANI_BYTES, aniImage, aniList, aniSummary, dropAni, isJpeg, loadAni, saveAni, setCaption, validDay } from "./ani.js";
-import { lessonsFor, MAIL_KEY, WEEKDAYS, dateKey, esc, gradeData, isMissing, isSubmitted, oneLine, plain, trParts, trToMs } from "./logic.js";
+import { lessonsFor, MAIL_KEY, WEEKDAYS, dateKey, esc, gradeData, isMissing, isSubmitted, oneLine, plain, sameKey, trParts, trToMs } from "./logic.js";
 import { panelProfile } from "./tanima.js";
 import { loadMemory, removeNote } from "./memory.js";
 import { dateSuggestions, htmlText, remindNote } from "./dates.js";
@@ -384,7 +384,7 @@ export function closedPanel(path) {
 async function authorized(request, kv) {
   const key = bearerKey(request);
   const real = await kv.get(PANEL_KEY);
-  return Boolean(key && real && key === real);
+  return await sameKey(key, real);
 }
 
 // /panel, /panel/api ve /panel/pc isteklerini karşılar. Bu yollardan biri değilse null.
@@ -504,7 +504,7 @@ export async function handlePanel(request, ctx, src) {
   if (path === "/panel/session" && request.method === "GET") {
     const key = cookieKey(request);
     const real = await ctx.kv.get(PANEL_KEY);
-    if (!key || !real || key !== real) return json({ error: "giriş yok" }, 401);
+    if (!(await sameKey(key, real))) return json({ error: "giriş yok" }, 401);
     return withSession(json({ key }), key);
   }
   if ((path === "/panel" || path === "/panel/") && request.method === "GET") {
