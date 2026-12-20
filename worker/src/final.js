@@ -149,6 +149,21 @@ async function loadManual(kv, id) {
 }
 
 const KEYWORDS = ["hedef", "agirlik", "agirliklar"];
+const NOT_COURSE = new Set(["vize", "ve", "bu", "donem", "ben", "benim", "sinav", "sinavi", "sinavinda", "sinavindan"]);
+
+// "XX101 finalinden kaç almalıyım?", "70 ortalama için ... kaç almam lazım?" -> /final argümanı; değilse null.
+export function finalRequest(text) {
+  let s = plain(text).replace(/\s+/g, " ").replace(/^jarvis[, ]+/, "").replace(/[?.!]+$/, "");
+  let target = "";
+  const pre = /^(?:(\d{1,3}) ortalamam? icin|ortalamam (\d{1,3}) olsun diye|ortalamamin (\d{1,3}) olmasi icin),? /.exec(s);
+  const post = /,? (?:(\d{1,3}) ortalama icin|ortalamam (\d{1,3}) olsun)$/.exec(s);
+  for (const m of [pre, post]) if (m) { target = m[1] ?? m[2] ?? m[3]; s = s.replace(m[0], ""); }
+  const m = /^(?:(.+?) )?final(?:in)?(?:d[ae]n?)? kac (?:almaliyim|almam (?:lazim|gerek(?:iyor|ir)?))$/.exec(s);
+  if (!m) return null;
+  const words = (m[1] ?? "").replace(/ ders(?:inin|inden|i icin|i)$/, "").split(" ").filter(Boolean).map((w) => w.replace(/'.*$/, ""));
+  if (words.length > 3 || words.some((w) => NOT_COURSE.has(w) || !/^[a-z0-9]+$/.test(w))) return null;
+  return words.length && target ? `${words.join(" ")} hedef ${target}` : words.join(" ");
+}
 
 export async function cmdFinal(args, ctx) {
   if (!ctx.canvas) return "Canvas bağlantısı henüz kurulmamış. <b>Botu kur</b> iş akışını bir kez çalıştırmak gerekiyor.";

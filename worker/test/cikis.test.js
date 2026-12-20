@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { CIKIS_KEY, SENT_PREFIX, checkCikis, cmdCikis, onCampus, plan, todayEvents } from "../src/cikis.js";
+import { CIKIS_KEY, SENT_PREFIX, checkCikis, cikisRequest, cmdCikis, onCampus, plan, todayEvents } from "../src/cikis.js";
 import { BUS_KEY } from "../src/bus.js";
 import { LAST_PREFIX } from "../src/kestirme.js";
 import { HELP, trParts, trToMs } from "../src/logic.js";
@@ -128,4 +128,11 @@ test("çıkış: komut menüde, yardımda ve README'de", () => {
   const menu = /setMyCommands" -H "Content-Type: application\/json" -d '([^']*)'/.exec(readFileSync(new URL("scripts/deploy_worker.sh", root), "utf8"));
   assert.ok(JSON.parse(menu[1]).commands.some((c) => c.command === "cikis"));
   assert.match(readFileSync(new URL("README.md", root), "utf8"), /\| `\/cikis` \|/);
+});
+
+test("çıkış: yalnız açık okuma soruları eşleşir", () => {
+  for (const text of ["Ne zaman çıkmalıyım?", "Jarvis, evden kaçta çıkayım?", "derse yetişmek için ne zaman çıkmalıyım", "çıkış saatim ne?"]) {
+    assert.equal(cikisRequest(text), "", text);
+  }
+  for (const text of ["çıkış yaptım", "toplantıdan ne zaman çıkmalıyım", "evden çıktım", "çıkış uyarısını kapat"]) assert.equal(cikisRequest(text), null, text);
 });

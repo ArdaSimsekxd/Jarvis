@@ -26,10 +26,10 @@ import { checkCargo, cmdKargo } from "./cargo.js";
 import { cmdEczane } from "./pharmacy.js";
 import { busIntent, busLocation, cmdOtobus, crawlBus } from "./bus.js";
 import { cmdTramvay, crawlTram } from "./tram.js";
-import { checkCikis, cmdCikis } from "./cikis.js";
-import { cmdFinal } from "./final.js";
-import { cmdDevamsizlik } from "./devam.js";
-import { cmdHarcama } from "./harcama.js";
+import { checkCikis, cikisRequest, cmdCikis } from "./cikis.js";
+import { cmdFinal, finalRequest } from "./final.js";
+import { cmdDevamsizlik, devamRequest } from "./devam.js";
+import { cmdHarcama, harcamaRequest } from "./harcama.js";
 import { selfCheck } from "./saglik.js";
 import { cmdHatalar } from "./hatalar.js";
 import { serveProblems } from "./sorunlar.js";
@@ -731,6 +731,11 @@ async function processMessage(message, ctx) {
   if (cmd) return void await deliver(ctx, [await runCommand(cmd, ctx)]);
   if (/^(?:fitness (?:randevum|randevularim) (?:dersimle|derslerimle) cakisiyor mu|fitness icin alternatif saat oner|fitness cakismalarini goster)[.!?]*$/.test(plain(text))) {
     return void await deliver(ctx, [await cmdFitness("öneri", ctx)]);
+  }
+  // Açık cümleler model ve kota harcamadan komuta gider; komut kendi denetimlerini yapar.
+  for (const [match, run] of [[cikisRequest, cmdCikis], [finalRequest, cmdFinal], [devamRequest, cmdDevamsizlik], [harcamaRequest, cmdHarcama]]) {
+    const args = match(text);
+    if (args !== null) return void await deliver(ctx, [await run(args, ctx)]);
   }
   const minutes = nowQuestion(text);
   if (minutes !== null) return void await deliver(ctx, [await cmdSimdi(minutes, ctx)]);

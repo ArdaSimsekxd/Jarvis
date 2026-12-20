@@ -69,6 +69,50 @@ export const HARCAMA_HELP = [
   "<code>/harcama sil</code> son kaydı, <code>/harcama sil 12</code> bu aydaki 12 numarayı siler.",
 ].join("\n");
 
+const DAY_WORD = /^(dun|bugun|pazartesi|sali|carsamba|persembe|cuma|cumartesi|pazar)$/;
+const SPENT = new Set(["harcadim", "odedim", "verdim"]);   // yalnız olumlu geçmiş: "harcamadım" kayıt açmaz
+const SOFT = { "ğ": "k", "b": "p", "c": "ç", "d": "t" };
+
+// Yönelme ekli kelimenin kökü: "yemeğe" -> "yemek", "kahveye" -> "kahve", "çaya" -> "çay", "pizza'ya" -> "pizza".
+export function dativeStem(word) {
+  const w = String(word ?? "").toLocaleLowerCase("tr");
+  const quoted = /^(\p{L}{2,30})'y?[ae]$/u.exec(w);
+  if (quoted) return quoted[1];   // özel ad: yumuşama yok
+  const m = /^(\p{L}+)[ae]$/u.exec(w);
+  if (!m) return null;
+  let stem = m[1];
+  // Ünlüyle biten kök kaynaştırma y'si alır (kahve-ye); "çay, köy" gibi kısa kökte y köke aittir.
+  if (/[aeıioöuü]y$/.test(stem) && (stem.length > 3 || stem === "suy")) stem = stem.slice(0, -1);
+  else stem = stem.replace(/[ğbcd]$/, (c) => SOFT[c]);
+  return stem.length >= 2 && stem.length <= 30 ? stem : null;
+}
+
+// "bu ay ne kadar harcadım", "dün markete 320,50 TL ödedim" -> /harcama argümanı; değilse null.
+export function harcamaRequest(text) {
+  const raw = String(text ?? "").trim().replace(/\s+/g, " ").replace(/^jarvis[, ]+/i, "");
+  const s = plain(raw);
+  if (/^(?:bu ay(?:ki)? )?(?:ne kadar harcadim|harcamalarim(?:i goster| ne durumda)?)[.!?]*$/.test(s)) return "";
+  if (/^gecen ay(?:ki)? (?:ne kadar harcadim|harcamalarim(?:i goster)?)[.!?]*$/.test(s)) return "ay gecen";
+  if (raw.includes("?")) return null;   // "45 TL harcadım?" soru, kayıt değil
+  const words = raw.replace(/[.!]+$/, "").split(" ");
+  if (!SPENT.has(plain(words.pop()))) return null;
+  const day = DAY_WORD.test(plain(words[0] ?? "")) ? plain(words.shift()) : "";
+  // Tutar para birimiyle yazılmalı: "50 dakika harcadım" kayıt değil.
+  let amount = null;
+  const i = words.findIndex((w, k) => /^\d[\d.,]*$/.test(w) && /^(?:tl|lira)(?:'?y?i)?$/.test(plain(words[k + 1] ?? "")));
+  if (i >= 0) amount = words.splice(i, 2)[0];
+  else {
+    const j = words.findIndex((w) => /^(?:₺\d[\d.,]*|\d[\d.,]*(?:tl|₺))$/i.test(w));
+    if (j >= 0) amount = words.splice(j, 1)[0].replace(/₺|tl$/gi, "");
+  }
+  if (amount == null || parseAmount(amount) == null) return null;
+  const cat = words.length === 2 && plain(words[1]) === "icin" && /^\p{L}{2,30}$/u.test(words[0])
+    ? words[0].toLocaleLowerCase("tr")
+    : words.length === 1 ? dativeStem(words[0]) : null;
+  if (!cat || DAY_WORD.test(plain(cat))) return null;   // gün adı kategori olursa komut onu gün sanar
+  return `${day ? day + " " : ""}${amount} ${cat}`;
+}
+
 function summary(key, s) {
   const month = key.slice(HARCAMA_PREFIX.length);
   if (!s.items.length) return `💸 <b>Harcama · ${esc(month)}</b>\nBu ay kayıt yok. Örnek: <code>/harcama 85 yemek</code>`;
