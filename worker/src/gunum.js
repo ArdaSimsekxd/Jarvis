@@ -4,6 +4,8 @@ import { fitnessBookings, STATE_KEY } from "./fitness.js";
 import { lessonsFor } from "./panel.js";
 import { getGoal, goalDone } from "./hedef.js";
 import { loadItems } from "./aklimda.js";
+import { loadMemory } from "./memory.js";
+import { countdownText, daysLeft, examAt, examLabel, upcomingExams } from "./sinav.js";
 
 const MIN = 60000;
 const two = n => String(n).padStart(2, "0");
@@ -25,7 +27,7 @@ export function studyWindow(events, start, end) {
   return from + block <= end ? from : null;
 }
 
-function agendaEvents({ day, now, lessons, fitness, reminders, homework }) {
+function agendaEvents({ day, now, lessons, fitness, reminders, homework, exams = [] }) {
   const same = at => dateKey(at) === dateKey(day);
   const events = [];
   for (const l of lessons) {
@@ -40,16 +42,20 @@ function agendaEvents({ day, now, lessons, fitness, reminders, homework }) {
   for (const h of homework) {
     if (same(h.due) && h.due >= now) events.push({ at: h.due, homework: h, text: "📝 Teslim · " + label(h.course + " " + h.name) });
   }
+  for (const x of exams) {
+    if (x.time && same(examAt(x)) && examAt(x) >= now) events.push({ at: examAt(x), exam: x, text: "🎓 " + label(examLabel(x)) });
+  }
   return events.sort((a, b) => a.at - b.at);
 }
 
 export function formatAgenda(data) {
-  const { day, now, homework, missing = [] } = data;
+  const { day, now, homework, missing = [], exams = [] } = data;
   const today = dateKey(day) === dateKey(now);
   const events = agendaEvents(data);
   const lines = [`<b>${today ? "Günün kalanı" : "Yarın"} · ${esc(fmtDate(day))}</b>`];
   const overdue = homework.filter(h => h.due < now && h.overdue).length;
   if (overdue) lines.push(`⚠️ Geciken ödev sayısı ${overdue} · /odevler`);
+  for (const x of exams.slice(0, 3)) lines.push(`🎓 ${label(examLabel(x))} · ${countdownText(x, now)}`);
   if (!events.length) lines.push("Görünen kayıtlarda başka etkinlik yok.");
   let busyUntil = 0;
   const rows = events.map(e => {
@@ -66,9 +72,15 @@ export function formatAgenda(data) {
   }
   if (missing.length) lines.push("", "Eksik kaynaklar · " + missing.join(", "));
   const next = homework.filter(h => h.due > Math.max(now, day)).sort((a, b) => a.due - b.due)[0];
-  const at = studyWindow(events, Math.max(now, day + 8 * 60 * MIN), Math.min(day + 22 * 60 * MIN, next?.due ?? Infinity));
+  // 3 gün içindeki sınav, ondan önce teslimi olan bir ödev yoksa çalışma bloğunu alır; blok sınav saatini geçmez.
+  const exam = exams.find(x => daysLeft(x.day, now) <= 3);
+  const forExam = exam && (!next || next.due > examAt(exam));
+  const limit = forExam ? (exam.time ? examAt(exam) : Infinity) : next?.due ?? Infinity;
+  const at = studyWindow(events, Math.max(now, day + 8 * 60 * MIN), Math.min(day + 22 * 60 * MIN, limit));
   if (at !== null && !missing.length) {
-    lines.push("", `💡 ${time(at)}–${time(at + 45 * MIN)} · ${next ? label(next.course + " " + next.name) + " için çalışabilirsin." : "Çalışma önerisi"}`);
+    const what = forExam ? label(examLabel(exam)) + " için çalışabilirsin."
+      : next ? label(next.course + " " + next.name) + " için çalışabilirsin." : "Çalışma önerisi";
+    lines.push("", `💡 ${time(at)}–${time(at + 45 * MIN)} · ${what}`);
   }
   return lines.join("\n");
 }
@@ -82,10 +94,11 @@ export async function cmdGunum(args, ctx) {
 async function readAgenda(ctx, tomorrow = false) {
   const { y, m, d } = trParts(ctx.now);
   const day = trToMs(y, m, d + (tomorrow ? 1 : 0));
-  const [hw, reminders, fit] = await Promise.allSettled([
+  const [hw, reminders, fit, mem] = await Promise.allSettled([
     Promise.resolve().then(async () => ctx.homeworkSnapshot ? ctx.homeworkSnapshot() : { items: await ctx.homework() }),
     Promise.resolve().then(() => ctx.reminders.pending()),
     Promise.resolve().then(async () => JSON.parse(await ctx.kv.get(STATE_KEY))),
+    Promise.resolve().then(() => loadMemory(ctx.kv)),
   ]);
   const missing = [];
   if (!Object.keys(ctx.schedule ?? {}).length) missing.push("ders programı");
@@ -102,7 +115,9 @@ async function readAgenda(ctx, tomorrow = false) {
     ? fitnessBookings(state, day - 1, 2) : [];
   return { day, now: ctx.now, lessons: lessonsFor(ctx.schedule, day), fitness: bookings,
     reminders: Array.isArray(reminders.value) ? reminders.value : [],
-    homework: Array.isArray(hw.value?.items) ? hw.value.items : [], missing };
+    homework: Array.isArray(hw.value?.items) ? hw.value.items : [], missing,
+    // Hafıza okunamazsa yalnız sınav satırları eksik kalır; plan engellenmez.
+    exams: upcomingExams(mem.value?.notes, ctx.now, 7) };
 }
 
 // Yalnızca açık, tek amaçlı sorular. İşlem isteklerini genel sohbetten devralma.
@@ -150,7 +165,11 @@ export async function cmdSimdi(args, ctx) {
   const slot = `<b>${time(start)}–${time(start + minutes * MIN)}</b>`;
   const done = goal && goalDone(goal, now);
   const available = text => text && !(done && plain(text) === plain(goal.step));
-  if (due) {
+  const exam = data.exams.find(x => daysLeft(x.day, now) <= 3);
+  if (exam && (!due || due.due > examAt(exam))) {
+    if (next?.exam === exam) info.pop();
+    info.push(`🎓 ${label(examLabel(exam))} · ${countdownText(exam, now)}`, `💡 ${slot} arası bu sınava çalışabilirsin.`);
+  } else if (due) {
     const when = dateKey(due.due) === dateKey(now) ? "bugün" : fmtDate(due.due);
     if (next?.homework === due) info.pop();
     info.push(`En yakın teslim ${when} ${time(due.due)} · ${label(due.course + " " + due.name)}`,
