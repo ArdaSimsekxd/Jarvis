@@ -153,7 +153,7 @@ Bölümlerin içinde:
 - **Anı defteri:** her güne bir fotoğraf ve kısa not. **Bugünü ekle** ile bugünün fotoğrafını ekle, **Defteri aç** ile sayfaları parmağınla çevir (sayfa sesi defterin üstündeki **Ses açık** düğmesiyle kapatılır). Fotoğraf telefonda ~1440 px'e küçültülür, KV'de günde bir kayıt olarak durur ve yalnızca panel anahtarıyla ya da Telegram'da `/ani` ile görülür
 - bütün bekleyen hatırlatmalar ayrı bir kartta (SİL'e iki kez dokununca silinir, "+ EKLE" alttaki yazma çubuğunu açar). Kartın üstünde maillerde ve duyurularda bulunan tarihler durur; **HATIRLAT**'a basınca o tarih için hatırlatma kurulur
 - son mailler ve Canvas duyuruları (📢) tek listede, yeniden eskiye (en fazla 15): konu, gönderen ve kısa önizleme; **DEVAMINI GÖSTER** mailin ya da duyurunun tamamını açar (duyuru o anda Canvas'tan okunur), **TÜM MAİLLER** listenin hepsini gösterir
-- yemekhane menüsü
+- yemekhane menüsü (günün kalorisi de: "Kalori: 820 kcal · vejetaryen menü 760 kcal", Telegram'daki `/yemek` ile aynı)
 - bilgisayarın açık mı (kilitle, ekran görüntüsü, uyku, ses ve müzik düğmeleriyle)
 
 - **Açmak:** Telegram'da `/panel` yaz, gelen bağlantıya dokun.
