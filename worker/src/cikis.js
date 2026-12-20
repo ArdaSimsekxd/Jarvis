@@ -141,6 +141,13 @@ function settingsText(cfg) {
 
 const MINUTE_FIELDS = { yurume: [0, 60], yuru: [0, 60], yol: [1, 180], pay: [0, 60] };
 
+// Yalnız okuma soruları: "ne zaman çıkmalıyım?" -> /cikis. Ayar cümleleri komutla kalır.
+export function cikisRequest(text) {
+  const s = plain(text).replace(/\s+/g, " ").replace(/^jarvis[, ]+/, "");
+  return /^(?:(?:evden|derse|okula|(?:derse|okula|otobuse) yetismek icin) )?(?:ne zaman|kacta|saat kacta) (?:cikmaliyim|cikayim|cikmam (?:lazim|gerek(?:iyor)?))[?.!]*$/.test(s)
+    || /^cikis saatim (?:ne|kac)[?.!]*$/.test(s) ? "" : null;
+}
+
 export async function cmdCikis(args, ctx) {
   const words = String(args ?? "").replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
   const first = plain(words[0] ?? "");

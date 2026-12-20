@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cmdDevamsizlik, DEVAM_KEY, dayHours, devamWarnings, standing, weeklyHours } from "../src/devam.js";
+import { cmdDevamsizlik, DEVAM_KEY, dayHours, devamRequest, devamWarnings, standing, weeklyHours } from "../src/devam.js";
+import { handleMessage } from "../src/index.js";
 import { cmdGunum } from "../src/gunum.js";
 import { HELP, parseSchedule, trToMs } from "../src/logic.js";
 
@@ -88,4 +89,29 @@ test("devamsızlık: Günüm yalnız o gün dersi olan ve sınıra yakın dersi 
 test("devamsızlık: program yoksa hesap yok; yardımda ve komut menüsünde", async () => {
   assert.match(await cmdDevamsizlik("", { now: NOW, kv: fakeKv(), schedule: {} }), /Ders programı girilmemiş/);
   assert.match(HELP, /\/devamsizlik — /);
+});
+
+test("devamsızlık: açık cümleler komuta çevrilir", () => {
+  const cases = {
+    "Devamsızlığım ne durumda?": "",
+    "XX101 devamsızlığım ne durumda?": "",
+    "kaç saat devamsızlık hakkım kaldı?": "",
+    "bugün XX101'e girmedim": "xx101 bugun",
+    "Dün XX101'e 2 saat girmedim.": "xx101 dun 2",
+    "XX 101 dersine pazartesi girmedim": "xx101 pazartesi",
+    "XX101'i kaçırdım": "xx101",
+  };
+  for (const [text, args] of Object.entries(cases)) assert.equal(devamRequest(text), args, text);
+  for (const text of ["XX101'e girmedim mi?", "XX101'e girmedim mi", "XX101'e girdim", "okula girmedim", "treni kaçırdım", "devam edelim"]) {
+    assert.equal(devamRequest(text), null, text);
+  }
+});
+
+test("devamsızlık: derse özel soru kayıt yazmaz, olumsuz cümle yazar", async () => {
+  const sent = [], ctx = { ...make(), chatId: 1, send: async (t) => sent.push(t), ai: { chat: assert.fail } };
+  await handleMessage({ chat: { id: 1 }, text: "XX101 devamsızlığım ne durumda?" }, ctx);
+  assert.equal(ctx.kv.values.get(DEVAM_KEY), undefined);
+  assert.match(sent[0], /Devamsızlık/);
+  await handleMessage({ chat: { id: 1 }, text: "bugün XX101'e girmedim" }, ctx);
+  assert.deepEqual(saved(ctx).courses.XX101.days, [{ day: "2027-01-06", hours: 1 }]);
 });

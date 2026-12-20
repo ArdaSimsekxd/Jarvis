@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { WEIGHT_PREFIX, cmdFinal, findCourse, groupPercent, isFinalName, needed, parseWeights, resolveParts } from "../src/final.js";
+import { WEIGHT_PREFIX, cmdFinal, finalRequest, findCourse, groupPercent, isFinalName, needed, parseWeights, resolveParts } from "../src/final.js";
 import { HELP } from "../src/logic.js";
 
 // Bütün dersler, gruplar ve puanlar uydurmadır.
@@ -152,4 +152,18 @@ test("final: komut menüde, yardımda ve README'de", () => {
   const menu = /setMyCommands" -H "Content-Type: application\/json" -d '([^']*)'/.exec(readFileSync(new URL("scripts/deploy_worker.sh", root), "utf8"));
   assert.ok(JSON.parse(menu[1]).commands.some((c) => c.command === "final"));
   assert.match(readFileSync(new URL("README.md", root), "utf8"), /\| `\/final EE101` \|/);
+});
+
+test("final: açık cümleler komuta çevrilir", () => {
+  const cases = {
+    "XX101 finalinden kaç almalıyım?": "xx101",
+    "70 ortalama için XX101 finalinde kaç almam lazım?": "xx101 hedef 70",
+    "XX101'in finalinden kaç almalıyım, 65 ortalama için": "xx101 hedef 65",
+    "Devre Teorisi dersinin finalinden kaç almam gerekiyor": "devre teorisi",
+    "finalden kaç almalıyım?": "",
+  };
+  for (const [text, args] of Object.entries(cases)) assert.equal(finalRequest(text), args, text);
+  for (const text of ["final ne zaman?", "vize ve finalden kaç almalıyım", "finalden kaç aldım", "bu dönem finalden kaç almalıyım"]) {
+    assert.equal(finalRequest(text), null, text);
+  }
 });

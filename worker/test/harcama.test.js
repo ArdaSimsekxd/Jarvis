@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cmdHarcama, fmtTl, monthKey, parseAmount, weekSpending } from "../src/harcama.js";
+import { cmdHarcama, dativeStem, fmtTl, harcamaRequest, monthKey, parseAmount, weekSpending } from "../src/harcama.js";
+import { handleMessage } from "../src/index.js";
 import { cmdWeek } from "../src/hafta.js";
 import { HELP, trToMs } from "../src/logic.js";
 import { readFileSync } from "node:fs";
@@ -98,4 +99,42 @@ test("harcama: komut menüde, yardımda ve README'de", () => {
   const menu = /setMyCommands" -H "Content-Type: application\/json" -d '([^']*)'/.exec(readFileSync(new URL("scripts/deploy_worker.sh", root), "utf8"));
   assert.ok(JSON.parse(menu[1]).commands.some((c) => c.command === "harcama"));
   assert.match(readFileSync(new URL("README.md", root), "utf8"), /\| `\/harcama 85 yemek` \|/);
+});
+
+test("harcama: yönelme eki ünsüz yumuşamasıyla köke döner", () => {
+  const stems = { "yemeğe": "yemek", "kitaba": "kitap", "ilaca": "ilaç", "simide": "simit", "kahveye": "kahve", "çaya": "çay", "suya": "su", "markete": "market", "Spotify'a": "spotify" };
+  for (const [word, stem] of Object.entries(stems)) assert.equal(dativeStem(word), stem, word);
+  assert.equal(dativeStem("market"), null);
+});
+
+test("harcama: açık cümleler komuta çevrilir", () => {
+  const cases = {
+    "Yemeğe 150 lira harcadım.": "150 yemek",
+    "Jarvis, dün markete 320,50 TL ödedim": "dun 320,50 market",
+    "kahve için 45 TL harcadım": "45 kahve",
+    "çaya ₺20 verdim": "20 çay",
+    "150 TL'yi kitaba harcadım": "150 kitap",
+    "Bu ay ne kadar harcadım?": "",
+    "harcamalarımı göster": "",
+    "Geçen ay ne kadar harcadım?": "ay gecen",
+  };
+  for (const [text, args] of Object.entries(cases)) assert.equal(harcamaRequest(text), args, text);
+});
+
+test("harcama: olumsuz, soru, birimsiz ya da belirsiz cümle kayıt açmaz", () => {
+  for (const text of ["yemeğe 150 lira harcamadım", "markete 50 TL ödemedim", "taksiye 80 TL vermedim", "yemeğe 150 lira harcadım mı",
+    "yemeğe 150 lira harcadım?", "50 dakika harcadım", "zamanımı boşa harcadım", "pazara 100 TL harcadım", "150 TL harcadım", "annemle yemeğe 150 TL harcadım"]) {
+    assert.equal(harcamaRequest(text), null, text);
+  }
+});
+
+test("harcama: cümleyle kayıt ve özet modelsiz çalışır", async () => {
+  const sent = [], kv = fakeKv();
+  const c = { chatId: 1, kv, now: NOW, send: async (t) => sent.push(t), ai: { chat: assert.fail } };
+  await handleMessage({ chat: { id: 1 }, text: "yemeğe 150 lira harcadım" }, c);
+  await handleMessage({ chat: { id: 1 }, text: "yemeğe 150 lira harcamadım" }, c);
+  await handleMessage({ chat: { id: 1 }, text: "Bu ay ne kadar harcadım?" }, c);
+  assert.match(sent[0], /<b>150 TL<\/b> · yemek/);
+  assert.match(sent.at(-1), /Toplam: <b>150 TL/);
+  assert.deepEqual((await month(kv, monthKey(NOW))).items.map((x) => x.cat), ["yemek"]);
 });
