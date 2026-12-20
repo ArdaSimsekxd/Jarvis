@@ -310,7 +310,7 @@ ${WAKE_DETECTOR}
       b.addEventListener("click", function () {
         b.disabled = true; line.classList.add("done");
         fetch("/panel/aklimda", { method: "DELETE", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify({ id: it.id }) })
-          .then(function (res) { if (!res.ok && res.status !== 404) throw new Error("http"); setTimeout(load, 500); })
+          .then(function (res) { if (!res.ok && res.status !== 404) throw new Error("http"); setTimeout(function () { vanish(line, load); }, 250); })
           .catch(function () { b.disabled = false; line.classList.remove("done"); $("akState").textContent = "Jarvis'e ulaşılamadı, yeniden dener misin?"; });
       });
       line.appendChild(b);

@@ -105,9 +105,7 @@ export const PANEL_JS_VERI = String.raw`  // Açılan mailler 3 dakikalık yenil
             .then(function (res) { return res.json().catch(function () { return {}; }).then(function (d) { if (!res.ok) throw new Error(d.error || ""); }); })
             .then(function () {
               $("mailState").textContent = o[0] === "from" ? "Tamam, " + m.from + " artık gelmeyecek." : "Tamam, bu konuda mail artık gelmeyecek.";
-              core.unmake(li.getBoundingClientRect());   // mail parçacıklara dağılıp listeden çıkar
-              li.remove();
-              load();
+              vanish(li, load);
             })
             .catch(function (err) {
               Array.prototype.forEach.call(pick.querySelectorAll("button"), function (x) { x.disabled = false; });

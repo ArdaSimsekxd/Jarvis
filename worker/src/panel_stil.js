@@ -45,6 +45,8 @@ svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-widt
 @keyframes fade { from { opacity: 0; } }
 dialog[open]::backdrop { animation: fade .85s ease both; }
 @keyframes rise { from { opacity: 0; transform: translateY(12px); } }
+@keyframes vanish { to { opacity: 0; transform: scale(.97) translateY(-6px); filter: blur(3px); } }
+#app .ak.gone, #app .list > li.gone { animation: vanish .55s var(--out) forwards; pointer-events: none; }
 @keyframes drop { from { opacity: 0; transform: translateY(-8px) scale(.98); } }
 @keyframes grow { from { transform: scaleX(0); } }
 @keyframes pop { from { opacity: 0; transform: scale(.85); } }

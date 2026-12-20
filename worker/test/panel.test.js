@@ -2040,7 +2040,7 @@ test("panel: İLGİLENMİYORUM düğmesi seçenekleri açıp kapar, Canvas duyur
     setAttribute(k, v) { this.attrs[k] = v; }, addEventListener(t, fn) { this.listeners[t] = fn; }, focus() {},
     querySelectorAll(sel) { const out = []; const walk = (n) => n.children.forEach((c) => { if (c.tag === sel) out.push(c); walk(c); }); walk(this); return out; },
     querySelector(sel) { return this.querySelectorAll(sel)[0] || null; },
-    getBoundingClientRect() { return { width: 10, height: 10 }; } });
+    getBoundingClientRect() { return { width: 10, height: 10 }; }, classList: { list: [], add(c) { this.list.push(c); } } });
   const state = node("div");
   const sent = [], loads = [], unmade = [];
   const page = {
@@ -2049,7 +2049,9 @@ test("panel: İLGİLENMİYORUM düğmesi seçenekleri açıp kapar, Canvas duyur
     row: (when, w) => { const li = node("li", "row"); li.appendChild(w); return li; },
     fetch: async (url, init) => { sent.push([url, init.method, JSON.parse(init.body)]); return new Response("{}", { status: 200 }); },
   };
-  vm.runInNewContext(code + "; this.muteButton = muteButton; this.renderMuted = renderMuted;", page);
+  const vanishCode = script.slice(script.indexOf("  function vanish(item, then) {"), script.indexOf("  function row(when, title, sub, cls) {"));
+  page.setTimeout = (fn) => fn();
+  vm.runInNewContext(vanishCode + code + "; this.muteButton = muteButton; this.renderMuted = renderMuted;", page);
   const ul = node("ul"), w = node("span", "mail"), li = page.row("", w);
   ul.appendChild(li);
   page.muteButton(li, w, { id: "8", from: "Kariyer Merkezi", subject: "Haftalık bülten" });
@@ -2068,8 +2070,8 @@ test("panel: İLGİLENMİYORUM düğmesi seçenekleri açıp kapar, Canvas duyur
   assert.deepEqual(sent, [["/panel/mute", "POST", { id: "8", by: "from" }]]);
   assert.equal(state.textContent, "Tamam, Kariyer Merkezi artık gelmeyecek.");
   assert.equal(unmade.length, 1, "mail parçacıklara dağılır");
-  assert.equal(ul.children.length, 0, "listeden çıkar");
-  assert.equal(loads.length, 1);
+  assert.deepEqual(li.classList.list, ["gone"], "satır söner");
+  assert.equal(loads.length, 1, "sonra liste yenilenir");
 
   const box = node("div");
   page.renderMuted(box, []);
@@ -2083,4 +2085,21 @@ test("panel: İLGİLENMİYORUM düğmesi seçenekleri açıp kapar, Canvas duyur
   assert.equal(state.textContent, "Fotoğrafçılık Kulübü bundan sonra yine gelecek.");
   assert.equal(loads.length, 2);
   assert.match(script, /if \(!\/\^c\\d\+-\\d\+\$\/\.test\(m\.id\)\) muteButton\(li, w, m\);/, "Canvas duyurusunda düğme yok");
+});
+
+test("panel: Aklımda maddesi tamamlanınca parçacıklara dağılıp söner, sonra liste yenilenir", async () => {
+  const script = /<script>([\s\S]*?)<\/script>/.exec(PANEL_HTML)[1];
+  const vanishCode = script.slice(script.indexOf("  function vanish(item, then) {"), script.indexOf("  function row(when, title, sub, cls) {"));
+  const unmade = [], timers = [], loads = [];
+  const item = { getBoundingClientRect: () => ({ width: 200, height: 40 }), classList: { list: [], add(c) { this.list.push(c); } } };
+  const page = { core: { unmake: (r, n) => unmade.push([r.width, n]) }, setTimeout: (fn, ms) => timers.push([fn, ms]) };
+  vm.runInNewContext(vanishCode + "; this.vanish = vanish;", page);
+  page.vanish(item, () => loads.push(1));
+  assert.deepEqual(unmade, [[200, 70]]);
+  assert.deepEqual(item.classList.list, ["gone"]);
+  assert.deepEqual([timers.length, timers[0][1], loads.length], [1, 560, 0], "yenileme animasyon bitince");
+  timers[0][0]();
+  assert.equal(loads.length, 1);
+  assert.match(script, /throw new Error\("http"\); setTimeout\(function \(\) \{ vanish\(line, load\); \}, 250\); \}\)/, "Aklımda tiki vanish'i çağırır");
+  assert.match(PANEL_HTML, /#app \.ak\.gone, #app \.list > li\.gone \{ animation: vanish/);
 });

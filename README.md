@@ -150,7 +150,7 @@ Bölümlerin içinde:
 - bugünün dersleri (bittiyse sıradaki gün)
 - bekleyen ve geciken ödevler (geri sayımla)
 - **Yaklaşanlar:** mail ve duyurulardan bulunan tarihler, hatırlatmalar ve fitness randevuları. Mailden bulunan tarihin altındaki **MAİLİ GÖSTER** (duyurudansa **DUYURUYU GÖSTER**) o maili satırın altında açar; aynı düğme Hatırlatmalar'daki bulunan tarihlerde de var. Mail, son mailler listesinden düştüyse düğme görünmez. Her satırdaki SİL'e iki kez dokununca silinir: tarih silinince onun için kurulan hatırlatmalar da gider, fitness randevusu sitede iptal edilir (`/fitness iptal` ile aynı iş; iptal edilemezse sonucu yazma çubuğunun üstünde yazar)
-- **Aklımda:** saati olmayan yapılacaklar listesi; kartın içinden yazıp ekle, yapınca yuvarlağa dokun
+- **Aklımda:** saati olmayan yapılacaklar listesi; kartın içinden yazıp ekle, yapınca yuvarlağa dokun: tik konur ve madde parçacıklara dağılıp kaybolur
 - **Anı defteri:** her güne bir fotoğraf ve kısa not. **Bugünü ekle** ile bugünün fotoğrafını ekle, **Defteri aç** ile sayfaları parmağınla çevir (sayfa sesi defterin üstündeki **Ses açık** düğmesiyle kapatılır). Fotoğraf telefonda ~1440 px'e küçültülür, KV'de günde bir kayıt olarak durur ve yalnızca panel anahtarıyla ya da Telegram'da `/ani` ile görülür
 - bütün bekleyen hatırlatmalar ayrı bir kartta (SİL'e iki kez dokununca silinir, "+ EKLE" alttaki yazma çubuğunu açar). Kartın üstünde maillerde ve duyurularda bulunan tarihler durur; **HATIRLAT**'a basınca o tarih için hatırlatma kurulur
 - son mailler ve Canvas duyuruları (📢) tek listede, yeniden eskiye (en fazla 15): konu, gönderen ve kısa önizleme; **DEVAMINI GÖSTER** mailin ya da duyurunun tamamını açar (duyuru o anda Canvas'tan okunur), **TÜM MAİLLER** listenin hepsini gösterir
