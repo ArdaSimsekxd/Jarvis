@@ -294,3 +294,14 @@ test("aynı konu başka cümleyle tekrarlanmaz, farklı ödev ve 24 saat sonras�
   c.now = at(6, 14, 2);
   assert.ok((await think(c)).delivered);
 });
+
+test("snapshot: başlamış ama bitmemiş çok günlü tarih listede kalır, biten düşer", () => {
+  const base = { now: at(7, 10, 32), schedule: {}, homework: [], reminders: [], aklimda: [], followups: [], fitness: [], weather: null, history: [], log: [] };
+  const text = snapshot({ ...base, notes: [
+    { kind: "tarih", day: "2026-12-05", until: "2026-12-08", text: "Fuar: Cumartesi 05.12 – Salı 08.12. Kaynak: mail" },
+    { kind: "tarih", day: "2026-12-04", until: "2026-12-06", text: "Bitti: Cuma 04.12 – Pazar 06.12. Kaynak: mail" },
+    { kind: "tarih", day: "2026-12-05", text: "Dün: Cumartesi 05.12. Kaynak: mail" },
+  ] });
+  assert.match(text, /Mail ve duyurulardan bulunan tarihler \(14 gün\): Fuar: Cumartesi 05\.12 – Salı 08\.12$/m);
+  assert.doesNotMatch(text, /Bitti|Dün/);
+});
