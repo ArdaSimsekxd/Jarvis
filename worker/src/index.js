@@ -30,6 +30,7 @@ import { checkCikis, cikisRequest, cmdCikis } from "./cikis.js";
 import { cmdFinal, finalRequest } from "./final.js";
 import { cmdDevamsizlik, devamRequest } from "./devam.js";
 import { cmdHarcama, harcamaRequest } from "./harcama.js";
+import { cmdYedek, weeklyBackup } from "./yedek.js";
 import { selfCheck } from "./saglik.js";
 import { cmdHatalar } from "./hatalar.js";
 import { serveProblems } from "./sorunlar.js";
@@ -539,6 +540,7 @@ async function executeCommand(cmd, ctx) {
   if (["odevler", "odev"].includes(cmd.command)) return cmdCanvas(ctx, formatPending);
   if (cmd.command === "notlar") return cmdCanvas(ctx, formatGrades);
   if (cmd.command === "final") return cmdFinal(cmd.args, ctx);
+  if (cmd.command === "yedek") return cmdYedek(cmd.args, { ...ctx, reminders: () => listReminders(ctx.kv) });
   if (["devamsizlik", "devamsızlık", "devam"].includes(cmd.command)) return cmdDevamsizlik(cmd.args, ctx);
   if (["harcama", "harcamalar", "masraf"].includes(cmd.command)) return cmdHarcama(cmd.args, ctx);
   if (["dersler", "ders", "program"].includes(cmd.command)) return cmdDersler(cmd.args, ctx);
@@ -880,11 +882,11 @@ async function pcCall(env, op, body = {}) {
 }
 
 // Telegram'a dosya gönderir (bilgisayar kurulum dosyası için)
-async function sendDocument(env, name, text, caption) {
+async function sendDocument(env, name, text, caption, type = "text/x-python") {
   const form = new FormData();
   form.append("chat_id", String(env.TELEGRAM_CHAT_ID));
   form.append("caption", caption.slice(0, 1000));
-  form.append("document", new Blob([text], { type: "text/x-python" }), name);
+  form.append("document", new Blob([text], { type }), name);
   try {
     const res = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendDocument`, { method: "POST", body: form });
     return res.ok;
@@ -959,7 +961,7 @@ function context(env, now = Date.now(), origin = null) {
         return res.ok ? res.text() : null;
       },
     } : null,
-    sendDocument: (name, text, caption) => sendDocument(env, name, text, caption),
+    sendDocument: (name, text, caption, type) => sendDocument(env, name, text, caption, type),
     // Panel verileri için kısa süreli depo (Durable Object'te durur)
     cache: env.PC ? {
       get: async (name) => (await pcCall(env, "cget", { name })).value ?? null,
@@ -1065,6 +1067,7 @@ export default {
       crawlBus(c).catch((err) => console.error("durak taraması çalışmadı", err?.message)),
       crawlTram(c).catch((err) => console.error("tramvay taraması çalışmadı", err?.message)),
       checkCikis(c).catch((err) => console.error("çıkış uyarısı çalışmadı", err?.message)),
+      weeklyBackup({ ...c, reminders: () => listReminders(c.kv) }).catch((err) => console.error("haftalık yedek gitmedi", err?.message)),
       checkNotifications(c).catch(() => console.error("Bildirim iş akışı kontrol edilemedi.")),
       // c.send panele yazar; bu uyarı panele bakmayan kişi için, doğrudan Telegram'a gider
       checkPushDevices({ ...c, send: sender(env) }).catch((err) => console.error("bildirim cihazı kontrol edilemedi", err?.message)),
