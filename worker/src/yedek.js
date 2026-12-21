@@ -4,6 +4,7 @@
 import { PENDING_KEY, dateKey, esc, fmtDateTime, isQuiet, trParts } from "./logic.js";
 import { BUTCE_KEY, HARCAMA_PREFIX, MAX_BUDGET_CATS, TTL as HARCAMA_TTL } from "./harcama.js";
 import { WEIGHT_PREFIX } from "./final.js";
+import { MAX_PAYMENTS, ODEME_KEY } from "./odeme.js";
 
 export const YEDEK_KEY = "sched:yedek";   // son haftalık yedeğin günü
 const MONTHS = 13;                         // harcama anahtarlarının ömrü kadar
@@ -13,7 +14,7 @@ const SENT_TTL = 8 * 24 * 3600;
 const KEYS = [
   ["mem:notes", "hafiza"], ["aklimda", "aklimda"], ["devam", "devamsizlik"], ["cikis", "cikis"],
   ["fit:state", "fitness", (v) => (v?.rules ? { rules: v.rules } : null)], ["ai:tanima", "tanima", withoutLog], ["takip", "takip"],
-  ["ani", "ani_defteri"], ["mail:mute", "susturulan_mailler"], ["kargo", "kargo"], ["otobus", "duraklar"], [BUTCE_KEY, "harcama_butce"],
+  ["ani", "ani_defteri"], ["mail:mute", "susturulan_mailler"], ["kargo", "kargo"], ["otobus", "duraklar"], [BUTCE_KEY, "harcama_butce"], [ODEME_KEY, "duzenli_odemeler"],
 ];
 
 // Tanıma kaydının günlüğü (son konuşma turları) sohbet geçmişidir: yedeğe girmez, geri yüklenince mevcut günlük kalır
@@ -100,7 +101,7 @@ const MAX_RESTORE_REMINDERS = 200;
 const LABELS = {
   hafiza: "Hafıza", aklimda: "Aklımda", devamsizlik: "Devamsızlık", cikis: "Çıkış ayarı", fitness: "Fitness istekleri",
   tanima: "Tanıma notu", takip: "Takipler", ani_defteri: "Anı defteri", susturulan_mailler: "Susturulan mailler",
-  kargo: "Kargolar", duraklar: "Kayıtlı duraklar", harcama_butce: "Harcama bütçesi",
+  kargo: "Kargolar", duraklar: "Kayıtlı duraklar", harcama_butce: "Harcama bütçesi", duzenli_odemeler: "Düzenli ödemeler",
 };
 const BY_NAME = Object.fromEntries(KEYS.map(([key, name]) => [name, key]));
 
@@ -127,6 +128,11 @@ export function parseBackup(text) {
       const kat = value?.kat ?? {};
       if (!record(value) || typeof value === "string" || (value.aylik != null && !kurus(value.aylik)) || !record(kat) || typeof kat === "string"
         || Object.keys(kat).length > MAX_BUDGET_CATS || Object.values(kat).some((c) => !kurus(c?.kurus) || typeof c?.ad !== "string")) return { error: "Harcama bütçesi beklenen biçimde değil." };
+    } else if (name === "duzenli_odemeler") {
+      const items = value?.items;
+      const ok = (x) => x && Number.isInteger(x.id) && x.id > 0 && Number.isInteger(x.kurus) && x.kurus > 0 && Number.isInteger(x.gun) && x.gun >= 1 && x.gun <= 31
+        && typeof x.ad === "string" && typeof x.kat === "string" && (x.paid == null || (Array.isArray(x.paid) && x.paid.every((m) => /^\d{4}-(0[1-9]|1[0-2])$/.test(m))));
+      if (!record(value) || typeof value === "string" || !Array.isArray(items) || items.length > MAX_PAYMENTS || !items.every(ok)) return { error: "Düzenli ödemeler beklenen biçimde değil." };
     } else if (name === "fitness") {
       if (!record(value) || Object.keys(value).join() !== "rules" || !Array.isArray(value.rules)) return { error: "Fitness kaydı beklenen biçimde değil." };
     } else if (!BY_NAME[name]) {

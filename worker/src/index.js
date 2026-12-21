@@ -29,6 +29,7 @@ import { cmdTramvay, crawlTram } from "./tram.js";
 import { checkCikis, cikisRequest, cmdCikis } from "./cikis.js";
 import { cmdFinal, finalRequest } from "./final.js";
 import { checkYoklama, cmdDevamsizlik, devamRequest } from "./devam.js";
+import { checkOdeme, cmdOdeme } from "./odeme.js";
 import { cmdHarcama, harcamaRequest } from "./harcama.js";
 import { MAX_RESTORE_BYTES, cmdYedek, isBackupFile, previewRestore, weeklyBackup } from "./yedek.js";
 import { selfCheck } from "./saglik.js";
@@ -549,6 +550,7 @@ async function executeCommand(cmd, ctx) {
   if (cmd.command === "final") return cmdFinal(cmd.args, ctx);
   if (cmd.command === "yedek") return cmdYedek(cmd.args, yedekCtx(ctx));
   if (["devamsizlik", "devamsızlık", "devam"].includes(cmd.command)) return cmdDevamsizlik(cmd.args, ctx);
+  if (["odeme", "ödeme", "odemeler", "ödemeler"].includes(cmd.command)) return cmdOdeme(cmd.args, ctx);
   if (["harcama", "harcamalar", "masraf"].includes(cmd.command)) return cmdHarcama(cmd.args, ctx);
   if (["dersler", "ders", "program"].includes(cmd.command)) return cmdDersler(cmd.args, ctx);
   if (["fitness", "spor"].includes(cmd.command)) return cmdFitness(cmd.args, ctx);
@@ -738,7 +740,7 @@ async function processMessage(message, ctx) {
   if (resume !== null) return void await deliver(ctx, [await cmdResume(resume, ctx)]);
   const move = moveRequest(text, cmd);
   if (move !== null) return void await deliver(ctx, [await previewMove(move, ctx, PENDING_KEY)]);
-  if (!ctx.ai && !cmd && /^(?:evet|onayla|onayliyorum|hayir|vazgec|vazgectim|iptal|girdim|girmedim|gittim|gitmedim|katildim|katilmadim|sorma|bir daha sorma|artik sorma)\b/.test(plain(text))) {
+  if (!ctx.ai && !cmd && /^(?:evet|onayla|onayliyorum|hayir|vazgec|vazgectim|iptal|girdim|girmedim|gittim|gitmedim|katildim|katilmadim|sorma|bir daha sorma|artik sorma|odedim|odemedim|odendi|henuz odemedim|daha odemedim)\b/.test(plain(text))) {
     const reply = await resolvePending(text, ctx, c => runCommand(c, ctx), true);
     if (reply !== null) return void await deliver(ctx, [reply]);
   }
@@ -1083,6 +1085,7 @@ export default {
       crawlTram(c).catch((err) => console.error("tramvay taraması çalışmadı", err?.message)),
       checkCikis(c).catch((err) => console.error("çıkış uyarısı çalışmadı", err?.message)),
       checkYoklama(c).catch((err) => console.error("ders sonu yoklaması çalışmadı", err?.message)),
+      checkOdeme(c).catch((err) => console.error("düzenli ödeme kontrolü çalışmadı", err?.message)),
       weeklyBackup({ ...c, reminders: () => listReminders(c.kv) }).catch((err) => console.error("haftalık yedek gitmedi", err?.message)),
       checkNotifications(c).catch(() => console.error("Bildirim iş akışı kontrol edilemedi.")),
       // c.send panele yazar; bu uyarı panele bakmayan kişi için, doğrudan Telegram'a gider
