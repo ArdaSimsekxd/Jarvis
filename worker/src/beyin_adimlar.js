@@ -179,7 +179,7 @@ export function toSteps(actions, nowMs, message = "") {
       steps.push({ type: "run", command: "ani", args: day !== null ? dateKey(day) : last ? "son" : "" });
     } else if (a.ad === "jarvis_durumu") {
       steps.push({ type: "run", command: "durum", args: "" });
-    } else if (["devamsizlik", "harcama", "cikis"].includes(a.ad)) {   // yalnız kurtarmadan gelir, ACTIONS'ta yok
+    } else if (["devamsizlik", "harcama", "cikis", "odeme"].includes(a.ad)) {   // yalnız kurtarmadan gelir, ACTIONS'ta yok
       steps.push({ type: "run", read: true, command: a.ad, args: a.ad === "harcama" && plain(a.metin ?? "") === "ay gecen" ? "ay gecen" : "" });
     } else if (a.ad === "final") {
       const code = plain(a.metin ?? "");

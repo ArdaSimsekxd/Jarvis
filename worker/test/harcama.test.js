@@ -105,6 +105,13 @@ test("harcama: yönelme eki ünsüz yumuşamasıyla köke döner", () => {
   const stems = { "yemeğe": "yemek", "kitaba": "kitap", "ilaca": "ilaç", "simide": "simit", "kahveye": "kahve", "çaya": "çay", "suya": "su", "markete": "market", "Spotify'a": "spotify" };
   for (const [word, stem] of Object.entries(stems)) assert.equal(dativeStem(word), stem, word);
   assert.equal(dativeStem("market"), null);
+  // Ünlü uyumu tutmayan ya da yalın kalan adlar yönelme sanılmaz: "kira" -> "kir", "kahve" -> "kahv" olmaz
+  for (const w of ["kira", "kahve", "pizza", "fatura", "sigorta"]) assert.equal(dativeStem(w), null, w);
+});
+
+test("harcama: yalın kategorili kayıt cümlesi adı bozmadan yazılır", () => {
+  const cases = { "5000 TL kira ödedim": "5000 kira", "50 TL kahve harcadım": "50 kahve", "300 TL fatura ödedim": "300 fatura", "okula 20 TL verdim": "20 okul" };
+  for (const [text, args] of Object.entries(cases)) assert.equal(harcamaRequest(text), args, text);
 });
 
 test("harcama: açık cümleler komuta çevrilir", () => {

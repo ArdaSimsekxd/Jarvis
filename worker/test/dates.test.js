@@ -290,3 +290,15 @@ test("bulunan tarihler: eski notlardan saat okunur, panelde yalnızca hatırlat�
   assert.deepEqual([first.text, first.source, first.allDay], ["EE452 ara sınavı: Cuma 27.11 10:30", "mail · Hoca", false]);
   assert.deepEqual(dateSuggestions(notes, [{ at: NOW + 86400000, ev: 4 }], NOW).map((d) => d.id), [5], "hatırlatması kurulu olan çıkmaz");
 });
+
+test("tarih teklifi akşamki ödeme ya da ders sorusunun üstüne yazılmaz", async () => {
+  for (const pending of [{ odeme: { id: 1, ay: "2026-11" } }, { yoklama: { code: "MATH101", day: "2026-11-14" } }]) {
+    const ctx = fakeCtx([JSON.stringify({ olaylar: [{ ne: "Staj fuarı", tarih: "2026-12-02", saat: "13:00" }] })]);
+    await ctx.kv.put(PENDING_KEY, JSON.stringify(pending));
+    await ctx.kv.put(MAIL_KEY, JSON.stringify({ mails: [{ uid: 7, from: "Kariyer", subject: "Fuar", at: NOW - 3600000, text: "Staj fuarı 2 Aralık 13:00'te." }] }));
+    assert.equal(await scanDates(ctx), 1);
+    assert.deepEqual(JSON.parse(await ctx.kv.get(PENDING_KEY)), pending, "bekleyen soru duruyor");
+    assert.match(ctx.sent[0], /Staj fuarı/);
+    assert.doesNotMatch(ctx.sent[0], /hatırlatayım mı/, "cevabı beklenmeyen teklif sorulmaz");
+  }
+});

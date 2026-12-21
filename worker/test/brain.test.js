@@ -920,3 +920,12 @@ test("kurtarma: devamsızlık sorusu sohbet modeline komutun verisiyle gider", a
   assert.deepEqual(ctx.sent, ["EE452 için 8 saat hakkın duruyor."]);
   assert.deepEqual(ctx.problems.map((p) => [p.kind, p.detail]), [["rescued", "devamsizlik"]]);
 });
+
+test("kurtarma: bütçe ve düzenli ödeme soruları veriyi okur, ödeme kayıt cümlesi kurtarılmaz", () => {
+  const ad = (text) => rescueAction(text, NOW)?.ad ?? null;
+  assert.equal(ad("bütçem ne durumda?"), "harcama");
+  assert.equal(ad("bu ay ne kadar bütçem kaldı"), "harcama");
+  for (const t of ["ödemelerim neler?", "kira ödemem ne zaman", "faturalarım ödendi mi", "bu ay hangi ödemeler kaldı"]) assert.equal(ad(t), "odeme", t);
+  for (const t of ["kirayı ödedim", "5000 TL kira ödedim", "kiralık ev var mı", "faturayı ödemedim", "ödeme ekle"]) assert.equal(ad(t), null, t);
+  assert.deepEqual(toSteps([{ ad: "odeme" }], fakeCtx()), [{ type: "run", read: true, command: "odeme", args: "" }]);
+});

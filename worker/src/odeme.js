@@ -2,7 +2,7 @@
 // Bir gün önce hatırlatır, o gün 19:00'dan sonra hâlâ ödenmediyse "ödedin mi?" diye sorar; "ödedim" harcamaya yazar.
 // Kayıt tek KV anahtarında (yedeğe girer); hatırlatma işaretleri ayrı, kısa ömürlü anahtarlarda. Yapay zekâ yok, tutar loglanmaz.
 import { PENDING_KEY, dateKey, esc, isQuiet, plain, trParts, trToMs } from "./logic.js";
-import { CAT_WORD, addSpending, fmtTl, parseAmount } from "./harcama.js";
+import { CAT_WORD, HARCAMA_PREFIX, addSpending, fmtTl, loadMonth, parseAmount } from "./harcama.js";
 
 export const ODEME_KEY = "odeme";                 // { next, items: [{ id, ad, kurus, kat, gun, paid: ["YYYY-AA"] }] }
 export const MARK_PREFIX = "odeme:soruldu:";      // + gün:id:once|gun, aynı gün ikinci bildirim gitmez
@@ -31,6 +31,15 @@ export const dueDay = (gun, y, m) => Math.min(gun, lastDay(y, m));
 export function dueKey(item, ym) {
   const [y, m] = ym.split("-").map(Number);
   return `${ym}-${String(dueDay(item.gun, y, m)).padStart(2, "0")}`;
+}
+
+// Ödeme cümleyle ya da /harcama ile zaten yazıldıysa (aynı tutar, kategori ya da ad) ikinci kez yazılmaz, sorulmaz
+async function spentIn(kv, x, months) {
+  for (const ym of new Set(months)) {
+    const s = await loadMonth(kv, `${HARCAMA_PREFIX}${ym}`);
+    if (s.items.some((i) => i.kurus === x.kurus && (i.cat === x.kat || i.cat === x.ad))) return true;
+  }
+  return false;
 }
 
 export async function loadPayments(kv) {
@@ -101,6 +110,11 @@ export async function cmdOdeme(args, ctx) {
     const ym = words[2] ?? now;
     if (ym !== now && ym !== prev) return "Yalnız bu ayın ya da geçen ayın ödemesi işaretlenebilir.";
     if (item.paid.includes(ym)) return `<b>${esc(item.ad)}</b> ${esc(ym)} için zaten ödendi; yeniden yazmadım.`;
+    if (await spentIn(ctx.kv, item, [ym, now])) {
+      item.paid = [...item.paid, ym].sort().slice(-PAID_MONTHS);
+      await save(ctx.kv, s);
+      return `✅ <b>${esc(item.ad)}</b> ${esc(ym)} ödendi. Tutar harcamalarda zaten vardı; yeniden yazmadım.`;
+    }
     const added = await addSpending(ctx.kv, { kurus: item.kurus, cat: item.kat, note: item.ad, day: ctx.now });
     if (added.error) return `Harcamaya yazamadım: ${esc(added.error)}`;
     item.paid = [...item.paid, ym].sort().slice(-PAID_MONTHS);
@@ -128,6 +142,10 @@ export async function checkOdeme(ctx) {
   for (const { x, kind } of jobs) {
     const mark = `${MARK_PREFIX}${today}:${x.id}:${kind}`;
     if (await ctx.kv.get(mark)) continue;
+    if (await spentIn(ctx.kv, x, [kind === "once" ? tm : ym])) {   // harcamaya elle yazılmış: bugün bir daha bakma
+      await ctx.kv.put(mark, "1", { expirationTtl: MARK_TTL });
+      continue;
+    }
     if (kind === "gun" && (await ctx.kv.get(PENDING_KEY))) return { skipped: "başka onay bekliyor" };   // kullanıcının onayını ezme
     const text = kind === "once"
       ? `💳 Yarın <b>${esc(x.ad)}</b> ödemesi: ${fmtTl(x.kurus)}.`
