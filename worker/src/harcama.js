@@ -82,15 +82,20 @@ export const HARCAMA_HELP = [
 const DAY_WORD = /^(dun|bugun|pazartesi|sali|carsamba|persembe|cuma|cumartesi|pazar)$/;
 const SPENT = new Set(["harcadim", "odedim", "verdim"]);   // yalnız olumlu geçmiş: "harcamadım" kayıt açmaz
 const SOFT = { "ğ": "k", "b": "p", "c": "ç", "d": "t" };
+// shortcut: ünlü uyumu bunları ayıramaz (fatur+a gibi okunur); yanlış kök çıkan yaygın bir ad olursa buraya eklenir
+const NOMINATIVE = new Set(["fatura", "sigorta", "pasta", "çorba", "salata", "kola", "bira", "araba", "dondurma"]);
 
 // Yönelme ekli kelimenin kökü: "yemeğe" -> "yemek", "kahveye" -> "kahve", "çaya" -> "çay", "pizza'ya" -> "pizza".
 export function dativeStem(word) {
   const w = String(word ?? "").toLocaleLowerCase("tr");
   const quoted = /^(\p{L}{2,30})'y?[ae]$/u.exec(w);
   if (quoted) return quoted[1];   // özel ad: yumuşama yok
-  const m = /^(\p{L}+)[ae]$/u.exec(w);
-  if (!m) return null;
+  const m = /^(\p{L}+)([ae])$/u.exec(w);
+  if (!m || NOMINATIVE.has(w)) return null;
   let stem = m[1];
+  // Ünlü uyumu: son ünlü kalınsa ek -a, inceyse -e olur; "kira", "kahve" yönelme değil ("kir"e, "kahv"a olurdu)
+  const last = (/[aeıioöuü](?=[^aeıioöuü]*$)/.exec(stem.replace(/y$/, "")) ?? [])[0];
+  if (!last || ("aıou".includes(last) ? "a" : "e") !== m[2]) return null;
   // Ünlüyle biten kök kaynaştırma y'si alır (kahve-ye); "çay, köy" gibi kısa kökte y köke aittir.
   if (/[aeıioöuü]y$/.test(stem) && (stem.length > 3 || stem === "suy")) stem = stem.slice(0, -1);
   else stem = stem.replace(/[ğbcd]$/, (c) => SOFT[c]);
@@ -118,7 +123,7 @@ export function harcamaRequest(text) {
   if (amount == null || parseAmount(amount) == null) return null;
   const cat = words.length === 2 && plain(words[1]) === "icin" && /^\p{L}{2,30}$/u.test(words[0])
     ? words[0].toLocaleLowerCase("tr")
-    : words.length === 1 ? dativeStem(words[0]) : null;
+    : words.length === 1 ? dativeStem(words[0]) ?? (/^\p{L}{2,30}$/u.test(words[0]) ? words[0].toLocaleLowerCase("tr") : null) : null;   // "5000 TL kira ödedim"
   if (!cat || DAY_WORD.test(plain(cat))) return null;   // gün adı kategori olursa komut onu gün sanar
   return `${day ? day + " " : ""}${amount} ${cat}`;
 }

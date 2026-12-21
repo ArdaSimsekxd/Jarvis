@@ -223,8 +223,8 @@ export async function processItem(item, ctx) {
     lines.push(`• <b>${esc(ev.what)}</b>: ${esc(whenText(ev))}${note ? "" : " (hafıza dolu olduğu için kaydedemedim)"}`);
   }
   // Komut ya da panel yerine soru: sıradaki "evet" hatırlatmaları kurar (brain.js resolvePending)
-  const offer = ids.length ? `\n\n${ids.length > 1 ? "Bunları" : "Bunu"} hatırlatayım mı? <b>Evet</b> dersen 3 gün, 1 gün ve 2 saat önce haber veririm.` : "";
-  if (ids.length) await offerReminders(ctx, ids);
+  const offered = ids.length > 0 && (await offerReminders(ctx, ids));
+  const offer = offered ? `\n\n${ids.length > 1 ? "Bunları" : "Bunu"} hatırlatayım mı? <b>Evet</b> dersen 3 gün, 1 gün ve 2 saat önce haber veririm.` : "";
   const head = item.source === "mail" ? "📅 <b>Mailde tarih buldum</b>" : "📅 <b>Duyuruda tarih buldum</b>";
   await ctx.send(`${head}\n<i>${esc(source.slice(0, 200))}</i>\n\n${lines.join("\n")}${offer}`);
   return events.length;
@@ -232,11 +232,16 @@ export async function processItem(item, ctx) {
 
 // Bulunan tarihlerin hatırlatma teklifi onay bekleyen iş olarak yazılır; "evet" denince /tarihler hatirlat çalışır.
 // Mesaj geç okunabilir: teklif 12 saat bekler (başka bir şey yazılınca düşer, silme onaylarındaki gibi).
+// Akşamki ödeme ya da ders sorusu beklerken teklif yazılmaz: onun "ödedim"/"girmedim" cevabı boşa gitmesin. Yazıldıysa true.
 async function offerReminders(ctx, ids) {
   try {
+    const pending = JSON.parse((await ctx.kv.get(PENDING_KEY)) ?? "null");
+    if (pending?.odeme || pending?.yoklama) return false;
     await ctx.kv.put(PENDING_KEY, JSON.stringify({ command: "tarihler", args: `hatirlat ${ids.join(" ")}` }), { expirationTtl: OFFER_TTL });
+    return true;
   } catch (err) {
     console.error("hatırlatma teklifi kaydedilemedi", err?.message);
+    return false;
   }
 }
 

@@ -128,3 +128,21 @@ test("ödeme: yardımda, komut menüsünde ve README'de", () => {
   assert.match(readFileSync(new URL("scripts/deploy_worker.sh", root), "utf8"), /"command":"odeme"/);
   assert.match(readFileSync(new URL("README.md", root), "utf8"), /`\/odeme ekle kira 5000 1`/);
 });
+
+test("ödeme: harcamaya elle yazılmış kira ikinci kez yazılmaz, hatırlatılmaz, sorulmaz", async () => {
+  const init = () => ({ [ODEME_KEY]: JSON.stringify({ next: 2, items: [{ id: 1, ad: "kira", kurus: 500000, kat: "ev", gun: 5, paid: [] }] }) });
+  const y = make(at(2027, 3, 4, 9, 3), init());
+  await handleMessage({ chat: { id: 1 }, text: "5000 TL kira ödedim" }, y.ctx);   // yapay zekâsız kayıt cümlesi
+  assert.deepEqual(month(y.kv, "2027-03").items.map((i) => [i.kurus, i.cat]), [[500000, "kira"]]);
+  y.ctx.now = at(2027, 3, 4, 10, 2);
+  assert.equal((await checkOdeme(y.ctx)).skipped, "iş yok", "yarınki kira hatırlatılmaz");
+  y.ctx.now = at(2027, 3, 5, 19, 2);
+  assert.equal((await checkOdeme(y.ctx)).skipped, "iş yok", "akşam sorulmaz");
+  assert.equal(y.kv.values.has(PENDING_KEY), false);
+  assert.match(await cmdOdeme("odedim kira", y.ctx), /zaten vardı; yeniden yazmadım/);
+  assert.equal(month(y.kv, "2027-03").items.length, 1);
+  assert.deepEqual(saved(y.kv).items[0].paid, ["2027-03"]);
+  // Başka tutar ya da kategori eşleşme sayılmaz
+  const z = make(at(2027, 3, 5, 19, 2), { ...init(), "harcama:2027-03": JSON.stringify({ next: 2, items: [{ id: 1, day: "2027-03-01", kurus: 450000, cat: "kira" }] }) });
+  assert.deepEqual(await checkOdeme(z.ctx), { sent: "1:gun" });
+});

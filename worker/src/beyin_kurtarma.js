@@ -53,13 +53,17 @@ const ASKS = /(goster|listele|\bliste|\bneler\b|\bne var\b|\bvar mi\b|ne durumda
 const CHANGES = /\b(ekle|sil|iptal|kaldir|bitir|bitti|kaydet|ayarla)/;   // bir şeyi değiştirmek isteniyorsa tahmin edilmez
 const RESCUE = [
   { ad: "kota", topic: /\bkota/, not: /(internet|mobil|\bgb\b|\bmb\b|ders|erasmus|kontenjan)/ },   // başka kotalar değil
-  // Planlayıcı bu dört komutu tanımaz (istem büyümesin diye ACTIONS'ta yoklar); serbest okuma sorusu sohbet modeline
+  // Planlayıcı bu beş komutu tanımaz (istem büyümesin diye ACTIONS'ta yoklar); serbest okuma sorusu sohbet modeline
   // veri olmadan gitmesin. Kayıt cümleleri ("girmedim", "150 TL harcadım") kurtarılmaz: model "kaydettim" demesin.
   { ad: "devamsizlik", topic: /(devamsiz|\bdevam hakk|kac (?:saat|ders|kez|kere|hafta) (?:daha )?(?:kacirabil|gelmeyebil|girmeyebil|gitmeyebil|asabil))/,
     ask: /(ne durumda|\bkac|kaldi|goster|listele|var mi|hakk|astim|asar mi|sinir|kacirabil|gelmeyebil|girmeyebil|gitmeyebil)/,
     not: /(\bkota|mesaj|internet|\bgb\b|nedir|neden|nasil hesap|girmedim|gitmedim|katilmadim|kacirdim|gelmedim)/ },
-  { ad: "harcama", topic: /(harcama|harcadim|masraf|\bgider(im|ler)|\bparam\b)/, ask: /(ne kadar|\bkac|goster|listele|nereye|ne durumda|toplam|ozet|\bneler\b|\bne\b)/,
+  { ad: "harcama", topic: /(harcama|harcadim|masraf|\bgider(im|ler)|\bparam\b|\bbutce)/, ask: /(ne kadar|\bkac|goster|listele|nereye|ne durumda|toplam|ozet|\bneler\b|\bne\b)/,
     not: /(\d ?(tl|lira)\b|₺|\bsaat|dakika|zaman|vakit|emek|enerji|harcamadim|odemedim)/ },
+  // Düzenli ödemeler: "ödemelerim neler?", "kira ödemem ne zaman?"; "kirayı ödedim" kayıt cümlesi, kurtarılmaz
+  { ad: "odeme", topic: /(\bodeme(ler|lerim|m|mi|min|si)?\b|\bfatura(lar|larim|m|mi)?\b|\bkira(m|mi|yi)?\b|\babonelik)/,
+    ask: /(ne zaman|\bkac|ne kadar|kaldi|hangi|goster|listele|\bliste|\bneler\b|ne durumda|odendi mi|var mi|yaklasan)/,
+    not: /(\d ?(tl|lira)\b|₺|\bodedim|odemedim|yatirdim|\bev\b ara|kiralik|kirala)/ },
   // /cikis bugünün canlı otobüsüne bakar: başka bir gün sorulduysa tahmin edilmez
   { ad: "cikis", topic: /(cikis saat|cikmam (lazim|gerek)|cikmaliyim|cikayim|ciksam|evden (ne zaman|kacta))/, today: true,
     not: /(cikis yap|ciktim|kapat|\bac\b|uyari|okuldan|dersten|sinavdan|isten|toplanti|evden cik(t|ar))/ },
