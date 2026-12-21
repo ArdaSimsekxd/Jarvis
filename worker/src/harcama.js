@@ -1,12 +1,12 @@
 // Harcama defteri: /harcama ile elle girilen harcamalar. Her ay tek KV anahtarı (harcama:YYYY-AA), tutarlar kuruş
 // cinsinden tam sayı. Yapay zekâ, cron ya da dış istek yok; KV'ye yalnız komut ve panel yazar. Tutarlar loglanmaz.
 // Bütçe ayrı anahtarda (BUTCE_KEY); %80 / %100 uyarısı kayıt cevabında, bir kez (eşik o ayın kaydında: uyari).
-import { dateKey, esc, pastDay, plain, trParts } from "./logic.js";
+import { dateKey, esc, pastDay, plain, trParts, trToMs } from "./logic.js";
 import { unlinkPayment } from "./odeme.js";   // döngülü içe aktarma: yalnız çalışırken kullanılır
 
 export const HARCAMA_PREFIX = "harcama:";   // + "YYYY-AA" -> { next, items: [{ id, day, kurus, cat, note }] }
 const MAX_ITEMS = 500;                      // ay başına
-const MAX_KURUS = 100000 * 100;             // tek kayıtta en fazla 100.000 TL
+export const MAX_KURUS = 100000 * 100;            // tek kayıtta en fazla 100.000 TL
 export const TTL = 400 * 24 * 3600;                // bir yıldan eski aylar kendiliğinden silinir
 const DOT_DAY = /^(0?[1-9]|[12]\d|3[01])[./](0?[1-9]|1[0-2])([./]\d{4})?$/;   // 5.12, 05/12, 5.12.2026
 export const BUTCE_KEY = "butce";   // { aylik?: kuruş, kat?: { <plain kategori>: { ad, kurus } } }; süresiz, yedeğe girer
@@ -199,7 +199,7 @@ export async function monthBudgetLine(kv, nowMs) {
   return budgetLine(budgetView(budget, s, key, nowMs));
 }
 
-async function cmdButce(words, ctx) {
+export async function cmdButce(words, ctx) {
   const budget = await loadBudget(ctx.kv);
   const [a = "", b = ""] = words;
   if (!a) {
@@ -268,13 +268,23 @@ export async function removeSpending(kv, nowMs, id = null) {
   return { gone, s, unpaid };
 }
 
-// Panelin Harcama bölümü: bu ayın toplamı, bütçe, kategori payları ve son 10 kayıt (iki KV get)
-export async function monthSummary(kv, nowMs) {
-  const key = monthKey(nowMs);
+// Panelde gezilebilen aylar: bu ay ve kayıtların saklandığı 12 ay geri (TTL ~13 ay). "YYYY-AA" listesi, yeniden eskiye.
+export function panelMonths(nowMs) {
+  const { y, m } = trParts(nowMs);
+  return Array.from({ length: 13 }, (_, i) => monthKey(trToMs(y, m - i, 1)).slice(HARCAMA_PREFIX.length));
+}
+
+// Panelin Harcama bölümü: ayın toplamı, bütçe, kategori payları ve son 10 kayıt (iki KV get).
+// ym verilirse o ay (panelMonths içinde olmalı); geçmiş ay salt okunur, günlük tutar yok (budgetView yalnız bu ay verir).
+export async function monthSummary(kv, nowMs, ym = null) {
+  const months = panelMonths(nowMs), i = ym ? months.indexOf(ym) : 0;
+  if (i < 0) return null;
+  const key = HARCAMA_PREFIX + months[i];
   const [s, budget] = await Promise.all([loadMonth(kv, key), loadBudget(kv)]);
   const total = sum(s.items), v = budgetView(budget, s, key, nowMs);
   return {
     month: key.slice(HARCAMA_PREFIX.length), total, totalText: fmtTl(total),
+    current: i === 0, prev: months[i + 1] ?? null, next: i > 0 ? months[i - 1] : null,
     // budget: aylık bütçe varsa çubuk ve "kalan · günlük" satırı
     budget: v?.aylik ? { pct: v.pct, text: budgetLine(v), over: v.left < 0 } : null,
     cats: byCategory(s.items).map((c) => {

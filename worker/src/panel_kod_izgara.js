@@ -386,17 +386,28 @@ ${WAKE_DETECTOR}
       box.appendChild(line);
     });
   }
-  // Harcama bölümü: bu ayın toplamı, kategori payları, son kayıtlar ve hızlı ekleme (yalnız bugüne)
-  function loadSpend() {
+  // Harcama bölümü: ayın toplamı, kategori payları, son kayıtlar ve hızlı ekleme (yalnız bugüne).
+  // ‹ › geçmiş 12 aya gider; geçmiş ay salt okunur (form, Sil ve bütçe ayarı yok). Açılınca bu aydan başlar.
+  var spendYm = null;
+  function loadSpend(ym) {
+    if (typeof ym === "string" || ym === null) spendYm = ym;   // delButton gibi argümansız çağrılar ayı korur
     $("spendState").textContent = "";
-    fetch("/panel/harcama", { headers: { Authorization: "Bearer " + key } })
+    fetch("/panel/harcama" + (spendYm ? "?ay=" + encodeURIComponent(spendYm) : ""), { headers: { Authorization: "Bearer " + key } })
       .then(function (res) { if (!res.ok) throw new Error("http"); return res.json(); })
       .then(renderSpend)
       .catch(function () { $("spendState").textContent = "Harcamalar okunamadı, yeniden dener misin?"; });
   }
   function renderSpend(d) {
-    var cats = $("spendCats"), list = $("spendList");
+    var cats = $("spendCats"), list = $("spendList"), cur = d.current !== false;
     $("spendMonth").textContent = d.month || "";
+    $("spendPrev").disabled = !d.prev; $("spendPrev").dataset.ay = d.prev || "";
+    $("spendNext").disabled = !d.next; $("spendNext").dataset.ay = d.next || "";
+    $("spendTotalLab").textContent = cur ? "Bu ay toplam" : "Ay toplamı";
+    $("spendForm").hidden = !cur;
+    $("budgetEdit").hidden = !cur;
+    if (!cur) { $("spendWarn").textContent = ""; closeBudget(); }
+    $("budgetDel").textContent = "";
+    if (cur && d.budget) $("budgetDel").appendChild(delButton("/panel/butce", {}, function () { closeBudget(); loadSpend(); }, "Kaldır"));
     $("spendTotal").textContent = d.totalText || "0 TL";
     var bud = $("spendBudget");
     bud.hidden = !d.budget;
@@ -406,7 +417,7 @@ ${WAKE_DETECTOR}
       $("spendBudgetText").textContent = d.budget.text;
     }
     cats.textContent = ""; list.textContent = "";
-    if (!d.items || !d.items.length) { empty(list, "Bu ay kayıt yok. İlk harcamayı yukarıdan ekleyebilirsin."); return; }
+    if (!d.items || !d.items.length) { empty(list, cur ? "Bu ay kayıt yok. İlk harcamayı yukarıdan ekleyebilirsin." : "Bu ayda kayıt yok."); return; }
     (d.cats || []).forEach(function (c) {
       // Kategori bütçesi varsa çubuk bütçeye göre dolar, yoksa ayın toplamındaki paya göre
       var r = el("div", "spendCat"), bar = el("span", "bar"), fill = el("i"), lim = c.limit != null;
@@ -423,11 +434,32 @@ ${WAKE_DETECTOR}
       var what = el("span");
       what.appendChild(el("span", null, x.text + " · " + x.cat));
       if (x.note) what.appendChild(el("span", "sub", x.note));
-      what.appendChild(delButton("/panel/harcama", { id: x.id }, loadSpend));
+      if (cur) what.appendChild(delButton("/panel/harcama", { id: x.id }, loadSpend));
       ul.appendChild(row(x.day, what));
     });
     list.appendChild(ul);
   }
+  $("spendPrev").addEventListener("click", function () { if (this.dataset.ay) loadSpend(this.dataset.ay); });
+  $("spendNext").addEventListener("click", function () { if (this.dataset.ay) loadSpend(this.dataset.ay); });
+  function closeBudget() { $("budgetForm").hidden = true; $("budgetBtn").setAttribute("aria-expanded", "false"); $("budgetState").textContent = ""; }
+  $("budgetBtn").addEventListener("click", function () {
+    var open = $("budgetForm").hidden;
+    if (!open) return closeBudget();
+    $("budgetForm").hidden = false; $("budgetBtn").setAttribute("aria-expanded", "true"); $("budgetAmount").focus();
+  });
+  $("budgetForm").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var a = $("budgetAmount"), btn = $("budgetForm").querySelector("button[type=submit]");
+    btn.disabled = true; $("budgetState").textContent = "";
+    fetch("/panel/butce", { method: "POST", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify({ tutar: a.value }) })
+      .then(function (res) { return res.json().then(function (r) { return { ok: res.ok, r: r }; }); })
+      .then(function (x) {
+        if (!x.ok) { $("budgetState").textContent = x.r.error || "Kaydedilemedi."; return; }
+        a.value = ""; closeBudget(); loadSpend(); $("spendState").textContent = x.r.text || "";   // loadSpend önce temizler
+      })
+      .catch(function () { $("budgetState").textContent = "Jarvis'e ulaşılamadı, yeniden dener misin?"; })
+      .then(function () { btn.disabled = false; });
+  });
   $("spendForm").addEventListener("submit", function (ev) {
     ev.preventDefault();
     var a = $("spendAmount"), c = $("spendCat"), n = $("spendNote"), btn = $("spendForm").querySelector("button");

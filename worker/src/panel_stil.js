@@ -386,6 +386,16 @@ dialog.assembling {
 .spendBudget .bar { height: 6px; background: var(--line); }
 .spendBudget .bar i { display: block; height: 100%; background: var(--sig); }
 .spendBudget.over .bar i { background: var(--red); }
+.spendNav { display: inline-flex; align-items: center; gap: 8px; margin-left: 10px; vertical-align: middle; }
+.spendNav .mini { min-width: 32px; padding: 4px 8px; }
+.spendNav .mini:disabled { opacity: .3; }
+.budgetEdit { display: grid; gap: 8px; padding: 10px 0 12px; border-bottom: 1px solid var(--line); }
+.budgetEdit[hidden] { display: none; }
+.budgetEdit > .mini { justify-self: start; }
+#budgetForm { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+#budgetForm[hidden] { display: none; }
+.spendForm[hidden] { display: none; }   /* geçmiş ay salt okunur; .spendForm grid'i hidden'ı ezmesin */
+#budgetForm input { flex: 1 1 150px; min-width: 0; }
 .spendBudget .txt { font-variant-numeric: tabular-nums; color: var(--text-2); }
 .spendWarn { white-space: pre-line; color: var(--red); }
 .spendWarn:empty { display: none; }

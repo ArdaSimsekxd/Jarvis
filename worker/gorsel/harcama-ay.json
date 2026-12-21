@@ -1,0 +1,6 @@
+[{"wait":3500,"js":"document.getElementById('spendNow').click(); 1"},
+ {"wait":1800,"shot":"bu-ay"},
+ {"js":"document.getElementById('budgetBtn').click(); 1"},
+ {"wait":600,"shot":"butce-form"},
+ {"js":"document.getElementById('spendPrev').click(); 1"},
+ {"wait":1500,"shot":"gecen-ay"}]

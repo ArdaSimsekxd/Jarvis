@@ -16,7 +16,7 @@ import { PANEL_HTML, PANEL_VERSION } from "./panel_page.js";
 import { cmdDevamsizlik, loadDevam, standing } from "./devam.js";
 import { cmdFinal } from "./final.js";
 import { cmdOdeme, duePayments, loadPayments } from "./odeme.js";
-import { addSpending, fmtTl, monthSummary, parseAmount, removeSpending } from "./harcama.js";
+import { MAX_KURUS, addSpending, cmdButce, fmtTl, monthSummary, parseAmount, removeSpending } from "./harcama.js";
 import { countdownText, examAt, examLabel, upcomingExams } from "./sinav.js";
 import { ICON_180, ICON_512 } from "./app_icons.js";
 import { CLOUD_VOICES, MAX_SPOKEN, sayText } from "./ses.js";
@@ -838,7 +838,11 @@ export async function handlePanel(request, ctx, src) {
   // Harcama bölümü: yalnız açılınca okunur (bu ayın tek anahtarı); ana panelin önbelleğine girmez, notify gerekmez
   if (path === "/panel/harcama") {
     if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
-    if (request.method === "GET") return json(await monthSummary(ctx.kv, ctx.now));
+    if (request.method === "GET") {
+      const ay = new URL(request.url).searchParams.get("ay");
+      const d = await monthSummary(ctx.kv, ctx.now, ay || null);
+      return d ? json(d) : json({ error: "ay" }, 400);   // biçim bozuk, gelecek ya da 12 aydan eski
+    }
     const body = await request.json().catch(() => ({}));
     if (request.method === "POST") {
       const kurus = parseAmount(String(body.tutar ?? "").trim().replace(/\s+/g, ""));
@@ -860,6 +864,15 @@ export async function handlePanel(request, ctx, src) {
       await ctx.pc?.call("notify").catch(() => {});   // ödeme Yaklaşanlar'a geri döner
       return json({ ok: true, text: unpaid.map((ad) => `${ad} ödemesi artık ödenmemiş görünüyor.`).join("\n") });
     }
+  }
+  // Harcama bölümünden aylık bütçe: /harcama butce ile aynı yol (cmdButce). Bütçe buildPanel'de yok: notify gerekmez.
+  if (path === "/panel/butce" && (request.method === "POST" || request.method === "DELETE")) {
+    if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
+    if (request.method === "DELETE") return json({ ok: true, text: replyText(await cmdButce(["sil"], ctx)) });
+    const tutar = String((await request.json().catch(() => ({}))).tutar ?? "").trim().replace(/\s+/g, "");
+    const kurus = parseAmount(tutar);
+    if (kurus == null || kurus <= 0 || kurus > MAX_KURUS) return json({ error: "Bütçe 0'dan büyük ve 100.000 TL'den küçük bir tutar olmalı." }, 400);
+    return json({ ok: true, text: replyText(await cmdButce([tutar], ctx)) });
   }
   // Notlar: bir dersin final hesabı yalnız istenince (en fazla 2 Canvas isteği; not grupları 10 dk önbellekte). Kayıt yok.
   if (path === "/panel/final" && request.method === "POST") {

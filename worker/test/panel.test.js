@@ -20,6 +20,7 @@ function fakeKv(init = {}) {
     values,
     async get(k) { return values.get(k) ?? null; },
     async put(k, v) { values.set(k, v); },
+    async delete(k) { values.delete(k); },
   };
 }
 
@@ -2313,4 +2314,52 @@ test("panel harcama silme: ödemenin harcaması silinince ödeme Yaklaşanlar'a 
   assert.deepEqual(await del.json(), { ok: true, text: "kira ödemesi artık ödenmemiş görünüyor." });
   assert.ok(sent.includes("notify"), "Yaklaşanlar önbelleği tazelenir");
   assert.deepEqual(JSON.parse(await kv.get("odeme")).items[0].paid, []);
+});
+
+test("panel harcama ayları: ‹ › ile 12 ay geri, gelecek ve bozuk ay reddedilir, geçmiş ayda günlük tutar yok", async () => {
+  const { ctx, kv } = dersCtx({ butce: JSON.stringify({ aylik: 300000 }),
+    "harcama:2026-10": JSON.stringify({ next: 2, items: [{ id: 1, day: "2026-10-05", kurus: 12000, cat: "kitap" }] }) });
+  const get = (ay, key = "dogru-anahtar") => handlePanel(req("/panel/harcama" + (ay ? "?ay=" + ay : ""), { key }), ctx, SRC);
+  assert.equal((await get("2026-10", "yanlis")).status, 401);
+  const now = await (await get()).json();
+  assert.deepEqual([now.month, now.current, now.prev, now.next], ["2026-11", true, "2026-10", null]);
+  assert.match(now.budget.text, /günlük/);
+  const past = await (await get("2026-10")).json();
+  assert.deepEqual([past.month, past.current, past.prev, past.next, past.totalText], ["2026-10", false, "2026-09", "2026-11", "120 TL"]);
+  assert.deepEqual(past.items.map((x) => x.cat), ["kitap"]);
+  assert.doesNotMatch(past.budget.text, /günlük/, "geçmiş ayda günlük tutar yok");
+  const oldest = await (await get("2025-11")).json();
+  assert.deepEqual([oldest.prev, oldest.next], [null, "2025-12"], "12 ay öncesi en eski ay");
+  for (const bad of ["2025-10", "2026-12", "2026-13", "abc", "2026-1"]) assert.equal((await get(bad)).status, 400, bad);
+});
+
+test("panel bütçe: aylık bütçe kaydedilir ve kaldırılır, ana panel önbelleği tazelenmez", async () => {
+  const { ctx, kv, sent } = dersCtx();
+  const call = (method, body, key = "dogru-anahtar") => handlePanel(req("/panel/butce", { method, key, body }), ctx, SRC);
+  assert.equal((await call("POST", { tutar: "3000" }, "yanlis")).status, 401);
+  for (const bad of [{ tutar: "abc" }, { tutar: "0" }, { tutar: "200000" }, {}, { tutar: "yemek 100" }]) assert.equal((await call("POST", bad)).status, 400, JSON.stringify(bad));
+  assert.equal(await kv.get("butce"), null);
+  const r = await (await call("POST", { tutar: "3.000" })).json();
+  assert.match(r.text, /^🎯 Aylık bütçe 3\.000 TL/);
+  assert.doesNotMatch(r.text, /</, "düz yazı");
+  assert.equal(JSON.parse(await kv.get("butce")).aylik, 300000);
+  assert.equal((await (await call("DELETE", {})).json()).text, "🗑 Aylık bütçe kaldırıldı.");
+  assert.equal(await kv.get("butce"), null);
+  assert.deepEqual(sent.filter((op) => op === "notify"), [], "bütçe buildPanel'de yok: notify yok");
+});
+
+test("panel harcama sayfası: geçmiş ayda form, Sil ve bütçe ayarı gizlenir; yazılar textContent ile", () => {
+  for (const id of ["spendPrev", "spendNext", "budgetBtn", "budgetForm", "budgetAmount", "budgetEdit", "budgetDel"]) assert.match(PANEL_HTML, new RegExp(`id="${id}"`), id);
+  assert.match(PANEL_HTML, /\$\("spendForm"\)\.hidden = !cur;/);
+  assert.match(PANEL_HTML, /\$\("budgetEdit"\)\.hidden = !cur;/);
+  assert.match(PANEL_HTML, /if \(cur\) what\.appendChild\(delButton\("\/panel\/harcama"/);
+  assert.match(PANEL_HTML, /delButton\("\/panel\/butce"[^\n]*"Kaldır"\)/, "kaldırma iki dokunuşlu");
+  assert.match(PANEL_HTML, /\$\("spendState"\)\.textContent = x\.r\.text/);
+  assert.match(PANEL_HTML, /loadSpend\(null\);   \/\/ her açılışta bu ay/);
+});
+
+test("panel harcama sayfası: gizlenen form ve bütçe alanı CSS'te gerçekten gizlenir", () => {
+  for (const sel of [".spendForm[hidden]", "#budgetForm[hidden]", ".budgetEdit[hidden]"]) {
+    assert.ok(PANEL_HTML.includes(`${sel} { display: none; }`), sel);
+  }
 });
