@@ -843,7 +843,7 @@ export async function handlePanel(request, ctx, src) {
       if (note.length > 80) return json({ error: "Not en fazla 80 karakter olabilir." }, 400);
       const added = await addSpending(ctx.kv, { kurus, cat, note, day: ctx.now });   // panelden yalnız bugüne
       if (added.error) return json({ error: added.error }, 400);
-      return json({ ok: true, id: added.item.id });
+      return json({ ok: true, id: added.item.id, warn: added.warnings });   // düz yazı; sayfa textContent ile gösterir
     }
     if (request.method === "DELETE") {
       const id = Number(body.id);

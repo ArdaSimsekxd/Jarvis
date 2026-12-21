@@ -1,7 +1,7 @@
 import { dateKey, esc, plain, trParts, trToMs } from "./logic.js";
 import { readStudyDay } from "./study_review.js";
 import { getGoal } from "./hedef.js";
-import { fmtTl, weekSpending } from "./harcama.js";
+import { fmtTl, monthBudgetLine, weekSpending } from "./harcama.js";
 
 export function weekRequest(text) {
   return /^(?:jarvis[, ]+)?(?:(?:bu )?haftayi degerlendir(?:elim)?|haftalik (?:ozetimi goster|degerlendirme)|bu hafta nasil gecti)[.!?]*$/
@@ -21,10 +21,11 @@ export async function cmdWeek(ctx) {
   const { y, m, d, wd } = trParts(ctx.now);
   const offset = (wd + 6) % 7;
   const dates = Array.from({ length: offset + 1 }, (_, i) => dateKey(trToMs(y, m, d - offset + i)));
-  const [records, goal, spent] = await Promise.all([
+  const [records, goal, spent, budget] = await Promise.all([
     Promise.allSettled(dates.map(day => readStudyDay(ctx.kv, day))),
     getGoal(ctx).catch(() => undefined),
     weekSpending(ctx.kv, dates).catch(() => undefined),
+    monthBudgetLine(ctx.kv, ctx.now).catch(() => null),
   ]);
   let done = 0, left = 0, unknown = 0, missing = 0, empty = 0;
   for (const record of records) {
@@ -56,6 +57,7 @@ export async function cmdWeek(ctx) {
   // Kayıt yoksa (null) bölüm çıkmaz; okunamazsa (undefined) söylenir.
   if (spent) lines.push("", "💸 <b>Harcama</b>", `Toplam · ${fmtTl(spent.total)}`, `En çok · ${esc(spent.top.cat)} (${fmtTl(spent.top.kurus)})`);
   else if (spent === undefined) lines.push("", "💸 Harcamalara ulaşamadım.");
+  if (budget) lines.push(...(spent ? [] : ["", "💸 <b>Harcama</b>"]), esc(budget));
   const tip = advice(done, left, unknown, dates.length - missing, goalDays, active);
   if (tip) lines.push("", "💡 <b>Gelecek hafta</b>", tip);
   return lines.join("\n");

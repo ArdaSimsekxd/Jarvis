@@ -396,15 +396,24 @@ ${WAKE_DETECTOR}
     var cats = $("spendCats"), list = $("spendList");
     $("spendMonth").textContent = d.month || "";
     $("spendTotal").textContent = d.totalText || "0 TL";
+    var bud = $("spendBudget");
+    bud.hidden = !d.budget;
+    if (d.budget) {
+      bud.classList.toggle("over", !!d.budget.over);
+      $("spendBudgetBar").style.width = Math.max(2, Math.min(100, d.budget.pct)) + "%";
+      $("spendBudgetText").textContent = d.budget.text;
+    }
     cats.textContent = ""; list.textContent = "";
     if (!d.items || !d.items.length) { empty(list, "Bu ay kayıt yok. İlk harcamayı yukarıdan ekleyebilirsin."); return; }
     (d.cats || []).forEach(function (c) {
-      var r = el("div", "spendCat"), bar = el("span", "bar"), fill = el("i");
-      fill.style.width = Math.max(2, Math.min(100, c.pct)) + "%";
+      // Kategori bütçesi varsa çubuk bütçeye göre dolar, yoksa ayın toplamındaki paya göre
+      var r = el("div", "spendCat"), bar = el("span", "bar"), fill = el("i"), lim = c.limit != null;
+      fill.style.width = Math.max(2, Math.min(100, lim ? c.limitPct : c.pct)) + "%";
+      if (lim && c.limitPct >= 100) fill.className = "over";
       bar.appendChild(fill);
       r.appendChild(el("span", "name", c.cat));
       r.appendChild(bar);
-      r.appendChild(el("span", "amt", c.text + " · %" + c.pct));
+      r.appendChild(el("span", "amt", lim ? c.text + " / " + c.limit : c.text + " · %" + c.pct));
       cats.appendChild(r);
     });
     var ul = el("ul", "list");
@@ -420,11 +429,12 @@ ${WAKE_DETECTOR}
   $("spendForm").addEventListener("submit", function (ev) {
     ev.preventDefault();
     var a = $("spendAmount"), c = $("spendCat"), n = $("spendNote"), btn = $("spendForm").querySelector("button");
-    btn.disabled = true; $("spendState").textContent = "";
+    btn.disabled = true; $("spendState").textContent = ""; $("spendWarn").textContent = "";
     fetch("/panel/harcama", { method: "POST", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify({ tutar: a.value, kategori: c.value, not: n.value }) })
       .then(function (res) { return res.json().then(function (r) { return { ok: res.ok, r: r }; }); })
       .then(function (x) {
         if (!x.ok) { $("spendState").textContent = x.r.error || "Eklenemedi."; return; }
+        $("spendWarn").textContent = (x.r.warn || []).join("\n");   // bütçe uyarısı (düz yazı)
         a.value = ""; c.value = ""; n.value = ""; loadSpend(); a.focus();
       })
       .catch(function () { $("spendState").textContent = "Jarvis'e ulaşılamadı, yeniden dener misin?"; })

@@ -382,7 +382,15 @@ dialog.assembling {
 .akform { display: flex; gap: 8px; margin-bottom: 16px; }
 .spendTotal { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 4px 0 14px; border-bottom: 1px solid var(--line); }
 .spendTotal b { font-family: Rajdhani, sans-serif; font-size: 30px; font-weight: 600; }
-.spendCat { display: grid; grid-template-columns: 90px 1fr 128px; align-items: center; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.spendBudget { display: grid; gap: 8px; padding: 12px 0 14px; border-bottom: 1px solid var(--line); }
+.spendBudget .bar { height: 6px; background: var(--line); }
+.spendBudget .bar i { display: block; height: 100%; background: var(--sig); }
+.spendBudget.over .bar i { background: var(--red); }
+.spendBudget .txt { font-variant-numeric: tabular-nums; color: var(--text-2); }
+.spendWarn { white-space: pre-line; color: var(--red); }
+.spendWarn:empty { display: none; }
+.spendCat .bar i.over { background: var(--red); }
+.spendCat { display: grid; grid-template-columns: 90px 1fr 150px; align-items: center; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); }
 .spendCat .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .spendCat .bar { height: 6px; background: var(--line); }
 .spendCat .bar i { display: block; height: 100%; background: var(--sig); }

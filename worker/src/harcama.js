@@ -1,12 +1,16 @@
 // Harcama defteri: /harcama ile elle girilen harcamalar. Her ay tek KV anahtarı (harcama:YYYY-AA), tutarlar kuruş
-// cinsinden tam sayı. Yapay zekâ, cron ya da dış istek yok; KV'ye yalnız komut yazar. Tutarlar loglanmaz.
+// cinsinden tam sayı. Yapay zekâ, cron ya da dış istek yok; KV'ye yalnız komut ve panel yazar. Tutarlar loglanmaz.
+// Bütçe ayrı anahtarda (BUTCE_KEY); %80 / %100 uyarısı kayıt cevabında, bir kez (eşik o ayın kaydında: uyari).
 import { dateKey, esc, pastDay, plain, trParts } from "./logic.js";
 
 export const HARCAMA_PREFIX = "harcama:";   // + "YYYY-AA" -> { next, items: [{ id, day, kurus, cat, note }] }
 const MAX_ITEMS = 500;                      // ay başına
 const MAX_KURUS = 100000 * 100;             // tek kayıtta en fazla 100.000 TL
-export const TTL = 400 * 24 * 3600;
-const DOT_DAY = /^(0?[1-9]|[12]\d|3[01])[./](0?[1-9]|1[0-2])([./]\d{4})?$/;   // 5.12, 05/12, 5.12.2026                // bir yıldan eski aylar kendiliğinden silinir
+export const TTL = 400 * 24 * 3600;                // bir yıldan eski aylar kendiliğinden silinir
+const DOT_DAY = /^(0?[1-9]|[12]\d|3[01])[./](0?[1-9]|1[0-2])([./]\d{4})?$/;   // 5.12, 05/12, 5.12.2026
+export const BUTCE_KEY = "butce";   // { aylik?: kuruş, kat?: { <plain kategori>: { ad, kurus } } }; süresiz, yedeğe girer
+export const MAX_BUDGET_CATS = 20;
+export const CAT_WORD = /^[\p{L}\d]{1,30}$/u;
 
 export const monthKey = (ms) => HARCAMA_PREFIX + dateKey(ms).slice(0, 7);
 
@@ -29,7 +33,11 @@ export function fmtTl(kurus) {
 export async function loadMonth(kv, key) {
   try {
     const s = JSON.parse((await kv.get(key)) ?? "null");
-    if (s && Array.isArray(s.items)) return { next: Number(s.next) || s.items.length + 1, items: s.items.filter((x) => x && Number.isInteger(x.kurus)) };
+    if (s && Array.isArray(s.items)) {
+      const out = { next: Number(s.next) || s.items.length + 1, items: s.items.filter((x) => x && Number.isInteger(x.kurus)) };
+      if (s.uyari && typeof s.uyari === "object") out.uyari = s.uyari;
+      return out;
+    }
   } catch { /* bozuk: boş ay */ }
   return { next: 1, items: [] };
 }
@@ -68,6 +76,7 @@ export const HARCAMA_HELP = [
   "Başka gün: <code>/harcama 120 market dun</code> (ya da <code>pazartesi</code>, <code>5.1</code>, <code>2027-01-05</code>).",
   "<code>/harcama</code> bu ayın özeti · <code>/harcama ay gecen</code> ya da <code>/harcama ay 2026-12</code> başka ay",
   "<code>/harcama sil</code> son kaydı, <code>/harcama sil 12</code> bu aydaki 12 numarayı siler.",
+  "<code>/harcama butce 3000</code> aylık bütçe · <code>/harcama butce yemek 1200</code> kategori bütçesi · <code>/harcama butce</code> durum (%80'de ve aşınca kaydın altında uyarırım)",
 ].join("\n");
 
 const DAY_WORD = /^(dun|bugun|pazartesi|sali|carsamba|persembe|cuma|cumartesi|pazar)$/;
@@ -114,19 +123,129 @@ export function harcamaRequest(text) {
   return `${day ? day + " " : ""}${amount} ${cat}`;
 }
 
+// ---- Bütçe ----
+export async function loadBudget(kv) {
+  const out = { kat: {} };
+  try {
+    const b = JSON.parse((await kv.get(BUTCE_KEY)) ?? "null");
+    if (Number.isInteger(b?.aylik) && b.aylik > 0) out.aylik = b.aylik;
+    for (const [k, v] of Object.entries(b?.kat ?? {})) if (Number.isInteger(v?.kurus) && v.kurus > 0) out.kat[k] = { ad: String(v.ad ?? k), kurus: v.kurus };
+  } catch { /* bozuk: bütçe yok */ }
+  return out;
+}
+const saveBudget = (kv, b) => (b.aylik || Object.keys(b.kat).length ? kv.put(BUTCE_KEY, JSON.stringify(b)) : kv.delete(BUTCE_KEY));
+const level = (spent, limit) => (spent >= limit ? 100 : spent * 5 >= limit * 4 ? 80 : 0);
+
+// Bir eşik aşıldıysa uyarı metni (düz yazı; panel textContent ile gösterir). name: "Aylık bütçe" / "yemek bütçesi"
+function crossed(name, spent, limit, before) {
+  const now = level(spent, limit);
+  if (now <= (before ?? 0)) return { now, line: null };
+  if (now === 100) return { now, line: spent > limit ? `⛔ ${name} ${fmtTl(spent - limit)} aşıldı.` : `⛔ ${name} doldu.` };
+  return { now, line: `⚠️ ${name} %${Math.floor((spent * 100) / limit)} doldu: kalan ${fmtTl(limit - spent)}.` };
+}
+
+// Aylık toplamın ve değişen kategorinin eşiğini günceller (s.uyari). Dönen: yeni aşılan eşiklerin uyarıları.
+// İşaret her seferinde o anki seviyeye çekilir: silme ya da bütçe artışıyla altına inilirse uyarı yeniden gelebilir.
+function settle(s, budget, cat) {
+  const marks = { kat: { ...(s.uyari?.kat ?? {}) } }, lines = [];
+  if (budget.aylik) {
+    const r = crossed("Aylık bütçe", sum(s.items), budget.aylik, s.uyari?.toplam);
+    marks.toplam = r.now;
+    if (r.line) lines.push(r.line);
+  }
+  const k = plain(cat), limit = budget.kat[k];
+  if (limit) {
+    const r = crossed(`${limit.ad} bütçesi`, sum(s.items.filter((x) => plain(x.cat) === k)), limit.kurus, marks.kat[k]);
+    marks.kat[k] = r.now;
+    if (r.line) lines.push(r.line);
+  } else delete marks.kat[k];
+  s.uyari = marks;
+  return lines;
+}
+
+// Ayın kalan günü, bugün dahil
+const daysLeft = (nowMs) => { const { y, m, d } = trParts(nowMs); return new Date(Date.UTC(y, m, 0)).getUTCDate() - d + 1; };
+
+// Özet, panel ve /hafta için bütçe durumu; bütçe yoksa null. daily yalnız bu ay ve kalan varken.
+export function budgetView(budget, s, key, nowMs) {
+  if (!budget.aylik && !Object.keys(budget.kat).length) return null;
+  const out = { kat: {} };
+  if (budget.aylik) {
+    const total = sum(s.items);
+    Object.assign(out, { aylik: budget.aylik, left: budget.aylik - total, pct: Math.floor((total * 100) / budget.aylik) });
+    if (key === monthKey(nowMs) && out.left > 0) out.daily = Math.floor(out.left / daysLeft(nowMs));
+  }
+  for (const [k, v] of Object.entries(budget.kat)) out.kat[k] = { ad: v.ad, kurus: v.kurus, spent: sum(s.items.filter((x) => plain(x.cat) === k)) };
+  return out;
+}
+
+// "Bütçe 3.000 TL · kalan 450 TL · günlük 64,28 TL" ya da "… · 120 TL aşıldı"; aylık bütçe yoksa null
+export function budgetLine(v) {
+  if (!v?.aylik) return null;
+  const tail = v.left < 0 ? `${fmtTl(-v.left)} aşıldı` : `kalan ${fmtTl(v.left)}${v.daily != null ? ` · günlük ${fmtTl(v.daily)}` : ""}`;
+  return `Bütçe ${fmtTl(v.aylik)} · ${tail}`;
+}
+
+// /hafta için: bu ayın bütçe satırı (iki KV get); bütçe yoksa null
+export async function monthBudgetLine(kv, nowMs) {
+  const key = monthKey(nowMs);
+  const [budget, s] = await Promise.all([loadBudget(kv), loadMonth(kv, key)]);
+  return budgetLine(budgetView(budget, s, key, nowMs));
+}
+
+async function cmdButce(words, ctx) {
+  const budget = await loadBudget(ctx.kv);
+  const [a = "", b = ""] = words;
+  if (!a) {
+    const key = monthKey(ctx.now);
+    const v = budgetView(budget, await loadMonth(ctx.kv, key), key, ctx.now);
+    if (!v) return "Bütçe yok. Aylık: <code>/harcama butce 3000</code> · kategori: <code>/harcama butce yemek 1200</code>";
+    const cats = Object.values(v.kat).map((c) => `• ${esc(c.ad)}: ${fmtTl(c.spent)} / ${fmtTl(c.kurus)}`);
+    return ["🎯 <b>Bütçe · bu ay</b>", esc(budgetLine(v) ?? "Aylık bütçe yok."), ...cats, "", "Kaldırmak: <code>/harcama butce sil</code> ya da <code>/harcama butce yemek sil</code>"].join("\n");
+  }
+  if (plain(a) === "sil") {
+    if (!budget.aylik) return "Aylık bütçe zaten yok.";
+    delete budget.aylik;
+    await saveBudget(ctx.kv, budget);
+    return "🗑 Aylık bütçe kaldırıldı.";
+  }
+  const amount = parseAmount(a);
+  if (amount != null && !b) {
+    if (amount <= 0 || amount > MAX_KURUS) return "Bütçe 0'dan büyük ve 100.000 TL'den küçük olmalı.";
+    budget.aylik = amount;
+    await saveBudget(ctx.kv, budget);
+    return `🎯 Aylık bütçe ${fmtTl(amount)}. %80'e gelince ve aşınca kaydın altında söylerim.`;
+  }
+  if (!CAT_WORD.test(a) || !b || words.length > 2) return "Örnek: <code>/harcama butce 3000</code>, <code>/harcama butce yemek 1200</code>, <code>/harcama butce yemek sil</code>";
+  const k = plain(a);
+  if (plain(b) === "sil") {
+    if (!budget.kat[k]) return `<b>${esc(a)}</b> için bütçe yok.`;
+    delete budget.kat[k];
+    await saveBudget(ctx.kv, budget);
+    return `🗑 <b>${esc(a)}</b> bütçesi kaldırıldı.`;
+  }
+  const limit = parseAmount(b);
+  if (limit == null || limit <= 0 || limit > MAX_KURUS) return "Bütçe tutarını sayı olarak yaz (0'dan büyük, 100.000 TL'den küçük).";
+  if (!budget.kat[k] && Object.keys(budget.kat).length >= MAX_BUDGET_CATS) return `En fazla ${MAX_BUDGET_CATS} kategoriye bütçe konabilir.`;
+  budget.kat[k] = { ad: a.toLocaleLowerCase("tr"), kurus: limit };
+  await saveBudget(ctx.kv, budget);
+  return `🎯 <b>${esc(budget.kat[k].ad)}</b> bütçesi ${fmtTl(limit)}.`;
+}
+
 // Ortak kayıt: komut ve panel aynı sınırları kullanır. day: kaydın günü (ms). Dönen: { item, key, s } ya da { error }
 export async function addSpending(kv, { kurus, cat, note = "", day }) {
   if (!Number.isInteger(kurus) || kurus <= 0 || kurus > MAX_KURUS) return { error: "Tutar 0'dan büyük ve 100.000 TL'den küçük olmalı." };
   const key = monthKey(day);
-  const s = await loadMonth(kv, key);
+  const [s, budget] = await Promise.all([loadMonth(kv, key), loadBudget(kv)]);
   if (s.items.length >= MAX_ITEMS) return { error: `Bu ay için ${MAX_ITEMS} kayıt sınırına ulaşıldı.` };
   const item = { id: s.next, day: dateKey(day), kurus, cat: String(cat).slice(0, 30) };
   note = String(note ?? "").trim().slice(0, 80);
   if (note) item.note = note;
   s.items.push(item);
   s.next += 1;
+  const warnings = settle(s, budget, item.cat);
   await saveMonth(kv, key, s);
-  return { item, key, s };
+  return { item, key, s, warnings };
 }
 
 // Bu aydan bir kaydı siler; id yoksa son kaydı. Dönen: { gone, s } ya da { gone: null }
@@ -136,28 +255,36 @@ export async function removeSpending(kv, nowMs, id = null) {
   const idx = id == null ? s.items.length - 1 : s.items.findIndex((x) => x.id === id);
   if (idx < 0) return { gone: null, s };
   const [gone] = s.items.splice(idx, 1);
+  settle(s, await loadBudget(kv), gone.cat);   // eşiğin altına inildiyse uyarı yeniden gelebilir
   await saveMonth(kv, key, s);
   return { gone, s };
 }
 
-// Panelin Harcama bölümü: bu ayın toplamı, kategori payları ve son 10 kayıt (tek KV get)
+// Panelin Harcama bölümü: bu ayın toplamı, bütçe, kategori payları ve son 10 kayıt (iki KV get)
 export async function monthSummary(kv, nowMs) {
   const key = monthKey(nowMs);
-  const s = await loadMonth(kv, key);
-  const total = sum(s.items);
+  const [s, budget] = await Promise.all([loadMonth(kv, key), loadBudget(kv)]);
+  const total = sum(s.items), v = budgetView(budget, s, key, nowMs);
   return {
     month: key.slice(HARCAMA_PREFIX.length), total, totalText: fmtTl(total),
-    cats: byCategory(s.items).map((c) => ({ cat: c.cat, text: fmtTl(c.kurus), pct: total ? Math.round((c.kurus / total) * 100) : 0 })),
+    // budget: aylık bütçe varsa çubuk ve "kalan · günlük" satırı
+    budget: v?.aylik ? { pct: v.pct, text: budgetLine(v), over: v.left < 0 } : null,
+    cats: byCategory(s.items).map((c) => {
+      const lim = v?.kat[plain(c.cat)];
+      return { cat: c.cat, text: fmtTl(c.kurus), pct: total ? Math.round((c.kurus / total) * 100) : 0,
+        ...(lim ? { limit: fmtTl(lim.kurus), limitPct: Math.floor((c.kurus * 100) / lim.kurus) } : {}) };
+    }),
     items: s.items.slice(-10).reverse().map((x) => ({ id: x.id, day: short(x.day), text: fmtTl(x.kurus), cat: x.cat, note: x.note ?? "" })),
   };
 }
 
-function summary(key, s) {
+function summary(key, s, budget, nowMs) {
   const month = key.slice(HARCAMA_PREFIX.length);
-  if (!s.items.length) return `💸 <b>Harcama · ${esc(month)}</b>\nBu ay kayıt yok. Örnek: <code>/harcama 85 yemek</code>`;
-  const cats = byCategory(s.items).map((c) => `• ${esc(c.cat)}: ${fmtTl(c.kurus)}`);
+  const v = budgetView(budget, s, key, nowMs), line = budgetLine(v);
+  if (!s.items.length) return `💸 <b>Harcama · ${esc(month)}</b>\nBu ay kayıt yok. Örnek: <code>/harcama 85 yemek</code>${line ? "\n" + esc(line) : ""}`;
+  const cats = byCategory(s.items).map((c) => `• ${esc(c.cat)}: ${fmtTl(c.kurus)}${v?.kat[plain(c.cat)] ? ` / ${fmtTl(v.kat[plain(c.cat)].kurus)}` : ""}`);
   const last = s.items.slice(-5).reverse().map((x) => `#${x.id} ${short(x.day)} · ${fmtTl(x.kurus)} · ${esc(x.cat)}${x.note ? " · " + esc(x.note) : ""}`);
-  return [`💸 <b>Harcama · ${esc(month)}</b>`, `Toplam: <b>${fmtTl(sum(s.items))}</b>`, "", ...cats, "", "<i>Son kayıtlar</i>", ...last].join("\n");
+  return [`💸 <b>Harcama · ${esc(month)}</b>`, `Toplam: <b>${fmtTl(sum(s.items))}</b>`, ...(line ? [esc(line)] : []), "", ...cats, "", "<i>Son kayıtlar</i>", ...last].join("\n");
 }
 
 export async function cmdHarcama(args, ctx) {
@@ -165,8 +292,9 @@ export async function cmdHarcama(args, ctx) {
   const first = plain(words[0] ?? "");
   const thisMonth = monthKey(ctx.now);
 
-  if (!words.length) return summary(thisMonth, await loadMonth(ctx.kv, thisMonth));
+  if (!words.length) return summary(thisMonth, await loadMonth(ctx.kv, thisMonth), await loadBudget(ctx.kv), ctx.now);
   if (["yardim", "help", "?"].includes(first)) return HARCAMA_HELP;
+  if (first === "butce") return cmdButce(words.slice(1), ctx);
 
   if (first === "ay") {
     const w = plain(words[1] ?? "");
@@ -176,7 +304,7 @@ export async function cmdHarcama(args, ctx) {
     else if (/^\d{4}-\d{2}$/.test(w)) key = HARCAMA_PREFIX + w;
     else if (!w) key = thisMonth;
     if (!key) return "Ayı anlayamadım. Örnek: <code>/harcama ay gecen</code> ya da <code>/harcama ay 2026-12</code>";
-    return summary(key, await loadMonth(ctx.kv, key));
+    return summary(key, await loadMonth(ctx.kv, key), await loadBudget(ctx.kv), ctx.now);
   }
 
   if (first === "sil") {
@@ -214,8 +342,9 @@ export async function cmdHarcama(args, ctx) {
   day ??= pastDay("bugun", ctx.now);
   const added = await addSpending(ctx.kv, { kurus, cat: rest[0], note: rest.slice(1).join(" "), day });
   if (added.error) return added.error;
-  const { item, key, s } = added, note = item.note ?? "";
+  const { item, key, s, warnings } = added, note = item.note ?? "";
   const catTotal = byCategory(s.items).find((c) => plain(c.cat) === plain(item.cat));
   return `✅ #${item.id} ${short(item.day)} · <b>${fmtTl(kurus)}</b> · ${esc(item.cat)}${note ? " · " + esc(note) : ""}\n`
-    + `${esc(key.slice(HARCAMA_PREFIX.length))} toplamı: ${fmtTl(sum(s.items))} (${esc(catTotal.cat)}: ${fmtTl(catTotal.kurus)})`;
+    + `${esc(key.slice(HARCAMA_PREFIX.length))} toplamı: ${fmtTl(sum(s.items))} (${esc(catTotal.cat)}: ${fmtTl(catTotal.kurus)})`
+    + warnings.map((w) => "\n" + esc(w)).join("");
 }
