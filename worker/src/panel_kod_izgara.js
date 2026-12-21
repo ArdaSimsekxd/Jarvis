@@ -255,21 +255,22 @@ ${WAKE_DETECTOR}
   // "Sil": ilk dokunuş "Emin misin?" diye sorar, ikincisi siler ve paneli yeniler (zaten silinmişse de yeniler).
   // Jarvis bir sonuç yazdıysa (fitness iptali) yazma çubuğunun üstünde görünür.
   // after: silince yalnız o bölümü yenilemek için (yoksa bütün panel yenilenir)
-  function delButton(url, body, after) {
-    var b = el("button", "mini", "Sil");
+  function delButton(url, body, after, label, method) {   // iki dokunuşlu düğme; ödeme için "Ödedim" + POST
+    label = label || "Sil";
+    var b = el("button", "mini", label);
     b.type = "button";
     b.addEventListener("click", function () {
       if (!b.classList.contains("warn")) { b.classList.add("warn"); b.textContent = "Emin misin?"; return; }
       b.disabled = true; b.textContent = "…";
-      fetch(url, { method: "DELETE", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify(body) })
+      fetch(url, { method: method || "DELETE", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify(body) })
         .then(function (res) { if (!res.ok && res.status !== 404) throw new Error("http"); return res.json().catch(function () { return {}; }); })
         .then(function (r) { if (r && r.text) note(r.text); (after || load)(); })
-        .catch(function () { b.disabled = false; b.classList.remove("warn"); b.textContent = "Sil"; });
+        .catch(function () { b.disabled = false; b.classList.remove("warn"); b.textContent = label; });
     });
     return b;
   }
   function renderUpcoming(data) {
-    var box = $("upcoming"), ul = el("ul", "list"), kinds = { tarih: "TARİH", hatirlatma: "HATIRLATMA", fitness: "FİTNESS" };
+    var box = $("upcoming"), ul = el("ul", "list"), kinds = { tarih: "TARİH", hatirlatma: "HATIRLATMA", fitness: "FİTNESS", odeme: "ÖDEME" };
     box.textContent = "";
     $("cUpcoming").textContent = "";
     if (!data.upcoming.length) return empty(box, "Yaklaşan bir tarih, hatırlatma ya da randevu yok.");
@@ -281,6 +282,7 @@ ${WAKE_DETECTOR}
       if (u.kind === "hatirlatma" && u.key) w.appendChild(delButton("/panel/reminder", { key: u.key }));
       if (u.kind === "tarih" && u.id) w.appendChild(delButton("/panel/date", { id: u.id }));
       if (u.kind === "fitness" && u.date) w.appendChild(delButton("/panel/fitness", { date: u.date }));   // sitede iptal edilir
+      if (u.kind === "odeme" && u.id) w.appendChild(delButton("/panel/odeme", { id: u.id, ay: u.ay }, null, "Ödedim", "POST"));
       var li = row(dayLabel(u.at), w, u.allDay ? "" : fTime.format(new Date(u.at)) + " · " + left(u.at));
       if (u.mail) sourceMail(li, u.mail);
       ul.appendChild(li);

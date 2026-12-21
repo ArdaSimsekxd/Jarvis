@@ -2274,3 +2274,32 @@ test("panel harcama: sayfa bütçe çubuğunu ve uyarıyı textContent ile yazar
   assert.match(page, /\$\("spendWarn"\)\.textContent = \(x\.r\.warn \|\| \[\]\)\.join/);
   assert.match(page, /\$\("spendBudgetText"\)\.textContent = d\.budget\.text/);
 });
+
+test("panel ödeme: Yaklaşanlar'da görünür, ÖDEDİM komutla aynı kuralla işaretler ve harcamaya yazar", async () => {
+  const odeme = { next: 3, items: [
+    { id: 1, ad: "kira", kurus: 500000, kat: "ev", gun: 25, paid: [] },
+    { id: 2, ad: "telefon", kurus: 30000, kat: "fatura", gun: 10, paid: [] },
+  ] };
+  const { ctx, kv } = dersCtx({ odeme: JSON.stringify(odeme) });
+  const data = await buildPanel(ctx, SRC);
+  const pay = data.upcoming.filter((u) => u.kind === "odeme");
+  assert.deepEqual(pay.map((u) => [u.id, u.ay, u.text, u.allDay]), [
+    [2, "2026-11", "telefon · 300 TL · gecikti", true],
+    [1, "2026-11", "kira · 5.000 TL", true],
+  ]);
+  assert.equal(pay[0].at, trToMs(2026, 11, 22, 12, 0), "geciken bugünün satırında");
+  assert.ok(pay.every((u) => !u.mail), "ödeme aynı numaralı tarih notunun mailine bağlanmaz");
+  const call = (body, key = "dogru-anahtar") => handlePanel(req("/panel/odeme", { method: "POST", key, body }), ctx, SRC);
+  assert.equal((await call({ id: 1, ay: "2026-11" }, "yanlis")).status, 401);
+  for (const bad of [{ id: "x", ay: "2026-11" }, { id: 1, ay: "2026-13" }, { id: 1 }]) assert.equal((await call(bad)).status, 400, JSON.stringify(bad));
+  assert.equal((await call({ id: 9, ay: "2026-11" })).status, 404);
+  const r = await call({ id: 1, ay: "2026-11" });
+  assert.equal(r.status, 200);
+  const { text } = await r.json();
+  assert.match(text, /kira 2026-11 ödendi · 5\.000 TL harcamaya yazıldı/);
+  assert.doesNotMatch(text, /<b>/);
+  assert.deepEqual(JSON.parse(kv.values?.get?.("odeme") ?? (await kv.get("odeme"))).items[0].paid, ["2026-11"]);
+  assert.match(await (await call({ id: 1, ay: "2026-11" })).json().then((x) => x.text), /zaten ödendi/);
+  assert.match(PANEL_HTML, /"Ödedim", "POST"/);
+  assert.match(PANEL_HTML, /odeme: "ÖDEME"/);
+});

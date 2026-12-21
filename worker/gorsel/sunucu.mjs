@@ -27,6 +27,11 @@ values.set("devam", JSON.stringify({ courses: { EE452: { days: [{ day: inDays(-1
   ] }));
   // Bütçe: aylık 3.000 TL; yemek sınıra yakın, kitap aşılmış
   values.set("butce", JSON.stringify({ aylik: 300000, kat: { yemek: { ad: "yemek", kurus: 27000 }, kitap: { ad: "kitap", kurus: 25000 } } }));
+  // Düzenli ödemeler: biri iki gün sonra, biri bu ay günü geçmiş ve ödenmemiş (Yaklaşanlar'da "gecikti")
+  values.set("odeme", JSON.stringify({ next: 3, items: [
+    { id: 1, ad: "kira", kurus: 500000, kat: "ev", gun: Number(inDays(2).slice(8)), paid: [] },
+    { id: 2, ad: "internet", kurus: 40000, kat: "fatura", gun: Number(inDays(-5).slice(8)), paid: [], bas: inDays(-40) },
+  ] }));
 }
 const kv = { async get(k) { return values.get(k) ?? null; }, async put(k, v) { values.set(k, v); }, async delete(k) { values.delete(k); }, async list() { return { keys: [] }; } };
 const store = new Map();

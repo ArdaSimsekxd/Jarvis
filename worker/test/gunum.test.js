@@ -114,3 +114,21 @@ test("şimdi: açık sorular ve komut aynı yanıtı verir, model veya kayıt i�
   assert.equal(nowQuestion("Ne önerirsin?"), null);
   assert.equal(nowQuestion("Şimdi ne yapayım? Yarın fitness al"), null);
 });
+
+test("günüm: bugünkü, yarınki ve geciken düzenli ödeme görünür; ödenen görünmez", async () => {
+  const ctx = make();
+  const base = ctx.kv.get;
+  const odeme = { next: 5, items: [
+    { id: 1, ad: "kira", kurus: 500000, kat: "ev", gun: 31, paid: [] },
+    { id: 2, ad: "internet", kurus: 40000, kat: "fatura", gun: 1, paid: ["2026-12"] },
+    { id: 3, ad: "telefon", kurus: 30000, kat: "fatura", gun: 10, paid: [] },
+    { id: 4, ad: "spor", kurus: 50000, kat: "spor", gun: 20, paid: ["2026-12"] },
+    { id: 5, ad: "dergi", kurus: 9000, kat: "dergi", gun: 5, paid: [], bas: "2026-12-20" },   // eklenmeden önceki gün gecikti sayılmaz
+  ] };
+  ctx.kv = { get: async (k) => (k === "odeme" ? JSON.stringify(odeme) : k.startsWith("harcama:") ? null : base(k)) };
+  const text = await cmdGunum("", ctx);
+  assert.match(text, /💳 telefon · 300 TL · gecikti\n💳 kira · 5\.000 TL · bugün\n💳 internet · 400 TL · yarın/);
+  assert.doesNotMatch(text, /spor|dergi/);
+  ctx.kv = { get: async (k) => (k === "odeme" ? "{bozuk" : base(k)) };
+  assert.doesNotMatch(await cmdGunum("", ctx), /💳/, "bozuk kayıt Günüm'ü bozmaz");
+});

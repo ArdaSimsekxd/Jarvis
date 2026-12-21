@@ -131,7 +131,7 @@ export function parseBackup(text) {
     } else if (name === "duzenli_odemeler") {
       const items = value?.items;
       const ok = (x) => x && Number.isInteger(x.id) && x.id > 0 && Number.isInteger(x.kurus) && x.kurus > 0 && Number.isInteger(x.gun) && x.gun >= 1 && x.gun <= 31
-        && typeof x.ad === "string" && typeof x.kat === "string" && (x.paid == null || (Array.isArray(x.paid) && x.paid.every((m) => /^\d{4}-(0[1-9]|1[0-2])$/.test(m))));
+        && typeof x.ad === "string" && typeof x.kat === "string" && (x.bas == null || /^\d{4}-\d{2}-\d{2}$/.test(x.bas)) && (x.paid == null || (Array.isArray(x.paid) && x.paid.every((m) => /^\d{4}-(0[1-9]|1[0-2])$/.test(m))));
       if (!record(value) || typeof value === "string" || !Array.isArray(items) || items.length > MAX_PAYMENTS || !items.every(ok)) return { error: "Düzenli ödemeler beklenen biçimde değil." };
     } else if (name === "fitness") {
       if (!record(value) || Object.keys(value).join() !== "rules" || !Array.isArray(value.rules)) return { error: "Fitness kaydı beklenen biçimde değil." };
