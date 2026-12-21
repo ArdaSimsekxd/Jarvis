@@ -3,6 +3,7 @@
 // da döner: kestirmeye "Metni Seslendir" eklenirse iPhone onu sesli okur. Yapay zekâ kullanılmaz, kota harcamaz.
 // "Hey Siri, Jarvis": /kestirme/sor bağlantısı Siri'nin yazıya çevirdiği soruyu alır, Jarvis'in cevabını düz yazı döndürür.
 import { loadItems } from "./aklimda.js";
+import { SCHOOL_DAY_KEY } from "./devam.js";
 import { personaOn } from "./brain.js";
 import { fitnessBookings, loadState } from "./fitness.js";
 import { DAY_FROM, currentText, daySummary, fetchForecast, markMorningSent, weatherAlerts } from "./hava.js";
@@ -186,6 +187,8 @@ export async function handleKestirme(request, ctx, src) {
   const last = `${LAST_PREFIX}${event}`;
   if (await ctx.kv.get(last)) return reply("");   // az önce yazdı: ikinci alarm ya da konumdaki oynama
   await ctx.kv.put(last, String(ctx.now), { expirationTtl: COOLDOWN_S });
+  // Ders sonu yoklaması için: bekleme anahtarı 2 saatte silinir, okula varış günü 2 gün durur
+  if (event === "okul") await ctx.kv.put(SCHOOL_DAY_KEY, String(ctx.now), { expirationTtl: 2 * 24 * 3600 });
   const d = await gather(ctx, src, event);
   const html = BUILD[event](d);
   const delivered = await ctx.send(html);

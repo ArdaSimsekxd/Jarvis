@@ -28,7 +28,7 @@ import { busIntent, busLocation, cmdOtobus, crawlBus } from "./bus.js";
 import { cmdTramvay, crawlTram } from "./tram.js";
 import { checkCikis, cikisRequest, cmdCikis } from "./cikis.js";
 import { cmdFinal, finalRequest } from "./final.js";
-import { cmdDevamsizlik, devamRequest } from "./devam.js";
+import { checkYoklama, cmdDevamsizlik, devamRequest } from "./devam.js";
 import { cmdHarcama, harcamaRequest } from "./harcama.js";
 import { MAX_RESTORE_BYTES, cmdYedek, isBackupFile, previewRestore, weeklyBackup } from "./yedek.js";
 import { selfCheck } from "./saglik.js";
@@ -738,7 +738,7 @@ async function processMessage(message, ctx) {
   if (resume !== null) return void await deliver(ctx, [await cmdResume(resume, ctx)]);
   const move = moveRequest(text, cmd);
   if (move !== null) return void await deliver(ctx, [await previewMove(move, ctx, PENDING_KEY)]);
-  if (!ctx.ai && !cmd && /^(?:evet|onayla|onayliyorum|hayir|vazgec|vazgectim|iptal)\b/.test(plain(text))) {
+  if (!ctx.ai && !cmd && /^(?:evet|onayla|onayliyorum|hayir|vazgec|vazgectim|iptal|girdim|girmedim|gittim|gitmedim|katildim|katilmadim|sorma|bir daha sorma|artik sorma)\b/.test(plain(text))) {
     const reply = await resolvePending(text, ctx, c => runCommand(c, ctx), true);
     if (reply !== null) return void await deliver(ctx, [reply]);
   }
@@ -1082,6 +1082,7 @@ export default {
       crawlBus(c).catch((err) => console.error("durak taraması çalışmadı", err?.message)),
       crawlTram(c).catch((err) => console.error("tramvay taraması çalışmadı", err?.message)),
       checkCikis(c).catch((err) => console.error("çıkış uyarısı çalışmadı", err?.message)),
+      checkYoklama(c).catch((err) => console.error("ders sonu yoklaması çalışmadı", err?.message)),
       weeklyBackup({ ...c, reminders: () => listReminders(c.kv) }).catch((err) => console.error("haftalık yedek gitmedi", err?.message)),
       checkNotifications(c).catch(() => console.error("Bildirim iş akışı kontrol edilemedi.")),
       // c.send panele yazar; bu uyarı panele bakmayan kişi için, doğrudan Telegram'a gider

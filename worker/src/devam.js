@@ -1,8 +1,15 @@
 // Devamsızlık sayacı: kaçırılan ders saatleri elle girilir, süreler ders programından (DERS_PROGRAMI) gelir.
-// Hak = haftalık ders saati × dönem haftası × sınır yüzdesi. Kayıt yalnız KV'de; yapay zekâ, Canvas ve cron yok.
-import { dateKey, esc, pastDay, plain, trParts } from "./logic.js";
+// Hak = haftalık ders saati × dönem haftası × sınır yüzdesi. Kayıt yalnız KV'de; yapay zekâ ve Canvas yok.
+// Ders sonu yoklaması (açıksa, cron): dersin son bloğu bitince bir kez "girdin mi?" diye sorar; cevap beyin_onay.js'te.
+import { PENDING_KEY, dateKey, esc, isQuiet, lessonsFor, pastDay, plain, trParts } from "./logic.js";
 
-export const DEVAM_KEY = "devam";   // { weeks?, courses: { KOD: { limit?, days: [{ day: "YYYY-AA-GG", hours }] } } }
+export const DEVAM_KEY = "devam";   // { weeks?, yoklama?, courses: { KOD: { limit?, days: [{ day: "YYYY-AA-GG", hours }] } } }
+export const ASKED_PREFIX = "devam:soruldu:";      // + gün:KOD, aynı gün aynı derse ikinci soru gitmez
+export const SCHOOL_DAY_KEY = "kestirme:okul:gun"; // son "okula vardım" anı (kestirme.js yazar; 2 saatlik bekleme anahtarından uzun durur)
+export const ASK_FROM_MIN = 15;
+export const ASK_UNTIL_MIN = 45;
+export const YOKLAMA_TTL = 2 * 3600;               // cevap bekleme süresi
+const MARK_TTL = 2 * 24 * 3600;
 export const DEFAULT_WEEKS = 14;
 export const DEFAULT_LIMIT = 30;
 
@@ -13,6 +20,7 @@ export const DEVAM_HELP = [
   "<code>/devamsizlik XX101 1</code> yalnız 1 saatini kaçırdım · <code>/devamsizlik XX101 dun</code> başka gün",
   "<code>/devamsizlik XX101 sil</code> son kaydı geri al · <code>sil 2027-01-05</code> o günü",
   "<code>/devamsizlik XX101 sinir 20</code> o dersin sınırı (%) · <code>/devamsizlik donem 14</code> dönem haftası",
+  "<code>/devamsizlik yoklama ac</code> ders bitince \"girdin mi?\" diye sorayım (<code>kapat</code> ile ya da soruya <b>sorma</b> diyerek kapanır)",
 ].join("\n");
 
 const norm = (s) => plain(s).replace(/[^a-z0-9]/g, "");
@@ -107,6 +115,16 @@ export async function cmdDevamsizlik(args, ctx) {
   }
   const first = plain(words[0]);
   if (["yardim", "help"].includes(first)) return DEVAM_HELP;
+  if (first === "yoklama") {
+    const w = plain(words[1] ?? "");
+    if (["ac", "acik"].includes(w)) state.yoklama = true;
+    else if (["kapat", "kapali"].includes(w)) state.yoklama = false;
+    else return `Ders sonu yoklaması ${state.yoklama ? "açık" : "kapalı"}. ${state.yoklama ? "Kapatmak: <code>/devamsizlik yoklama kapat</code>" : "Açmak: <code>/devamsizlik yoklama ac</code>"}`;
+    await save();
+    return state.yoklama
+      ? `🗓 Ders sonu yoklaması açık: bir ders bitince ${ASK_FROM_MIN} dakika sonra "girdin mi?" diye sorarım. O gün okula vardığın kestirmeden biliniyorsa sormam.`
+      : "🗓 Ders sonu yoklaması kapalı; artık sormam.";
+  }
   if (first === "donem") {
     const n = Number(words[1]);
     if (!Number.isInteger(n) || n < 1 || n > 30) return "Dönem kaç hafta? Örnek: <code>/devamsizlik donem 14</code>";
@@ -168,4 +186,31 @@ export async function cmdDevamsizlik(args, ctx) {
   await save();
   const s = standing(state, schedule, code);
   return [`🗓 <b>${esc(code)}</b> ${esc(key)}: ${hours} saat devamsızlık kaydedildi.`, line(code, s), warning(s), s.defaults ? DEFAULT_NOTE : ""].filter(Boolean).join("\n");
+}
+
+// Cron: yoklama açıksa, bugün son bloğu 15–45 dakika önce biten ders için bir kez sorar. Pencere dışında KV'ye hiç gitmez.
+// Döndürdüğü nesne yalnız testler içindir.
+export async function checkYoklama(ctx) {
+  if (trParts(ctx.now).mm % 10 === 0) return { skipped: "otobüs taraması turu" };   // crawlBus bu turda alt istek harcıyor
+  if (isQuiet(ctx.now)) return { skipped: "sessiz saat" };
+  const last = {};
+  for (const l of lessonsFor(ctx.schedule, ctx.now)) if (!last[l.code] || l.endMs > last[l.code].endMs) last[l.code] = l;
+  const due = Object.values(last).filter((l) => ctx.now - l.endMs >= ASK_FROM_MIN * 60000 && ctx.now - l.endMs < ASK_UNTIL_MIN * 60000)
+    .sort((a, b) => a.endMs - b.endMs)[0];
+  if (!due) return { skipped: "pencere yok" };
+  const day = dateKey(ctx.now), mark = `${ASKED_PREFIX}${day}:${due.code}`;
+  const [state, asked, school, pending] = await Promise.all([loadDevam(ctx.kv), ctx.kv.get(mark), ctx.kv.get(SCHOOL_DAY_KEY), ctx.kv.get(PENDING_KEY)]);
+  if (state.yoklama !== true) return { skipped: "kapalı" };
+  if (asked) return { skipped: "soruldu" };
+  if (state.courses?.[due.code]?.days?.some((d) => d.day === day)) return { skipped: "kayıtlı" };
+  const at = Number(school) || 0;
+  if (at && dateKey(at) === day && at <= due.endMs) return { skipped: "okulda" };
+  if (pending) return { skipped: "başka onay bekliyor" };   // kullanıcının yarım kalan onayını ezme; sonraki turda yeniden bakılır
+  const text = `📚 <b>${esc(due.code)}</b> bitti. Derse girdin mi? (<b>evet</b> / <b>hayır</b>; bir daha sormamamı istersen <b>sorma</b>)`;
+  if ((await ctx.send(text)) === false) return { skipped: "gönderilemedi" };
+  await Promise.all([
+    ctx.kv.put(mark, "1", { expirationTtl: MARK_TTL }),
+    ctx.kv.put(PENDING_KEY, JSON.stringify({ yoklama: { code: due.code, day } }), { expirationTtl: YOKLAMA_TTL }),
+  ]);
+  return { sent: due.code };
 }

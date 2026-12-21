@@ -119,3 +119,77 @@ test("devamsızlık: derse özel soru kayıt yazmaz, olumsuz cümle yazar", asyn
 test("devamsızlık: dört haneli ders kodu cümleyle de kaydedilir", () => {
   assert.equal(devamRequest("MATH1010 dersine girmedim"), "math1010");
 });
+
+// ---- Ders sonu yoklaması ----
+// Çarşamba 13:00-13:50 XX101 ve 14:00-15:50 YY202
+import { ASKED_PREFIX, SCHOOL_DAY_KEY, checkYoklama } from "../src/devam.js";
+import { PENDING_KEY } from "../src/logic.js";
+const W = (hh, mm) => trToMs(2027, 1, 6, hh, mm);
+function yoklamaCtx(now, init = { [DEVAM_KEY]: JSON.stringify({ yoklama: true, courses: {} }) }) {
+  const kv = fakeKv(init), sent = [];
+  return { kv, sent, ctx: { now, kv, schedule, chatId: 1, send: async (t) => { sent.push(t); return true; } } };
+}
+
+test("yoklama: varsayılan kapalı; açıkken ders bitiminden 15–45 dk sonra bir kez sorar", async () => {
+  assert.equal((await checkYoklama(yoklamaCtx(W(14, 6), {}).ctx)).skipped, "kapalı");
+  const { ctx, sent, kv } = yoklamaCtx(W(14, 6));
+  assert.equal((await checkYoklama({ ...ctx, now: W(14, 2) })).skipped, "pencere yok", "15 dakika dolmadı");
+  assert.deepEqual(await checkYoklama(ctx), { sent: "XX101" });
+  assert.match(sent[0], /XX101<\/b> bitti\. Derse girdin mi\?/);
+  assert.deepEqual(JSON.parse(kv.values.get(PENDING_KEY)), { yoklama: { code: "XX101", day: "2027-01-06" } });
+  kv.values.delete(PENDING_KEY);
+  assert.equal((await checkYoklama({ ...ctx, now: W(14, 8) })).skipped, "soruldu");
+  assert.equal((await checkYoklama({ ...ctx, now: W(14, 42) })).skipped, "pencere yok", "45 dakika geçti");
+  assert.equal((await checkYoklama({ ...ctx, now: W(14, 10) })).skipped, "otobüs taraması turu");
+  assert.equal(sent.length, 1);
+  assert.ok(kv.values.has(`${ASKED_PREFIX}2027-01-06:XX101`));
+});
+
+test("yoklama: okula o gün dersten önce varıldıysa, kayıt varsa ya da başka onay bekliyorsa sormaz", async () => {
+  const school = yoklamaCtx(W(14, 6), { [DEVAM_KEY]: JSON.stringify({ yoklama: true, courses: {} }), [SCHOOL_DAY_KEY]: String(W(8, 30)) });
+  assert.equal((await checkYoklama(school.ctx)).skipped, "okulda");
+  const yesterday = yoklamaCtx(W(14, 6), { [DEVAM_KEY]: JSON.stringify({ yoklama: true, courses: {} }), [SCHOOL_DAY_KEY]: String(W(8, 30) - 86400000) });
+  assert.deepEqual(await checkYoklama(yesterday.ctx), { sent: "XX101" }, "dünkü varış sayılmaz");
+  const recorded = yoklamaCtx(W(14, 6), { [DEVAM_KEY]: JSON.stringify({ yoklama: true, courses: { XX101: { days: [{ day: "2027-01-06", hours: 1 }] } } }) });
+  assert.equal((await checkYoklama(recorded.ctx)).skipped, "kayıtlı");
+  const busy = yoklamaCtx(W(14, 6), { [DEVAM_KEY]: JSON.stringify({ yoklama: true, courses: {} }), [PENDING_KEY]: JSON.stringify({ command: "yedek", args: "onayla" }) });
+  assert.equal((await checkYoklama(busy.ctx)).skipped, "başka onay bekliyor");
+  assert.equal(JSON.parse(busy.kv.values.get(PENDING_KEY)).command, "yedek", "kullanıcının onayı ezilmez");
+});
+
+test("yoklama: hayır sorunun gününe yazar (gece yarısından sonra da), evet yazmaz, sorma kapatır; yapay zekâ olmadan", async () => {
+  const ask = async (now) => { const y = yoklamaCtx(W(16, 16)); await checkYoklama(y.ctx); y.ctx.now = now; return y; };
+  const late = await ask(W(23, 59) + 2 * 60000);   // ertesi gün 00:01
+  await handleMessage({ chat: { id: 1 }, text: "Hayır" }, late.ctx);
+  assert.deepEqual(saved(late.ctx).courses.YY202.days, [{ day: "2027-01-06", hours: 2 }]);
+  assert.match(late.sent.at(-1), /YY202<\/b> 2027-01-06: 2 saat devamsızlık kaydedildi/);
+  assert.equal(late.kv.values.has(PENDING_KEY), false);
+  const yes = await ask(W(16, 30));
+  await handleMessage({ chat: { id: 1 }, text: "girdim" }, yes.ctx);
+  assert.equal(yes.sent.at(-1), "Tamam, devamsızlık yazmadım.");
+  assert.deepEqual(saved(yes.ctx).courses, {});
+  const stop = await ask(W(16, 30));
+  await handleMessage({ chat: { id: 1 }, text: "sorma" }, stop.ctx);
+  assert.equal(saved(stop.ctx).yoklama, false);
+  assert.match(stop.sent.at(-1), /yoklaması kapalı/);
+});
+
+test("yoklama: cevap olmayan bir cümle bekleyen soruyu düşürür, sonraki 'hayır' kayıt açmaz", async () => {
+  const { resolvePending } = await import("../src/beyin_onay.js");
+  const y = yoklamaCtx(W(16, 16));
+  await checkYoklama(y.ctx);
+  const run = (c) => cmdDevamsizlik(c.args, y.ctx);
+  assert.equal(await resolvePending("yarın hava nasıl", y.ctx, run), null);
+  assert.equal(y.kv.values.has(PENDING_KEY), false);
+  assert.equal(await resolvePending("hayır", y.ctx, run), null);
+  assert.deepEqual(saved(y.ctx).courses, {});
+});
+
+test("yoklama: ayar komutu açar, kapatır ve durumu söyler", async () => {
+  const c = make();
+  assert.match(await cmdDevamsizlik("yoklama", c), /yoklaması kapalı/);
+  assert.match(await cmdDevamsizlik("yoklama ac", c), /yoklaması açık/);
+  assert.equal(saved(c).yoklama, true);
+  assert.match(await cmdDevamsizlik("yoklama kapat", c), /kapalı/);
+  assert.equal(saved(c).yoklama, false);
+});

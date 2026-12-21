@@ -52,10 +52,19 @@ async function completeTime(message, ctx, run, draft) {
 // Onay bekleyen bir iş varsa ve mesaj "evet"/"hayır" ise sonucu döndürür; yoksa null (mesaj normal işlenir).
 export async function resolvePending(message, ctx, run, moveOnly = false) {
   const pending = await readJson(ctx.kv, PENDING_KEY);
-  if (moveOnly && !pending?.move && pending?.command !== "yedek") return null;   // AI yokken de: randevu taşıma ve yedek onayı
+  if (moveOnly && !pending?.move && !pending?.yoklama && pending?.command !== "yedek") return null;   // AI yokken de: randevu taşıma, yoklama ve yedek onayı
   if (!pending) return null;
   if (pending.timeDraft) return completeTime(message, ctx, run, pending.timeDraft);
   await ctx.kv.delete(PENDING_KEY);   // başka bir şey yazıldıysa da bekleyen iş düşer
+  if (pending.yoklama) {
+    // Ders sonu sorusu: "hayır" devamsızlık yazar (sorunun gününe), "evet" yazmaz, "sorma" yoklamayı kapatır
+    const s = plain(message).replace(/[.!?]+$/, "").trim();
+    const { code, day } = pending.yoklama;
+    if (/^(?:hayir|girmedim|gitmedim|katilmadim)$/.test(s)) return run({ command: "devamsizlik", args: `${code} ${day}` });
+    if (/^(?:evet|girdim|gittim|katildim)$/.test(s)) return "Tamam, devamsızlık yazmadım.";
+    if (/^(?:sorma|bir daha sorma|artik sorma)$/.test(s)) return run({ command: "devamsizlik", args: "yoklama kapat" });
+    return null;
+  }
   if (pending.move) {
     const s = plain(message).replace(/[.!?]+$/, "");
     if (/^(?:evet|onayla|onayliyorum)(?: lutfen)?$/.test(s)) return confirmMove(pending.move, ctx);
