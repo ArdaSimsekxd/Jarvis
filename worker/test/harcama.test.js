@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cmdHarcama, dativeStem, fmtTl, harcamaRequest, monthKey, parseAmount, weekSpending } from "../src/harcama.js";
+import { cmdHarcama, dativeStem, fmtTl, harcamaRequest, monthKey, panelMonths, parseAmount, weekSpending } from "../src/harcama.js";
 import { handleMessage } from "../src/index.js";
 import { cmdWeek } from "../src/hafta.js";
 import { HELP, trToMs } from "../src/logic.js";
@@ -225,4 +225,10 @@ test("bütçe: /hafta harcama bölümüne bütçe satırı ekler, kayıt yokken 
   assert.match(await cmdWeek({ kv, now: NOW }), /💸 <b>Harcama<\/b>\nBütçe 3\.000 TL · kalan 3\.000 TL · günlük 115,38 TL/);
   await cmdHarcama("100 yemek", ctx(kv));
   assert.match(await cmdWeek({ kv, now: NOW }), /En çok · yemek \(100 TL\)\nBütçe 3\.000 TL · kalan 2\.900 TL/);
+});
+
+test("harcama: panel ayları bu aydan 12 ay geriye, yıl geçişiyle", () => {
+  const m = panelMonths(trToMs(2027, 1, 15, 12));
+  assert.equal(m.length, 13);
+  assert.deepEqual([m[0], m[1], m[12]], ["2027-01", "2026-12", "2026-01"]);
 });

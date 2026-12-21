@@ -27,6 +27,11 @@ values.set("devam", JSON.stringify({ courses: { EE452: { days: [{ day: inDays(-1
   ] }));
   // Bütçe: aylık 3.000 TL; yemek sınıra yakın, kitap aşılmış
   values.set("butce", JSON.stringify({ aylik: 300000, kat: { yemek: { ad: "yemek", kurus: 27000 }, kitap: { ad: "kitap", kurus: 25000 } } }));
+  // Geçen ay: ‹ ile bakılan salt okunur ay
+  const last = inDays(-Number(today.slice(8)));   // geçen ayın son günü
+  values.set("harcama:" + last.slice(0, 7), JSON.stringify({ next: 3, items: [
+    { id: 1, day: last, kurus: 210000, cat: "kira" }, { id: 2, day: last, kurus: 98000, cat: "yemek", note: "market" },
+  ] }));
   // Düzenli ödemeler: biri iki gün sonra, biri bu ay günü geçmiş ve ödenmemiş (Yaklaşanlar'da "gecikti")
   values.set("odeme", JSON.stringify({ next: 3, items: [
     { id: 1, ad: "kira", kurus: 500000, kat: "ev", gun: Number(inDays(2).slice(8)), paid: [] },

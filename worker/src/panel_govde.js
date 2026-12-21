@@ -128,9 +128,18 @@ export const PANEL_BODY = String.raw`<div id="gate" class="gate hidden">
           <div id="aklimda"></div>
         </section>
         <section class="panel" id="s-harcama">
-          <h2>Harcama <span class="count" id="spendMonth"></span></h2>
-          <div class="spendTotal"><span class="lab">Bu ay toplam</span><b id="spendTotal">-</b></div>
+          <h2>Harcama <span class="spendNav"><button class="mini" id="spendPrev" type="button" aria-label="Önceki ay">‹</button><span class="count" id="spendMonth"></span><button class="mini" id="spendNext" type="button" aria-label="Sonraki ay">›</button></span></h2>
+          <div class="spendTotal"><span class="lab" id="spendTotalLab">Bu ay toplam</span><b id="spendTotal">-</b></div>
           <div class="spendBudget" id="spendBudget" hidden><span class="bar"><i id="spendBudgetBar"></i></span><span class="txt" id="spendBudgetText"></span></div>
+          <div class="budgetEdit" id="budgetEdit">
+            <button class="mini" id="budgetBtn" type="button" aria-expanded="false" aria-controls="budgetForm">Bütçe</button>
+            <form id="budgetForm" autocomplete="off" hidden>
+              <input type="text" id="budgetAmount" inputmode="decimal" required maxlength="12" placeholder="Aylık bütçe (TL)" aria-label="Aylık bütçe (TL)">
+              <button type="submit">Kaydet</button>
+              <span id="budgetDel"></span>
+            </form>
+            <div class="toast" id="budgetState" role="status"></div>
+          </div>
           <div id="spendCats"></div>
           <form class="spendForm" id="spendForm" autocomplete="off">
             <input type="text" id="spendAmount" inputmode="decimal" required maxlength="12" placeholder="Tutar (TL)" aria-label="Tutar (TL)">
