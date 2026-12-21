@@ -1,0 +1,6 @@
+[{"wait":3500,"js":"document.getElementById('spendNow').click(); 1"},
+ {"wait":1800,"shot":"harcama-dolu"},
+ {"js":"var b=document.querySelector('#spendList .mini'); b && b.click(); b && b.scrollIntoView({block:'center'}); 1"},
+ {"wait":700,"shot":"harcama-onay"},
+ {"js":"var k=location.hash.slice(1); Promise.all([1,2,3,4].map(function(i){return fetch('/panel/harcama',{method:'DELETE',headers:{Authorization:'Bearer '+k,'Content-Type':'application/json'},body:JSON.stringify({id:i})})})).then(function(){history.back(); setTimeout(function(){document.getElementById('spendNow').click()},900)}); 1"},
+ {"wait":3000,"shot":"harcama-bos"}]

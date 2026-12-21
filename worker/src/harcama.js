@@ -113,6 +113,44 @@ export function harcamaRequest(text) {
   return `${day ? day + " " : ""}${amount} ${cat}`;
 }
 
+// Ortak kayıt: komut ve panel aynı sınırları kullanır. day: kaydın günü (ms). Dönen: { item, key, s } ya da { error }
+export async function addSpending(kv, { kurus, cat, note = "", day }) {
+  if (!Number.isInteger(kurus) || kurus <= 0 || kurus > MAX_KURUS) return { error: "Tutar 0'dan büyük ve 100.000 TL'den küçük olmalı." };
+  const key = monthKey(day);
+  const s = await loadMonth(kv, key);
+  if (s.items.length >= MAX_ITEMS) return { error: `Bu ay için ${MAX_ITEMS} kayıt sınırına ulaşıldı.` };
+  const item = { id: s.next, day: dateKey(day), kurus, cat: String(cat).slice(0, 30) };
+  note = String(note ?? "").trim().slice(0, 80);
+  if (note) item.note = note;
+  s.items.push(item);
+  s.next += 1;
+  await saveMonth(kv, key, s);
+  return { item, key, s };
+}
+
+// Bu aydan bir kaydı siler; id yoksa son kaydı. Dönen: { gone, s } ya da { gone: null }
+export async function removeSpending(kv, nowMs, id = null) {
+  const key = monthKey(nowMs);
+  const s = await loadMonth(kv, key);
+  const idx = id == null ? s.items.length - 1 : s.items.findIndex((x) => x.id === id);
+  if (idx < 0) return { gone: null, s };
+  const [gone] = s.items.splice(idx, 1);
+  await saveMonth(kv, key, s);
+  return { gone, s };
+}
+
+// Panelin Harcama bölümü: bu ayın toplamı, kategori payları ve son 10 kayıt (tek KV get)
+export async function monthSummary(kv, nowMs) {
+  const key = monthKey(nowMs);
+  const s = await loadMonth(kv, key);
+  const total = sum(s.items);
+  return {
+    month: key.slice(HARCAMA_PREFIX.length), total, totalText: fmtTl(total),
+    cats: byCategory(s.items).map((c) => ({ cat: c.cat, text: fmtTl(c.kurus), pct: total ? Math.round((c.kurus / total) * 100) : 0 })),
+    items: s.items.slice(-10).reverse().map((x) => ({ id: x.id, day: short(x.day), text: fmtTl(x.kurus), cat: x.cat, note: x.note ?? "" })),
+  };
+}
+
 function summary(key, s) {
   const month = key.slice(HARCAMA_PREFIX.length);
   if (!s.items.length) return `💸 <b>Harcama · ${esc(month)}</b>\nBu ay kayıt yok. Örnek: <code>/harcama 85 yemek</code>`;
@@ -141,12 +179,9 @@ export async function cmdHarcama(args, ctx) {
   }
 
   if (first === "sil") {
-    const s = await loadMonth(ctx.kv, thisMonth);
     if (words[1] && !/^\d+$/.test(words[1])) return "Silmek için kayıt numarası ver: <code>/harcama sil 12</code>";
-    const idx = words[1] ? s.items.findIndex((x) => x.id === Number(words[1])) : s.items.length - 1;
-    if (idx < 0) return words[1] ? `Bu ay #${esc(words[1])} numaralı kayıt yok.` : "Bu ay silinecek kayıt yok.";
-    const [gone] = s.items.splice(idx, 1);
-    await saveMonth(ctx.kv, thisMonth, s);
+    const { gone, s } = await removeSpending(ctx.kv, ctx.now, words[1] ? Number(words[1]) : null);
+    if (!gone) return words[1] ? `Bu ay #${esc(words[1])} numaralı kayıt yok.` : "Bu ay silinecek kayıt yok.";
     return `🗑 #${gone.id} silindi: ${fmtTl(gone.kurus)} · ${esc(gone.cat)}. Bu ay toplam: ${fmtTl(sum(s.items))}`;
   }
 
@@ -172,15 +207,9 @@ export async function cmdHarcama(args, ctx) {
   }
   if (!rest.length) return `Kategori yaz: <code>/harcama ${esc(left[amountAt])} yemek</code>`;
   day ??= pastDay("bugun", ctx.now);
-  const key = monthKey(day);
-  const s = await loadMonth(ctx.kv, key);
-  if (s.items.length >= MAX_ITEMS) return `Bu ay için ${MAX_ITEMS} kayıt sınırına ulaşıldı.`;
-  const item = { id: s.next, day: dateKey(day), kurus, cat: rest[0].slice(0, 30) };
-  const note = rest.slice(1).join(" ").slice(0, 80);
-  if (note) item.note = note;
-  s.items.push(item);
-  s.next += 1;
-  await saveMonth(ctx.kv, key, s);
+  const added = await addSpending(ctx.kv, { kurus, cat: rest[0], note: rest.slice(1).join(" "), day });
+  if (added.error) return added.error;
+  const { item, key, s } = added, note = item.note ?? "";
   const catTotal = byCategory(s.items).find((c) => plain(c.cat) === plain(item.cat));
   return `✅ #${item.id} ${short(item.day)} · <b>${fmtTl(kurus)}</b> · ${esc(item.cat)}${note ? " · " + esc(note) : ""}\n`
     + `${esc(key.slice(HARCAMA_PREFIX.length))} toplamı: ${fmtTl(sum(s.items))} (${esc(catTotal.cat)}: ${fmtTl(catTotal.kurus)})`;
