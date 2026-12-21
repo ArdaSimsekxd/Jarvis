@@ -38,6 +38,7 @@ import { serveProblems } from "./sorunlar.js";
 import { cmdAklimda } from "./aklimda.js";
 import { MAX_ANI_BYTES, aniCaption, aniReminder, cmdAni, loadAni, saveAni, savedText } from "./ani.js";
 import { checkNotifications, checkPushDevices, cmdDurum, lastRun } from "./durum.js";
+import { worldReader } from "./dunya.js";
 import { checkWeather, cmdHava } from "./hava.js";
 import { sendNem } from "./nemlendirici.js";
 import { cmdKestirme, cmdSiri, handleAsk, handleKestirme } from "./kestirme.js";
@@ -986,6 +987,7 @@ function context(env, now = Date.now(), origin = null) {
     } : null,
   };
   ctx.homeworkSnapshot = () => homeworkSnapshot(ctx);
+  ctx.world = worldReader(ctx);   // dünya modeli, çağrı başına bir kez; Canvas yedeği yalnız { canvas: true } ile
   ctx.homework = () => pendingHomework(ctx);   // bekleyen ödevler (inisiyatif): panelin önbelleğinden ya da Canvas'tan
   return ctx;
 }

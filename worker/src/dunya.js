@@ -2,8 +2,7 @@
 // cron ve inisiyatif henüz kendi okumalarını kullanır. Dış ağ isteği (Canvas, hava), KV yazması ve yapay zekâ yok.
 import { CAMPUS_HOURS, onCampus } from "./cikis.js";
 import { DEVAM_KEY, devamRisks, loadDevam } from "./devam.js";
-import { STATE_KEY } from "./fitness.js";
-import { MIN, fitnessPart, freeBlocks } from "./gunum.js";
+import { STATE_KEY, fitnessBookings } from "./fitness.js";
 import { BUTCE_KEY, HARCAMA_PREFIX, budgetView, loadBudget, loadMonth, monthKey } from "./harcama.js";
 import { LAST_PREFIX } from "./kestirme.js";
 import { dateKey, lessonsFor, trParts, trToMs } from "./logic.js";
@@ -12,10 +11,35 @@ import { ODEME_KEY, duePayments } from "./odeme.js";
 import { daysLeft, examAt, examLabel, upcomingExams } from "./sinav.js";
 import { knownHomework } from "./sohbet.js";
 
-const HOUR = 60 * MIN;
+const MIN = 60 * 1000, HOUR = 60 * MIN;
+const PAY_DAYS = 7;                      // panelin Yaklaşanlar penceresi; Günüm kendi gününe süzer
 export const WINDOW_MS = 48 * HOUR;      // siradaki: bu süre içinde başlayanlar ve şu an sürenler
 const EXAM_DAYS = 3;                      // Günüm'ün çalışma bloğunu sınava verdiği süreyle aynı
 const TIMED = ["ders programı", "hatırlatmalar", "fitness", "hafıza"];   // biri eksikse boş vakit bilinemez
+
+// Aralıktaki en az 45 dakikalık bütün boşluklar (events başlangıca göre sıralı). İlk blok studyWindow ile aynı yerde
+// başlar. Bitişi bilinmeyen kayıt (sınav, teslim, hatırlatma) orada da burada da 1 dakika sayılır.
+export function freeBlocks(events, start, end) {
+  const out = [], round = (ms) => Math.ceil(ms / (5 * MIN)) * 5 * MIN;
+  let from = round(start);
+  for (const e of [...events, { at: end }]) {
+    const to = Math.min(e.at, end);
+    if (to - from >= 45 * MIN) out.push({ at: from, end: to });
+    from = Math.max(from, round(e.end ?? e.at + MIN));
+  }
+  return out;
+}
+
+// Fitness kaydından (ham JSON) günün başından itibaren randevular. stale: liste yok, bozuk ya da 2 saatten eski.
+export function fitnessPart(state, booked, now, day, days) {
+  const site = state?.site;
+  const validList = Array.isArray(site?.list) && site.list.every(x =>
+    Number.isFinite(x?.startMs) && Number.isFinite(x.endMs) && x.endMs > x.startMs);
+  const stale = Boolean(booked && (!validList || !Number.isFinite(site.at) || site.at > now || now - site.at > 2 * 3600000));
+  // Devam eden randevular da görünmeli.
+  const list = validList || (!site && Array.isArray(state?.rules) && state.slots) ? fitnessBookings(state, day - 1, days) : [];
+  return { list, stale };
+}
 
 const keyMs = (day) => { const [y, m, d] = day.split("-").map(Number); return trToMs(y, m, d); };
 
@@ -76,7 +100,7 @@ export function worldState(girdi, nowMs) {
 const isObj = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
 const SHAPES = {
   [MEMORY_KEY]: ["hafıza", (x) => Array.isArray(x?.notes)],
-  [STATE_KEY]: ["fitness", (x) => Array.isArray(x?.rules)],
+  [STATE_KEY]: ["fitness", isObj],   // site listesi kuralsız da gelebilir (Günüm ile aynı)
   [DEVAM_KEY]: ["devamsızlık", (x) => isObj(x?.courses)],
   [ODEME_KEY]: ["ödemeler", (x) => Array.isArray(x?.items)],
   [BUTCE_KEY]: ["bütçe", isObj],
@@ -106,8 +130,10 @@ function countingKv(kv, cost, bad) {
   };
 }
 
-// Kaynakları okur ve worldState'i kurar. Ödev yalnız önbellekten (panel ya da son Canvas okuması); hava bu aşamada yok.
-export async function readWorld(ctx) {
+// Kaynakları okur ve worldState'i kurar; hava bu aşamada yok. Ödev varsayılan olarak yalnız önbellekten (panel ya da son
+// Canvas okuması) gelir: dış ağa çıkılmaz. canvas: true yalnız gerçekten isteyen çağıranlar içindir (Günüm): önbellek
+// yoksa homeworkSnapshot Canvas'a gider. Cron ve panel bunu açmamalı.
+export async function readWorld(ctx, { canvas = false } = {}) {
   const now = ctx.now, { y, m, d } = trParts(now), day = trToMs(y, m, d);
   const maliyet = { get: 0, list: 0, onbellek: 0 }, bad = new Set();
   const kv = countingKv(ctx.kv, maliyet, bad);
@@ -120,26 +146,43 @@ export async function readWorld(ctx) {
     safe("hafıza", () => loadMemory(kv), { notes: [] }),
     safe("fitness", async () => JSON.parse((await kv.get(STATE_KEY)) ?? "null"), null),
     safe("devamsızlık", () => loadDevam(kv), { courses: {} }),
-    safe("ödemeler", () => duePayments(kv, now, 2), []),
+    safe("ödemeler", () => duePayments(kv, now, PAY_DAYS), []),
     safe("bütçe", async () => {
       const b = await loadBudget(kv);
       if (!b.aylik && !Object.keys(b.kat).length) return null;   // bütçe yoksa harcama ayı okunmaz
       return budgetView(b, await loadMonth(kv, monthKey(now)), monthKey(now), now);
     }, null),
-    safe("ödevler", () => (cache ? knownHomework({ cache }) : null), null),
+    safe("ödevler", async () => {
+      if (canvas) return ctx.homeworkSnapshot ? ctx.homeworkSnapshot() : { items: await ctx.homework(), missing: 0 };
+      const hit = cache ? await knownHomework({ cache }) : null;
+      return hit && { items: hit.homework, missing: 0, at: hit.at ?? null };
+    }, null),
     safe("konum", async () => Number(await kv.get(`${LAST_PREFIX}okul`)) || 0, 0),
     safe("konum", async () => Number(await kv.get(`${LAST_PREFIX}ev`)) || 0, 0),
   ]);
   const fit = fitnessPart(raw, ctx.booked, now, day, 3);
   if (!Object.keys(ctx.schedule ?? {}).length) bad.add("ders programı");
-  if (!hw) bad.add("ödevler");
+  if (!Array.isArray(hw?.items) || hw.missing) bad.add("ödevler");
+  const odev = Array.isArray(hw?.items) ? hw : null;
+  const near = dateKey(trToMs(y, m, d + 2));   // worldState yalnız 48 saati ister
   if (fit.stale) bad.add("fitness");
   return {
     ...worldState({
-      schedule: ctx.schedule ?? {}, notes: mem.notes, reminders, homework: hw?.homework ?? [], odevAt: hw?.at ?? null,
-      fitness: fit.list, devam, payments, budget, school, home, eksik: [...bad],
+      schedule: ctx.schedule ?? {}, notes: mem.notes, reminders, homework: odev?.items ?? [], odevAt: odev?.at ?? null,
+      fitness: fit.list, devam, payments: payments.filter((x) => x.day <= near), budget, school, home, eksik: [...bad],
     }, now),
+    // Ham kaynaklar: her okuyucu kendi penceresini bunlardan süzer (Günüm 1 gün ödeme, 7 gün sınav)
+    kaynak: { notes: mem.notes, reminders, fitness: fit.list, devam, payments, odev },
     maliyet,
+  };
+}
+
+// Çağrı başına tek okuma: aynı ctx ve seçenekle ikinci çağrı aynı sonucu bekler. Çağrılar arası saklanmaz (bayat veri yok).
+export function worldReader(ctx) {
+  const memo = new Map();
+  return ({ canvas = false } = {}) => {
+    if (!memo.has(canvas)) memo.set(canvas, readWorld(ctx, { canvas }));
+    return memo.get(canvas);
   };
 }
 

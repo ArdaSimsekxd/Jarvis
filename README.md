@@ -253,7 +253,7 @@ Telegram'da Jarvis botuna yazılır:
 | `/islemler` | İşlem geçmişi. `/islemler bugün`, `/islemler son` ve `/islemler hata` filtreleri de var. |
 | `/calisma 1 3` | Akşam listesinden tamamladığın çalışmaların numaralarını gece yarısına kadar yaz. `/calisma hepsi` ve `/calisma hiçbiri` de geçerli. Son yanıtın esas alınır. Ertesi sabah önce o günün teslimlerine, sonra kalan çalışmalara öncelik verilir. Tamamlanan çalışma ertesi sabah tekrar önerilmez. Canvas teslimleri değişmez. Yanıt vermezsen olağan teslim sırası korunur. Takip için mevcut `CLOUDFLARE_API_TOKEN` kullanılır. Takip kayıtları 48 saatte silinir. |
 | `/durum` | Jarvis'in durumu: Canvas/mail kontrolü, sabah özeti ve akşam önizlemesi en son ne zaman çalıştı ve sonucu, yapay zekâ çalışıyor mu, bugünkü kotadan ne kadar harcandı ve kaç mesaj kaldı, bilgisayar bağlı mı, hangi isteğe bağlı anahtarlar girilmemiş. Bir şey ters gidince ilk bakılacak yer. İşleri görmek için `DISPATCH_TOKEN` gerekir |
-| `/durum dunya` | Hata ayıklama: Jarvis'in kaynaklarını birleştiren dünya modelinin özeti (yalnız sayılar, eksik kaynaklar ve okuma maliyeti). Model şimdilik gölge modda, başka hiçbir özelliği etkilemez |
+| `/durum dunya` | Hata ayıklama: Jarvis'in kaynaklarını birleştiren dünya modelinin özeti (yalnız sayılar, eksik kaynaklar ve okuma maliyeti). Model şimdilik yalnız `/gunum` ve `/simdi`yi besler; dış ağa çıkmaz, Günüm dışında Canvas'a gitmez |
 | `/kota` | Bugünkü yapay zekâ kotası: ne kadarı harcandı, kaç mesaj kaldı, ne zaman yenilenir. Kendisi kota harcamaz |
 | `/hava` | Kayseri'de hava: şu an ve günün kalanı, önemli bir durum varsa uyarısı; `/hava yarın`, `/hava cuma` |
 | `/inisiyatif` | Jarvis'in kendiliğinden yazması: durum ve son düşünceleri; `/inisiyatif simdi` hemen bakar, `/inisiyatif kapat` / `ac` |
@@ -565,7 +565,7 @@ worker/src/ani.js             Anı defteri: günde bir fotoğraf (KV), seri, /an
 worker/src/bus.js             Otobüs geliş süreleri, en yakın durak, hattın durağa geliş saatleri (kayseriulasim.com)
 worker/src/cargo.js           Kargo takibi (bağlantı + hatırlatma; anahtar varsa 17TRACK)
 worker/src/durum.js           /durum: işlerin son çalışması (GitHub API), yapay zekâ, bilgisayar, eksik kurulumlar
-worker/src/dunya.js           dünya modeli (gölge modda): konum, sıradaki 48 saat, boş bloklar, sinyaller; yalnız /durum dunya okur
+worker/src/dunya.js           dünya modeli: konum, sıradaki 48 saat, boş bloklar, sinyaller; /durum dunya ve Günüm okur
 worker/src/hava.js            Hava durumu (Open-Meteo): /hava, önemli durumlarda sabah ve akşam uyarısı
 worker/src/nemlendirici.js    Nemlendirici hatırlatması: her gün 09:00 ve 23:00 (salı/cuma +1, çarşamba +2)
 worker/src/kestirme.js        iPhone tetikleyicileri (Kestirmeler): alarm, okula varış, eve varış; "Hey Siri, Jarvis"
