@@ -127,6 +127,20 @@ export const PANEL_BODY = String.raw`<div id="gate" class="gate hidden">
           <div class="toast" id="akState" aria-live="polite"></div>
           <div id="aklimda"></div>
         </section>
+        <section class="panel" id="s-harcama">
+          <h2>Harcama <span class="count" id="spendMonth"></span></h2>
+          <div class="spendTotal"><span class="lab">Bu ay toplam</span><b id="spendTotal">-</b></div>
+          <div id="spendCats"></div>
+          <form class="spendForm" id="spendForm" autocomplete="off">
+            <input type="text" id="spendAmount" inputmode="decimal" required maxlength="12" placeholder="Tutar (TL)" aria-label="Tutar (TL)">
+            <input type="text" id="spendCat" required maxlength="30" placeholder="Kategori" aria-label="Kategori, tek kelime">
+            <input type="text" id="spendNote" maxlength="80" placeholder="Not (isteğe bağlı)" aria-label="Not, isteğe bağlı">
+            <button type="submit">Ekle</button>
+          </form>
+          <div class="toast" id="spendState" role="status"></div>
+          <h3 class="subhead">Son kayıtlar</h3>
+          <div id="spendList"></div>
+        </section>
         <section class="panel" id="s-profile">
           <h2>Hafızam <button type="button" class="mini" id="profileReload">Yenile</button></h2>
           <div id="profileStatus" class="toast" role="status"></div>

@@ -380,6 +380,17 @@ dialog.assembling {
 .resumeBox { padding: 14px; background: var(--cell); border-left: 2px solid var(--sig); margin: 0 0 18px; overflow-wrap: anywhere; }
 .resumeBox .subhead { margin: 0 0 8px; color: var(--sig); }
 .akform { display: flex; gap: 8px; margin-bottom: 16px; }
+.spendTotal { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 4px 0 14px; border-bottom: 1px solid var(--line); }
+.spendTotal b { font-family: Rajdhani, sans-serif; font-size: 30px; font-weight: 600; }
+.spendCat { display: grid; grid-template-columns: 90px 1fr 128px; align-items: center; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.spendCat .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spendCat .bar { height: 6px; background: var(--line); }
+.spendCat .bar i { display: block; height: 100%; background: var(--sig); }
+.spendCat .amt { font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+.spendForm { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 18px 0 6px; }
+.spendForm #spendNote, .spendForm button { grid-column: 1 / -1; }
+@media (min-width: 700px) { .spendForm { grid-template-columns: 110px 1fr 2fr auto; } .spendForm #spendNote, .spendForm button { grid-column: auto; } }
+#spendList .what .mini { display: flex; margin-top: 8px; }
 .akform input { flex: 1 1 auto; }
 #aklimda { border-top: 1px solid var(--line); }
 #aklimda .empty { border-top: 0; }

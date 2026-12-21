@@ -15,6 +15,7 @@ import { cmdFitness, fitnessBookings, loadState } from "./fitness.js";
 import { PANEL_HTML, PANEL_VERSION } from "./panel_page.js";
 import { cmdDevamsizlik, loadDevam, standing } from "./devam.js";
 import { cmdFinal } from "./final.js";
+import { addSpending, monthSummary, parseAmount, removeSpending } from "./harcama.js";
 import { countdownText, examAt, examLabel, upcomingExams } from "./sinav.js";
 import { ICON_180, ICON_512 } from "./app_icons.js";
 import { CLOUD_VOICES, MAX_SPOKEN, sayText } from "./ses.js";
@@ -815,6 +816,29 @@ export async function handlePanel(request, ctx, src) {
     return json({ ok: changed, text: short }, changed ? 200 : 409);
   }
   // Çıkış hesabı yalnız istenince: otobüs gelişleri bu düğmeyle okunur.
+  // Harcama bölümü: yalnız açılınca okunur (bu ayın tek anahtarı); ana panelin önbelleğine girmez, notify gerekmez
+  if (path === "/panel/harcama") {
+    if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
+    if (request.method === "GET") return json(await monthSummary(ctx.kv, ctx.now));
+    const body = await request.json().catch(() => ({}));
+    if (request.method === "POST") {
+      const kurus = parseAmount(String(body.tutar ?? "").trim().replace(/\s+/g, ""));
+      const cat = String(body.kategori ?? "").trim();
+      const note = String(body.not ?? "").trim();
+      if (kurus == null) return json({ error: "Tutarı sayı olarak yaz (örn. 85 ya da 85,50)." }, 400);
+      if (!/^[\p{L}\d]{1,30}$/u.test(cat)) return json({ error: "Kategori tek kelime olmalı (en fazla 30 harf)." }, 400);
+      if (note.length > 80) return json({ error: "Not en fazla 80 karakter olabilir." }, 400);
+      const added = await addSpending(ctx.kv, { kurus, cat, note, day: ctx.now });   // panelden yalnız bugüne
+      if (added.error) return json({ error: added.error }, 400);
+      return json({ ok: true, id: added.item.id });
+    }
+    if (request.method === "DELETE") {
+      const id = Number(body.id);
+      if (!Number.isInteger(id) || id < 1) return json({ error: "kayıt" }, 400);
+      const { gone } = await removeSpending(ctx.kv, ctx.now, id);
+      return gone ? json({ ok: true }) : json({ error: "yok" }, 404);
+    }
+  }
   // Notlar: bir dersin final hesabı yalnız istenince (en fazla 2 Canvas isteği; not grupları 10 dk önbellekte). Kayıt yok.
   if (path === "/panel/final" && request.method === "POST") {
     if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);

@@ -254,7 +254,8 @@ ${WAKE_DETECTOR}
   }
   // "Sil": ilk dokunuş "Emin misin?" diye sorar, ikincisi siler ve paneli yeniler (zaten silinmişse de yeniler).
   // Jarvis bir sonuç yazdıysa (fitness iptali) yazma çubuğunun üstünde görünür.
-  function delButton(url, body) {
+  // after: silince yalnız o bölümü yenilemek için (yoksa bütün panel yenilenir)
+  function delButton(url, body, after) {
     var b = el("button", "mini", "Sil");
     b.type = "button";
     b.addEventListener("click", function () {
@@ -262,7 +263,7 @@ ${WAKE_DETECTOR}
       b.disabled = true; b.textContent = "…";
       fetch(url, { method: "DELETE", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify(body) })
         .then(function (res) { if (!res.ok && res.status !== 404) throw new Error("http"); return res.json().catch(function () { return {}; }); })
-        .then(function (r) { if (r && r.text) note(r.text); load(); })
+        .then(function (r) { if (r && r.text) note(r.text); (after || load)(); })
         .catch(function () { b.disabled = false; b.classList.remove("warn"); b.textContent = "Sil"; });
     });
     return b;
@@ -383,6 +384,52 @@ ${WAKE_DETECTOR}
       box.appendChild(line);
     });
   }
+  // Harcama bölümü: bu ayın toplamı, kategori payları, son kayıtlar ve hızlı ekleme (yalnız bugüne)
+  function loadSpend() {
+    $("spendState").textContent = "";
+    fetch("/panel/harcama", { headers: { Authorization: "Bearer " + key } })
+      .then(function (res) { if (!res.ok) throw new Error("http"); return res.json(); })
+      .then(renderSpend)
+      .catch(function () { $("spendState").textContent = "Harcamalar okunamadı, yeniden dener misin?"; });
+  }
+  function renderSpend(d) {
+    var cats = $("spendCats"), list = $("spendList");
+    $("spendMonth").textContent = d.month || "";
+    $("spendTotal").textContent = d.totalText || "0 TL";
+    cats.textContent = ""; list.textContent = "";
+    if (!d.items || !d.items.length) { empty(list, "Bu ay kayıt yok. İlk harcamayı yukarıdan ekleyebilirsin."); return; }
+    (d.cats || []).forEach(function (c) {
+      var r = el("div", "spendCat"), bar = el("span", "bar"), fill = el("i");
+      fill.style.width = Math.max(2, Math.min(100, c.pct)) + "%";
+      bar.appendChild(fill);
+      r.appendChild(el("span", "name", c.cat));
+      r.appendChild(bar);
+      r.appendChild(el("span", "amt", c.text + " · %" + c.pct));
+      cats.appendChild(r);
+    });
+    var ul = el("ul", "list");
+    d.items.forEach(function (x) {
+      var what = el("span");
+      what.appendChild(el("span", null, x.text + " · " + x.cat));
+      if (x.note) what.appendChild(el("span", "sub", x.note));
+      what.appendChild(delButton("/panel/harcama", { id: x.id }, loadSpend));
+      ul.appendChild(row(x.day, what));
+    });
+    list.appendChild(ul);
+  }
+  $("spendForm").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var a = $("spendAmount"), c = $("spendCat"), n = $("spendNote"), btn = $("spendForm").querySelector("button");
+    btn.disabled = true; $("spendState").textContent = "";
+    fetch("/panel/harcama", { method: "POST", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify({ tutar: a.value, kategori: c.value, not: n.value }) })
+      .then(function (res) { return res.json().then(function (r) { return { ok: res.ok, r: r }; }); })
+      .then(function (x) {
+        if (!x.ok) { $("spendState").textContent = x.r.error || "Eklenemedi."; return; }
+        a.value = ""; c.value = ""; n.value = ""; loadSpend(); a.focus();
+      })
+      .catch(function () { $("spendState").textContent = "Jarvis'e ulaşılamadı, yeniden dener misin?"; })
+      .then(function () { btn.disabled = false; });
+  });
   $("akForm").addEventListener("submit", function (ev) {
     ev.preventDefault();
     var input = $("akInput"), text = input.value.trim();

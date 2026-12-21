@@ -2196,3 +2196,36 @@ test("panel final: panel yüklemesi Canvas'ın final uçlarına sormaz", async (
   await buildPanel(ctx, SRC);
   assert.equal(paths.filter((p) => /assignment_groups|enrollment_state=active/.test(p)).length, 0);
 });
+
+// Harcama bölümü: yalnız açılınca okunur, ekleme ve silme harcama.js'teki ortak işlevlerle
+test("panel harcama: anahtar ve girdiler denetlenir, ekle → listele → sil", async () => {
+  const { ctx, kv, sent } = dersCtx();
+  const call = (method, body, key = "dogru-anahtar") => handlePanel(req("/panel/harcama", { method, key, body }), ctx, SRC);
+  assert.equal((await call("GET", undefined, "yanlis")).status, 401);
+  for (const bad of [{ tutar: "abc", kategori: "yemek" }, { tutar: "0", kategori: "yemek" }, { tutar: "150", kategori: "iki kelime" }, { tutar: "150", kategori: "" }, { tutar: "150", kategori: "yemek", not: "x".repeat(81) }]) {
+    assert.equal((await call("POST", bad)).status, 400, JSON.stringify(bad));
+  }
+  assert.deepEqual((await (await call("GET")).json()).items, []);
+  assert.equal((await call("POST", { tutar: "150,50", kategori: "yemek", not: "dün akşam" })).status, 200);
+  assert.equal((await call("POST", { tutar: "50", kategori: "ulaşım" })).status, 200);
+  const d = await (await call("GET")).json();
+  assert.equal(d.month, "2026-11");
+  assert.equal(d.totalText, "200,50 TL");
+  assert.deepEqual(d.cats.map((c) => [c.cat, c.pct]), [["yemek", 75], ["ulaşım", 25]]);
+  assert.deepEqual(d.items[1], { id: 1, day: "22.11", text: "150,50 TL", cat: "yemek", note: "dün akşam" }, "nottaki 'dün' günü değiştirmez");
+  assert.equal((await call("DELETE", { id: 1 })).status, 200);
+  assert.equal((await call("DELETE", { id: 1 })).status, 404);
+  assert.equal((await call("DELETE", { id: "x" })).status, 400);
+  assert.deepEqual((await (await call("GET")).json()).items.map((x) => x.id), [2]);
+  assert.equal(JSON.parse(kv.values.get("harcama:2026-11")).next, 3);
+  assert.ok(!sent.includes("notify"), "ana panel önbelleği silinmez");
+});
+
+test("panel harcama: panel yüklemesi harcama kaydını okumaz", async () => {
+  const { ctx, kv } = dersCtx({ "harcama:2026-11": JSON.stringify({ next: 2, items: [{ id: 1, day: "2026-11-22", kurus: 100, cat: "çay" }] }) });
+  const reads = [];
+  const get = kv.get.bind(kv);
+  kv.get = async (k) => { reads.push(k); return get(k); };
+  await buildPanel(ctx, SRC);
+  assert.deepEqual(reads.filter((k) => k.startsWith("harcama:")), []);
+});
