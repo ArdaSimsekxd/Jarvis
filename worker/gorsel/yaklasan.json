@@ -1,0 +1,6 @@
+[{"wait":3500,"js":"document.querySelector('[data-go=s-yakin]').click(); 1"},
+ {"wait":1800,"shot":"yaklasan"},
+ {"js":"[...document.querySelectorAll('#upcoming button')].find(b => b.textContent === 'Ödedim').click(); 1"},
+ {"wait":600,"shot":"emin"},
+ {"js":"[...document.querySelectorAll('#upcoming button')].find(b => b.textContent === 'Emin misin?').click(); 1"},
+ {"wait":2500,"shot":"odendi"}]

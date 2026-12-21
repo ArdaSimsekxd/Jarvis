@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { MARK_PREFIX, ODEME_KEY, checkOdeme, cmdOdeme, dueDay, dueKey } from "../src/odeme.js";
+import { MARK_PREFIX, ODEME_KEY, checkOdeme, cmdOdeme, dueDay, dueKey, duePayments } from "../src/odeme.js";
 import { BUTCE_KEY } from "../src/harcama.js";
 import { handleMessage } from "../src/index.js";
 import { HELP, PENDING_KEY, trToMs } from "../src/logic.js";
@@ -32,13 +32,13 @@ test("ödeme: ekle, listele, sil; bozuk girdi ve çift ad reddedilir", async () 
   assert.match(await cmdOdeme("", ctx), /Düzenli ödeme yok/);
   assert.match(await cmdOdeme("ekle kira 5000 1", ctx), /#1 <b>kira<\/b> · 5\.000 TL · her ayın 1\. günü/);
   assert.match(await cmdOdeme("ekle 230 Netflix 31 eglence", ctx), /kısa aylarda ayın son günü/);
-  assert.deepEqual(saved(kv).items[1], { id: 2, ad: "netflix", kurus: 23000, kat: "eglence", gun: 31, paid: [] });
+  assert.deepEqual(saved(kv).items[1], { id: 2, ad: "netflix", kurus: 23000, kat: "eglence", gun: 31, paid: [], bas: "2027-03-10" });
   for (const bad of ["ekle kira 100 2", "ekle su 0 1", "ekle su 50 32", "ekle su 50", "ekle 12 50 3", "ekle su abc 3"]) {
     assert.doesNotMatch(await cmdOdeme(bad, ctx), /💳 #/, bad);
   }
   assert.equal(saved(kv).items.length, 2);
   const list = await cmdOdeme("", ctx);
-  assert.match(list, /1\. <b>kira<\/b> · 5\.000 TL · ayın 1\. günü · ⚠️ ödenmedi/);
+  assert.match(list, /1\. <b>kira<\/b> · 5\.000 TL · ayın 1\. günü · eklenmeden önceydi/, "10 Mart'ta eklenen 1'i ödemesi gecikmiş sayılmaz");
   assert.match(list, /2\. <b>netflix<\/b> · 230 TL · ayın 31\. günü · sıradaki 31\.03/);
   assert.match(await cmdOdeme("sil netflix", ctx), /kaldırıldı/);
   assert.deepEqual(saved(kv).items.map((x) => x.id), [1]);
@@ -145,4 +145,24 @@ test("ödeme: harcamaya elle yazılmış kira ikinci kez yazılmaz, hatırlatıl
   // Başka tutar ya da kategori eşleşme sayılmaz
   const z = make(at(2027, 3, 5, 19, 2), { ...init(), "harcama:2027-03": JSON.stringify({ next: 2, items: [{ id: 1, day: "2027-03-01", kurus: 450000, cat: "kira" }] }) });
   assert.deepEqual(await checkOdeme(z.ctx), { sent: "1:gun" });
+});
+
+test("ödeme: yaklaşanlar ay geçişini, kısa ayı ve gecikeni verir; ödenen ya da harcamada olan düşer", async () => {
+  const items = [
+    { id: 1, ad: "kira", kurus: 500000, kat: "ev", gun: 1, paid: ["2027-03"] },
+    { id: 2, ad: "netflix", kurus: 23000, kat: "eglence", gun: 31, paid: [] },
+    { id: 3, ad: "telefon", kurus: 30000, kat: "fatura", gun: 10, paid: [] },
+    { id: 4, ad: "spor", kurus: 40000, kat: "spor", gun: 12, paid: [] },
+  ];
+  const { ctx } = make(at(2027, 3, 29), { [ODEME_KEY]: JSON.stringify({ next: 5, items }),
+    "harcama:2027-03": JSON.stringify({ next: 2, items: [{ id: 1, day: "2027-03-12", kurus: 40000, cat: "spor" }] }) });
+  const rows = (list) => list.map((x) => [x.id, x.ay, x.day, x.overdue]);
+  assert.deepEqual(rows(await duePayments(ctx.kv, ctx.now, 7)), [
+    [3, "2027-03", "2027-03-10", true],    // bu ay günü geçti, ödenmedi
+    [2, "2027-03", "2027-03-31", false],
+    [1, "2027-04", "2027-04-01", false],   // Mart ödendi; Nisan kirası pencereye girer
+  ]);
+  const feb = rows(await duePayments(ctx.kv, at(2027, 2, 27), 1));
+  assert.deepEqual(feb.at(-1), [2, "2027-02", "2027-02-28", false], "31'i Şubat'ta 28'inde");
+  assert.deepEqual(await duePayments(make(at(2027, 3, 29)).ctx.kv, at(2027, 3, 29), 7), [], "ödeme yoksa boş");
 });

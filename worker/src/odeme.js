@@ -4,7 +4,7 @@
 import { PENDING_KEY, dateKey, esc, isQuiet, plain, trParts, trToMs } from "./logic.js";
 import { CAT_WORD, HARCAMA_PREFIX, addSpending, fmtTl, loadMonth, parseAmount } from "./harcama.js";
 
-export const ODEME_KEY = "odeme";                 // { next, items: [{ id, ad, kurus, kat, gun, paid: ["YYYY-AA"] }] }
+export const ODEME_KEY = "odeme";                 // { next, items: [{ id, ad, kurus, kat, gun, paid: ["YYYY-AA"], bas? }] }
 export const MARK_PREFIX = "odeme:soruldu:";      // + gün:id:once|gun, aynı gün ikinci bildirim gitmez
 export const MAX_PAYMENTS = 20;
 export const REMIND_HOUR = 10;                    // bir gün önceki hatırlatma bu saatten sonra
@@ -34,12 +34,30 @@ export function dueKey(item, ym) {
 }
 
 // Ödeme cümleyle ya da /harcama ile zaten yazıldıysa (aynı tutar, kategori ya da ad) ikinci kez yazılmaz, sorulmaz
+const spent = (s, x) => s.items.some((i) => i.kurus === x.kurus && (i.cat === x.kat || i.cat === x.ad));
 async function spentIn(kv, x, months) {
-  for (const ym of new Set(months)) {
-    const s = await loadMonth(kv, `${HARCAMA_PREFIX}${ym}`);
-    if (s.items.some((i) => i.kurus === x.kurus && (i.cat === x.kat || i.cat === x.ad))) return true;
-  }
+  for (const ym of new Set(months)) if (spent(await loadMonth(kv, `${HARCAMA_PREFIX}${ym}`), x)) return true;
   return false;
+}
+
+// Bugünden itibaren `days` gün içinde günü gelen ve bu ay günü geçmiş, ödenmemiş ödemeler (Günüm, panel Yaklaşanlar).
+// Ödendi işaretli ya da harcamada zaten olanlar düşer. Harcama ayı yalnız aday varken, ay başına bir kez okunur.
+export async function duePayments(kv, nowMs, days) {
+  const s = await loadPayments(kv);
+  if (!s.items.length) return [];
+  const p = trParts(nowMs), today = dateKey(nowMs), endMs = trToMs(p.y, p.m, p.d + days);
+  const end = dateKey(endMs), months = [...new Set([monthOf(nowMs), monthOf(endMs)])];   // days < 28: en fazla iki ay
+  const loaded = new Map(), out = [];
+  for (const x of s.items) {
+    for (const ym of months) {
+      const day = dueKey(x, ym);
+      if (day > end || day < (x.bas ?? "") || x.paid.includes(ym)) continue;
+      if (!loaded.has(ym)) loaded.set(ym, await loadMonth(kv, `${HARCAMA_PREFIX}${ym}`));
+      if (spent(loaded.get(ym), x)) continue;
+      out.push({ id: x.id, ad: x.ad, kurus: x.kurus, ay: ym, day, overdue: day < today });
+    }
+  }
+  return out.sort((a, b) => a.day.localeCompare(b.day) || a.id - b.id);
 }
 
 export async function loadPayments(kv) {
@@ -62,7 +80,7 @@ function listText(s, nowMs) {
   const ym = monthOf(nowMs), today = dateKey(nowMs);
   const lines = s.items.map((x) => {
     const due = dueKey(x, ym), when = `${due.slice(8)}.${due.slice(5, 7)}`;
-    const state = x.paid.includes(ym) ? "✅ ödendi" : due < today ? "⚠️ ödenmedi" : `sıradaki ${when}`;
+    const state = x.paid.includes(ym) ? "✅ ödendi" : due < today ? (due < (x.bas ?? "") ? "eklenmeden önceydi" : "⚠️ ödenmedi") : `sıradaki ${when}`;
     return `${x.id}. <b>${esc(x.ad)}</b> · ${fmtTl(x.kurus)} · ayın ${x.gun}. günü · ${state}`;
   });
   return ["💳 <b>Düzenli ödemeler</b>", ...lines, "", "Ödendi: <code>/odeme odedim 1</code> · kaldır: <code>/odeme sil 1</code>"].join("\n");
@@ -86,7 +104,8 @@ export async function cmdOdeme(args, ctx) {
     if (day < 1 || day > 31) return "Ayın günü 1 ile 31 arasında olmalı.";
     if (find(s, ad)) return `<b>${esc(ad)}</b> zaten kayıtlı. Önce <code>/odeme sil</code> ile kaldır.`;
     if (s.items.length >= MAX_PAYMENTS) return `En fazla ${MAX_PAYMENTS} düzenli ödeme olabilir.`;
-    const item = { id: s.next, ad: ad.toLocaleLowerCase("tr"), kurus, kat: (kat ?? ad).toLocaleLowerCase("tr"), gun: day, paid: [] };
+    // bas: eklendiği gün; ondan önceki ödeme günü "gecikti" sayılmaz
+    const item = { id: s.next, ad: ad.toLocaleLowerCase("tr"), kurus, kat: (kat ?? ad).toLocaleLowerCase("tr"), gun: day, paid: [], bas: dateKey(ctx.now) };
     s.items.push(item);
     s.next += 1;
     await save(ctx.kv, s);

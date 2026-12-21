@@ -15,7 +15,8 @@ import { cmdFitness, fitnessBookings, loadState } from "./fitness.js";
 import { PANEL_HTML, PANEL_VERSION } from "./panel_page.js";
 import { cmdDevamsizlik, loadDevam, standing } from "./devam.js";
 import { cmdFinal } from "./final.js";
-import { addSpending, monthSummary, parseAmount, removeSpending } from "./harcama.js";
+import { cmdOdeme, duePayments, loadPayments } from "./odeme.js";
+import { addSpending, fmtTl, monthSummary, parseAmount, removeSpending } from "./harcama.js";
 import { countdownText, examAt, examLabel, upcomingExams } from "./sinav.js";
 import { ICON_180, ICON_512 } from "./app_icons.js";
 import { CLOUD_VOICES, MAX_SPOKEN, sayText } from "./ses.js";
@@ -85,7 +86,7 @@ export function panelGrades(courses, assignmentsByCourse) {
   return { graded: graded.map((g) => ({ ...g, name: g.name.slice(0, 120), url: /^https:\/\//.test(g.url) ? g.url : "" })), totals };
 }
 
-export function upcomingItems({ notes = [], reminders = [], fitness = [] }, nowMs) {
+export function upcomingItems({ notes = [], reminders = [], fitness = [], payments = [] }, nowMs) {
   const today = dateKey(nowMs);
   const items = [];
   for (const n of notes) {
@@ -97,6 +98,11 @@ export function upcomingItems({ notes = [], reminders = [], fitness = [] }, nowM
     if (r.at >= nowMs && !r.ev) items.push({ kind: "hatirlatma", key: r.key, at: r.at, text: String(r.text ?? "").slice(0, 160) });
   }
   for (const s of fitness) items.push({ kind: "fitness", date: s.date, at: s.startMs, text: `Fitness ${s.start}–${s.end}` });
+  for (const x of payments) {   // gecikmiş ödeme bugünün satırında
+    const [y, m, d] = (x.day < today ? today : x.day).split("-").map(Number);
+    items.push({ kind: "odeme", id: x.id, ay: x.ay, at: trToMs(y, m, d, 12, 0), allDay: true,
+      text: `${x.ad} · ${fmtTl(x.kurus)}${x.overdue ? " · gecikti" : ""}` });
+  }
   return items.sort((a, b) => a.at - b.at).slice(0, 10);
 }
 
@@ -345,9 +351,9 @@ export async function buildPanel(ctx, src) {
     : Promise.resolve({ ok: false, homework: [], ann: [] });
 
   const dataPart = cached(ctx, "data", DATA_TTL, async () => {
-    const [mem, reminders, fit, mails, names, menu, mute, devam] = await Promise.all([
+    const [mem, reminders, fit, mails, names, menu, mute, devam, payments] = await Promise.all([
       loadMemory(ctx.kv), src.reminders().catch(() => []), loadState(ctx.kv), readJson(ctx.kv, MAIL_KEY), src.names().catch(() => ({})), src.menu().catch(() => null),
-      loadMute(ctx.kv), loadDevam(ctx.kv).catch(() => null),
+      loadMute(ctx.kv), loadDevam(ctx.kv).catch(() => null), duePayments(ctx.kv, now, 7).catch(() => []),
     ]);
     const aklimda = (await loadItems(ctx.kv)).map((i) => ({ id: i.id, text: i.text, at: i.at }));
     const ani = aniSummary(await loadAni(ctx.kv), now);
@@ -357,7 +363,7 @@ export async function buildPanel(ctx, src) {
       reminders,notes:mem.notes}, now);
     const byId = new Map(mem.notes.map((n) => [n.id, n]));
     const linked = (x) => {   // tarih satırına bulunduğu mail ("MAİLİ GÖSTER")
-      const n = byId.get(x.id);
+      const n = !x.kind || x.kind === "tarih" ? byId.get(x.id) : null;   // ödeme kimliği not kimliğiyle karışmasın
       const mail = n?.kind === "tarih" ? mailOf(n, mails?.mails) : null;
       return mail ? { ...x, mail } : x;
     };
@@ -369,7 +375,7 @@ export async function buildPanel(ctx, src) {
       // /gunum ile aynı: 7 gün içindeki sınavlar
       exams: upcomingExams(mem.notes, now, 7).map((n) => ({ label: examLabel(n), when: countdownText(n, now), at: examAt(n) })),
       dayFitness: fitnessBookings(fit, trToMs(p.y, p.m, p.d) - 1, 1).map(({ startMs, endMs }) => ({ startMs, endMs })),
-      upcoming: upcomingItems({ notes: mem.notes, reminders, fitness }, now).map(linked),
+      upcoming: upcomingItems({ notes: mem.notes, reminders, fitness, payments }, now).map(linked),
       reminders: reminderItems(reminders, now),
       dates: dateSuggestions(mem.notes, reminders, now).map(linked),
       aklimda,
@@ -859,6 +865,17 @@ export async function handlePanel(request, ctx, src) {
     if (!code || code.length > 60) return json({ error: "ders" }, 400);
     const text = dropHints(replyText(await cmdFinal(code, ctx)), "/final");
     return json({ text });
+  }
+  // Yaklaşanlar'daki ödeme satırının ÖDEDİM düğmesi: /odeme odedim ile aynı kurallar (işaret, harcama, tekrar kaydı, bütçe uyarısı)
+  if (path === "/panel/odeme" && request.method === "POST") {
+    if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
+    const body = await request.json().catch(() => ({}));
+    const id = Number(body.id), ay = String(body.ay ?? "");
+    if (!Number.isInteger(id) || id < 1 || !/^\d{4}-(0[1-9]|1[0-2])$/.test(ay)) return json({ error: "ödeme" }, 400);
+    if (!(await loadPayments(ctx.kv)).items.some((x) => x.id === id)) return json({ ok: false }, 404);
+    const text = replyText(await cmdOdeme(`odedim ${id} ${ay}`, ctx));
+    await ctx.pc?.call("notify").catch(() => {});
+    return json({ ok: true, text });
   }
   if (path === "/panel/cikis" && request.method === "POST") {
     if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);

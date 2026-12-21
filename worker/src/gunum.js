@@ -7,6 +7,8 @@ import { loadItems } from "./aklimda.js";
 import { loadMemory } from "./memory.js";
 import { countdownText, daysLeft, examAt, examLabel, upcomingExams } from "./sinav.js";
 import { devamWarnings, loadDevam } from "./devam.js";
+import { duePayments } from "./odeme.js";
+import { fmtTl } from "./harcama.js";
 
 const MIN = 60000;
 const two = n => String(n).padStart(2, "0");
@@ -50,7 +52,7 @@ function agendaEvents({ day, now, lessons, fitness, reminders, homework, exams =
 }
 
 export function formatAgenda(data) {
-  const { day, now, homework, missing = [], exams = [], absences = [] } = data;
+  const { day, now, homework, missing = [], exams = [], absences = [], payments = [] } = data;
   const today = dateKey(day) === dateKey(now);
   const events = agendaEvents(data);
   const lines = [`<b>${today ? "Günün kalanı" : "Yarın"} · ${esc(fmtDate(day))}</b>`];
@@ -58,6 +60,10 @@ export function formatAgenda(data) {
   if (overdue) lines.push(`⚠️ Geciken ödev sayısı ${overdue} · /odevler`);
   for (const x of exams.slice(0, 3)) lines.push(`🎓 ${label(examLabel(x))} · ${countdownText(x, now)}`);
   lines.push(...absences.map(esc));
+  const todayKey = dateKey(now);
+  for (const x of payments.slice(0, 3)) {
+    lines.push(`💳 ${label(x.ad)} · ${fmtTl(x.kurus)} · ${x.overdue ? "gecikti" : x.day === todayKey ? "bugün" : "yarın"}`);
+  }
   if (!events.length) lines.push("Görünen kayıtlarda başka etkinlik yok.");
   let busyUntil = 0;
   const rows = events.map(e => {
@@ -96,12 +102,13 @@ export async function cmdGunum(args, ctx) {
 async function readAgenda(ctx, tomorrow = false) {
   const { y, m, d } = trParts(ctx.now);
   const day = trToMs(y, m, d + (tomorrow ? 1 : 0));
-  const [hw, reminders, fit, mem, devam] = await Promise.allSettled([
+  const [hw, reminders, fit, mem, devam, pay] = await Promise.allSettled([
     Promise.resolve().then(async () => ctx.homeworkSnapshot ? ctx.homeworkSnapshot() : { items: await ctx.homework() }),
     Promise.resolve().then(() => ctx.reminders.pending()),
     Promise.resolve().then(async () => JSON.parse(await ctx.kv.get(STATE_KEY))),
     Promise.resolve().then(() => loadMemory(ctx.kv)),
     Promise.resolve().then(() => loadDevam(ctx.kv)),
+    Promise.resolve().then(() => duePayments(ctx.kv, ctx.now, 1)),   // bugün, yarın ve bu ay gecikenler
   ]);
   const missing = [];
   if (!Object.keys(ctx.schedule ?? {}).length) missing.push("ders programı");
@@ -122,6 +129,7 @@ async function readAgenda(ctx, tomorrow = false) {
     // Hafıza okunamazsa yalnız sınav satırları eksik kalır; plan engellenmez.
     exams: upcomingExams(mem.value?.notes, ctx.now, 7),
     // O gün dersi olup devamsızlık sınırına yaklaşan dersler
+    payments: Array.isArray(pay.value) ? pay.value : [],
     absences: devam.value ? devamWarnings(devam.value, ctx.schedule, lessonsFor(ctx.schedule, day).map(l => l.code)) : [] };
 }
 
