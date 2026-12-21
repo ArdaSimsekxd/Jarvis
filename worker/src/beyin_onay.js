@@ -52,7 +52,7 @@ async function completeTime(message, ctx, run, draft) {
 // Onay bekleyen bir iş varsa ve mesaj "evet"/"hayır" ise sonucu döndürür; yoksa null (mesaj normal işlenir).
 export async function resolvePending(message, ctx, run, moveOnly = false) {
   const pending = await readJson(ctx.kv, PENDING_KEY);
-  if (moveOnly && !pending?.move && !pending?.yoklama && pending?.command !== "yedek") return null;   // AI yokken de: randevu taşıma, yoklama ve yedek onayı
+  if (moveOnly && !pending?.move && !pending?.yoklama && !pending?.odeme && pending?.command !== "yedek") return null;   // AI yokken de: randevu taşıma, yoklama, ödeme ve yedek onayı
   if (!pending) return null;
   if (pending.timeDraft) return completeTime(message, ctx, run, pending.timeDraft);
   await ctx.kv.delete(PENDING_KEY);   // başka bir şey yazıldıysa da bekleyen iş düşer
@@ -63,6 +63,14 @@ export async function resolvePending(message, ctx, run, moveOnly = false) {
     if (/^(?:hayir|girmedim|gitmedim|katilmadim)$/.test(s)) return run({ command: "devamsizlik", args: `${code} ${day}` });
     if (/^(?:evet|girdim|gittim|katildim)$/.test(s)) return "Tamam, devamsızlık yazmadım.";
     if (/^(?:sorma|bir daha sorma|artik sorma)$/.test(s)) return run({ command: "devamsizlik", args: "yoklama kapat" });
+    return null;
+  }
+  if (pending.odeme) {
+    // Düzenli ödeme sorusu: "ödedim" sorunun ayına işaretler ve harcamaya yazar (gece yarısından sonra da), "hayır" yazmaz
+    const s = plain(message).replace(/[.!?]+$/, "").trim();
+    const { id, ay } = pending.odeme;
+    if (/^(?:odedim|evet|odendi|evet odedim)$/.test(s)) return run({ command: "odeme", args: `odedim ${id} ${ay}` });
+    if (/^(?:hayir|odemedim|henuz odemedim|daha odemedim|hayir odemedim)$/.test(s)) return "Tamam, ödenmedi olarak kaldı; ödeyince <b>/odeme odedim</b> yazabilirsin.";
     return null;
   }
   if (pending.move) {

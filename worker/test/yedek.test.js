@@ -246,3 +246,20 @@ test("yedek: harcama bütçesi yedeğe girer, geri yüklenir; bozuk bütçe büt
     assert.match(parseBackup(JSON.stringify({ surum: 1, veriler: { harcama_butce: bad } })).error, /Harcama bütçesi beklenen biçimde değil/, JSON.stringify(bad));
   }
 });
+
+test("yedek: düzenli ödemeler yedeğe girer, geri yüklenir; bozuk kayıt bütün dosyayı reddeder", async () => {
+  const o = { next: 2, items: [{ id: 1, ad: "kira", kurus: 500000, kat: "kira", gun: 31, paid: ["2026-12"] }] };
+  const file = JSON.stringify(await buildBackup(fakeKv({ odeme: JSON.stringify(o) }), SUNDAY, async () => []));
+  assert.deepEqual(JSON.parse(file).veriler.duzenli_odemeler, o);
+  const kv = fakeKv();
+  const { ctx } = restoreCtx(kv);
+  assert.match(await previewRestore(file, ctx), /Düzenli ödemeler: şu an boş, eklenir/);
+  await applyRestore(ctx);
+  assert.deepEqual(JSON.parse(kv.values.get("odeme")), o);
+  const item = o.items[0];
+  for (const bad of [{ ...item, gun: 32 }, { ...item, gun: 0 }, { ...item, kurus: -1 }, { ...item, ad: 5 }, { ...item, paid: ["2026-13"] }]) {
+    assert.match(parseBackup(JSON.stringify({ surum: 1, veriler: { duzenli_odemeler: { next: 2, items: [bad] } } })).error, /Düzenli ödemeler beklenen biçimde değil/, JSON.stringify(bad));
+  }
+  const many = { next: 22, items: Array.from({ length: 21 }, (_, i) => ({ ...item, id: i + 1 })) };
+  assert.match(parseBackup(JSON.stringify({ surum: 1, veriler: { duzenli_odemeler: many } })).error, /Düzenli ödemeler/);
+});
