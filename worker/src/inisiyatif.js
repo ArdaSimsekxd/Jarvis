@@ -7,11 +7,10 @@ import { muted, muteRequest, muteToday } from "./rehber.js";
 import { askJson, looseJson } from "./ai.js";
 import { loadItems } from "./aklimda.js";
 import { HISTORY_KEY, PERSONA, personaOn } from "./brain.js";
-import { fitnessBookings, loadState } from "./fitness.js";
+import { worldReader } from "./dunya.js";
 import { daySummary, fetchForecast, weatherAlerts } from "./hava.js";
 import { DAILY_NEURONS, quotaDay } from "./kota.js";
 import { INISIYATIF_KEY, WEEKDAYS, dateKey, esc, isQuiet, plain, trParts, trToMs } from "./logic.js";
-import { loadMemory } from "./memory.js";
 import { lessonsFor } from "./panel.js";
 import { TAKIP_HOUR, askDay, loadTakip } from "./takip.js";
 
@@ -167,21 +166,35 @@ export async function gather(ctx, log = []) {
     console.error(`inisiyatif: ${name} okunamadı`, err?.message);
     return empty;
   });
-  const [homework, reminders, mem, aklimda, takip, fit, weather, history] = await Promise.all([
-    ctx.homework ? safe("ödevler", () => ctx.homework(), []) : [],
-    ctx.reminders?.pending ? safe("hatırlatmalar", () => ctx.reminders.pending(), []) : [],
-    safe("hafıza", () => loadMemory(ctx.kv), { notes: [] }),
+  const [world, aklimda, takip, weather, history] = await Promise.all([
+    readShared(ctx),
     safe("aklımda", () => loadItems(ctx.kv), []),
     safe("takip", () => loadTakip(ctx.kv), { items: [] }),
-    safe("fitness", () => loadState(ctx.kv), null),
     ctx.webFetch ? safe("hava", () => fetchForecast(ctx.webFetch), null) : null,
     readHistory(ctx.kv),
   ]);
+  const k = world?.kaynak;
+  for (const name of SHARED) if (!world || world.eksik.includes(name)) console.error(`inisiyatif: ${name} okunamadı ya da eksik`);
   return {
-    now: ctx.now, schedule: ctx.schedule ?? {}, homework: homework ?? [], reminders: reminders ?? [], notes: mem?.notes ?? [],
+    now: ctx.now, schedule: ctx.schedule ?? {}, homework: k?.odev?.items ?? [], reminders: k?.reminders ?? [], notes: k?.notes ?? [],
     aklimda: aklimda ?? [], followups: takip?.items ?? [], weather, history, log,
-    fitness: fit ? fitnessBookings(fit, ctx.now, 2) : [],   // siteden elle alınanlar dahil
+    // siteden elle alınanlar dahil; dünya günün başından okur, burada eskisi gibi şu andan 2 gün
+    fitness: (k?.fitness ?? []).filter((s) => s.startMs > ctx.now && s.startMs <= ctx.now + 2 * DAY),
   };
+}
+
+// Dünya modelinden ödev, hatırlatma, hafıza ve fitness. İnisiyatif ödevi bilerek Canvas'tan tazeler (günde 4 tur; panel
+// kapalıyken sohbetin ödev önbelleği böyle güncel kalır), bu yüzden Canvas yedeğini açıkça ister. Canvas GATHER_MS içinde
+// bitmezse yalnız önbellekle yeniden okunur: yavaş Canvas öteki kaynakları düşürmez.
+const SHARED = ["ödevler", "hatırlatmalar", "hafıza", "fitness"];
+async function readShared(ctx) {
+  const world = ctx.world ?? worldReader(ctx);
+  try {
+    return await within(world({ canvas: true }), GATHER_MS);
+  } catch (err) {
+    console.error("inisiyatif: ödevler okunamadı", err?.message);
+    return world().catch(() => null);
+  }
 }
 
 // Durumu gözden geçirip karar verir: { speak, text, why }. Kayda geçirir ama göndermez.
