@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { cmdGunum, cmdSimdi, nowQuestion, studyWindow } from "../src/gunum.js";
+import { worldReader } from "../src/dunya.js";
 import { handleMessage } from "../src/index.js";
 import { trToMs } from "../src/logic.js";
 
@@ -131,4 +132,17 @@ test("günüm: bugünkü, yarınki ve geciken düzenli ödeme görünür; ödene
   assert.doesNotMatch(text, /spor|dergi/);
   ctx.kv = { get: async (k) => (k === "odeme" ? "{bozuk" : base(k)) };
   assert.doesNotMatch(await cmdGunum("", ctx), /💳/, "bozuk kayıt Günüm'ü bozmaz");
+});
+
+test("günüm: dünya modelinden Canvas yedeği açık okunur; /simdi her anahtarı bir kez okur", async () => {
+  const asked = [], reads = [];
+  const ctx = make();
+  const base = ctx.kv.get;
+  ctx.kv = { get: async k => { reads.push(k); return base(k); } };
+  const real = worldReader(ctx);
+  ctx.world = (opts) => { asked.push(opts); return real(opts); };
+  await cmdSimdi("", ctx);
+  await cmdGunum("", ctx);
+  assert.deepEqual(asked, [{ canvas: true }, { canvas: true }]);
+  assert.deepEqual(reads.filter((k, i) => reads.indexOf(k) !== i), []);   // aynı ctx: ikinci çağrı yeniden okumaz
 });

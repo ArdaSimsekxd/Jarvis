@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readWorld, worldState, worldSummary } from "../src/dunya.js";
+import { freeBlocks, readWorld, worldReader, worldState, worldSummary } from "../src/dunya.js";
 import { DEVAM_KEY } from "../src/devam.js";
 import { cmdDurum } from "../src/durum.js";
 import { STATE_KEY } from "../src/fitness.js";
-import { agendaEvents, freeBlocks, studyWindow } from "../src/gunum.js";
+import { agendaEvents, studyWindow } from "../src/gunum.js";
 import { BUTCE_KEY } from "../src/harcama.js";
 import { snapshot } from "../src/inisiyatif.js";
 import { dateKey, lessonsFor, parseSchedule, trToMs } from "../src/logic.js";
@@ -165,4 +165,37 @@ test("/durum dunya: yalnız sayılar, kişisel içerik yok", async () => {
   assert.match(text, /Okuma: 8 KV get · 1 KV list · 2 önbellek · dış istek yok/);
   assert.match(text, /Konum: biliniyor \(kestirme\)/);
   assert.doesNotMatch(text, /Gizli|XX101|YY202|Rapor|okul|TL|90/);
+});
+
+test("dünya: Canvas yedeği yalnız canvas: true ile, okuma çağrı başına bir kez", async () => {
+  const calls = [];
+  const { ctx, reads } = world({}, {
+    homeworkSnapshot: async () => { calls.push("snap"); return { items: [HOMEWORK[1]], missing: 0 }; },
+  });
+  const read = worldReader(ctx);
+  const plain = await read();
+  assert.deepEqual(calls, []);   // varsayılan: yalnız önbellek
+  assert.deepEqual(plain.kaynak.odev.items, HOMEWORK);
+  assert.equal(await read(), plain);   // aynı promise: ikinci okuma yok
+  const n = reads.length;
+  const live = await read({ canvas: true });
+  assert.deepEqual(calls, ["snap"]);
+  assert.deepEqual(live.kaynak.odev.items, [HOMEWORK[1]]);
+  assert.equal(await read({ canvas: true }), live);
+  assert.equal(calls.length, 1);
+  assert.equal(reads.length, n * 2);   // iki ayrı seçenek, her biri bir kez
+  // Canvas okunamazsa ya da eksik döndüyse ödev eksik yazılır
+  const broken = world({}, { homeworkSnapshot: async () => { throw new Error("ağ"); } }).ctx;
+  assert.ok((await readWorld(broken, { canvas: true })).eksik.includes("ödevler"));
+  const partial = world({}, { homeworkSnapshot: async () => ({ items: [], missing: 2 }) }).ctx;
+  assert.ok((await readWorld(partial, { canvas: true })).eksik.includes("ödevler"));
+});
+
+test("dünya: kaynak ham ve geniş pencerede, worldState 48 saate süzer", async () => {
+  const { ctx } = world({ [ODEME_KEY]: { next: 2, items: [{ id: 1, ad: "Kira", kurus: 5000, kat: "kira", gun: 10, paid: [] }] } });
+  const w = await readWorld(ctx);
+  assert.deepEqual(w.kaynak.payments.map((x) => x.day), ["2026-12-10"]);
+  assert.ok(!w.siradaki.some((e) => e.tur === "odeme"));
+  assert.deepEqual(w.kaynak.notes, NOTES);
+  assert.equal(w.kaynak.reminders.length, 3);
 });
