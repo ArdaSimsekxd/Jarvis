@@ -10,7 +10,7 @@ import { devamWarnings, loadDevam } from "./devam.js";
 import { duePayments } from "./odeme.js";
 import { fmtTl } from "./harcama.js";
 
-const MIN = 60000;
+export const MIN = 60000;
 const two = n => String(n).padStart(2, "0");
 function time(ms) {
   const p = trParts(ms);
@@ -30,7 +30,20 @@ export function studyWindow(events, start, end) {
   return from + block <= end ? from : null;
 }
 
-function agendaEvents({ day, now, lessons, fitness, reminders, homework, exams = [] }) {
+// Aralıktaki en az 45 dakikalık bütün boşluklar (events başlangıca göre sıralı). İlk blok studyWindow ile aynı yerde
+// başlar. Bitişi bilinmeyen kayıt (sınav, teslim, hatırlatma) orada da burada da 1 dakika sayılır.
+export function freeBlocks(events, start, end) {
+  const out = [], round = (ms) => Math.ceil(ms / (5 * MIN)) * 5 * MIN;
+  let from = round(start);
+  for (const e of [...events, { at: end }]) {
+    const to = Math.min(e.at, end);
+    if (to - from >= 45 * MIN) out.push({ at: from, end: to });
+    from = Math.max(from, round(e.end ?? e.at + MIN));
+  }
+  return out;
+}
+
+export function agendaEvents({ day, now, lessons, fitness, reminders, homework, exams = [] }) {
   const same = at => dateKey(at) === dateKey(day);
   const events = [];
   for (const l of lessons) {
@@ -99,6 +112,17 @@ export async function cmdGunum(args, ctx) {
   return formatAgenda(await readAgenda(ctx, arg === "yarin"));
 }
 
+// Fitness kaydından (ham JSON) günün başından itibaren randevular. stale: liste yok, bozuk ya da 2 saatten eski.
+export function fitnessPart(state, booked, now, day, days) {
+  const site = state?.site;
+  const validList = Array.isArray(site?.list) && site.list.every(x =>
+    Number.isFinite(x?.startMs) && Number.isFinite(x.endMs) && x.endMs > x.startMs);
+  const stale = Boolean(booked && (!validList || !Number.isFinite(site.at) || site.at > now || now - site.at > 2 * 3600000));
+  // Devam eden randevular da görünmeli.
+  const list = validList || (!site && Array.isArray(state?.rules) && state.slots) ? fitnessBookings(state, day - 1, days) : [];
+  return { list, stale };
+}
+
 async function readAgenda(ctx, tomorrow = false) {
   const { y, m, d } = trParts(ctx.now);
   const day = trToMs(y, m, d + (tomorrow ? 1 : 0));
@@ -114,15 +138,8 @@ async function readAgenda(ctx, tomorrow = false) {
   if (!Object.keys(ctx.schedule ?? {}).length) missing.push("ders programı");
   if (!ctx.canvas || !Array.isArray(hw.value?.items) || hw.value?.missing) missing.push("Canvas");
   if (!Array.isArray(reminders.value)) missing.push("hatırlatmalar");
-  const state = fit.value;
-  const site = state?.site;
-  const validList = Array.isArray(site?.list) && site.list.every(x =>
-    Number.isFinite(x?.startMs) && Number.isFinite(x.endMs) && x.endMs > x.startMs);
-  if (fit.status !== "fulfilled" || (ctx.booked && (!validList || !Number.isFinite(site.at) ||
-      site.at > ctx.now || ctx.now - site.at > 2 * 3600000))) missing.push("güncel fitness listesi");
-  // Devam eden randevular da görünmeli.
-  const bookings = validList || (!site && Array.isArray(state?.rules) && state.slots)
-    ? fitnessBookings(state, day - 1, 2) : [];
+  const { list: bookings, stale } = fitnessPart(fit.value, ctx.booked, ctx.now, day, 2);
+  if (fit.status !== "fulfilled" || stale) missing.push("güncel fitness listesi");
   return { day, now: ctx.now, lessons: lessonsFor(ctx.schedule, day), fitness: bookings,
     reminders: Array.isArray(reminders.value) ? reminders.value : [],
     homework: Array.isArray(hw.value?.items) ? hw.value.items : [], missing,
