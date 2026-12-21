@@ -278,3 +278,13 @@ test("siri: /siri kurulum adımlarını ve kestirmelerle aynı anahtarlı bağla
   assert.equal(kv.values.get(KESTIRME_KEY), key, "aynı anahtar");
   assert.deepEqual(toSteps([{ ad: "siri" }], at(5, 10)).map((x) => [x.command, x.args]), [["siri", ""]]);
 });
+
+test("kestirme: okula varınca yoklama için varış anı 2 gün saklanır, başka tetikleyicide yazılmaz", async () => {
+  const { ctx, sources, kv } = setup({ now: at(7, 8, 30) });
+  await handleKestirme(req("/kestirme/okul?k=gizli"), ctx, sources);
+  assert.equal(kv.values.get("kestirme:okul:gun"), String(at(7, 8, 30)));
+  assert.equal(kv.opts.get("kestirme:okul:gun").expirationTtl, 2 * 24 * 3600);
+  const s = setup();
+  await handleKestirme(req("/kestirme/uyandim?k=gizli"), s.ctx, s.sources);
+  assert.equal(s.kv.values.has("kestirme:okul:gun"), false);
+});
