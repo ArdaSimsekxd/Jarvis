@@ -98,7 +98,7 @@ const lessonText = (x) => `${x.start} ${x.code}${x.name ? ` ${x.name}` : ""}${x.
 export const HOMEWORK_CACHE = "homework";
 
 // Bilinen bekleyen ödevler: panelin 10 dakikalık önbelleği ya da Jarvis'in Canvas'tan en son okuduğu liste
-async function knownHomework(ctx) {
+export async function knownHomework(ctx) {
   for (const name of ["canvas", HOMEWORK_CACHE]) {
     const hit = await ctx.cache.get(name).catch(() => null);
     if (hit?.ok && Array.isArray(hit.homework)) return hit;

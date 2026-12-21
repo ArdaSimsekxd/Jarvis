@@ -75,14 +75,16 @@ function line(code, s) {
 
 const DEFAULT_NOTE = `<i>Varsayılan: ${DEFAULT_WEEKS} hafta, %${DEFAULT_LIMIT} (izlencene göre değiştir: <code>/devamsizlik donem 14</code>, <code>/devamsizlik XX101 sinir 20</code>)</i>`;
 
-// Günüm için: o gün dersi olan ve kalan hakkı bir haftalık dersten az olan dersler
+// O gün dersi olan ve kalan hakkı bir haftalık dersten az olan dersler: { code, left }
+export function devamRisks(state, schedule, codes) {
+  return [...new Set(codes)].map((code) => ({ code, ...standing(state, schedule, code) }))
+    .filter((s) => s.used && s.weekly && s.left < s.weekly).map(({ code, left }) => ({ code, left }));
+}
+
+// Günüm için aynı dersler, satır olarak
 export function devamWarnings(state, schedule, codes) {
-  const out = [];
-  for (const code of new Set(codes)) {
-    const s = standing(state, schedule, code);
-    if (s.used && s.weekly && s.left < s.weekly) out.push(`⚠️ ${code} devamsızlık: ${s.left >= 0 ? `${s.left} saat hakkın kaldı` : "sınır aşıldı"}`);
-  }
-  return out;
+  return devamRisks(state, schedule, codes)
+    .map(({ code, left }) => `⚠️ ${code} devamsızlık: ${left >= 0 ? `${left} saat hakkın kaldı` : "sınır aşıldı"}`);
 }
 
 const DAY = "(bugun|dun|pazartesi|sali|carsamba|persembe|cuma|cumartesi|pazar|\\d{1,2}[./]\\d{1,2})";

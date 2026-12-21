@@ -6,6 +6,7 @@ import { dateKey, fmtDateTime, isQuiet, plain, trParts } from "./logic.js";
 import { loadState as fitnessState } from "./fitness.js";
 import { quotaLine } from "./kota.js";
 import { healthLines } from "./saglik.js";
+import { worldSummary } from "./dunya.js";
 
 export const STATUS_JOBS = [
   { file: "canvas.yml", name: "Canvas ve mail kontrolü", often: true },
@@ -211,6 +212,7 @@ async function quickStatus(ctx) {
 
 export async function cmdDurum(args, ctx) {
   if (plain(args) === "hizli") return quickStatus(ctx);
+  if (plain(args) === "dunya") return worldSummary(ctx);
   const [ai, pc, jobs, sites] = await Promise.all([aiPart(ctx), pcPart(ctx), jobsPart(ctx), healthLines(ctx.kv).catch(() => [])]);
   const bot = ctx.version ? `🤖 Bot çalışıyor · son kurulum ${when(ctx.version, ctx.now)}` : "🤖 Bot çalışıyor";
   const lines = ["🩺 <b>Jarvis durumu</b>", bot, ai, ...(pc ? [pc] : []), "", "<b>Zamanlanmış işler</b>", ...jobs, ...(sites.length ? ["", ...sites] : [])];
