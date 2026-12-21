@@ -2,6 +2,7 @@
 // cinsinden tam sayı. Yapay zekâ, cron ya da dış istek yok; KV'ye yalnız komut ve panel yazar. Tutarlar loglanmaz.
 // Bütçe ayrı anahtarda (BUTCE_KEY); %80 / %100 uyarısı kayıt cevabında, bir kez (eşik o ayın kaydında: uyari).
 import { dateKey, esc, pastDay, plain, trParts } from "./logic.js";
+import { unlinkPayment } from "./odeme.js";   // döngülü içe aktarma: yalnız çalışırken kullanılır
 
 export const HARCAMA_PREFIX = "harcama:";   // + "YYYY-AA" -> { next, items: [{ id, day, kurus, cat, note }] }
 const MAX_ITEMS = 500;                      // ay başına
@@ -262,7 +263,9 @@ export async function removeSpending(kv, nowMs, id = null) {
   const [gone] = s.items.splice(idx, 1);
   settle(s, await loadBudget(kv), gone.cat);   // eşiğin altına inildiyse uyarı yeniden gelebilir
   await saveMonth(kv, key, s);
-  return { gone, s };
+  // Düzenli ödemenin kaydıysa o ay ödenmemiş sayılır (hatırlatma ve soru yeniden gelir)
+  const unpaid = await unlinkPayment(kv, key.slice(HARCAMA_PREFIX.length), gone.id).catch(() => []);
+  return { gone, s, unpaid };
 }
 
 // Panelin Harcama bölümü: bu ayın toplamı, bütçe, kategori payları ve son 10 kayıt (iki KV get)
@@ -314,9 +317,10 @@ export async function cmdHarcama(args, ctx) {
 
   if (first === "sil") {
     if (words[1] && !/^\d+$/.test(words[1])) return "Silmek için kayıt numarası ver: <code>/harcama sil 12</code>";
-    const { gone, s } = await removeSpending(ctx.kv, ctx.now, words[1] ? Number(words[1]) : null);
+    const { gone, s, unpaid } = await removeSpending(ctx.kv, ctx.now, words[1] ? Number(words[1]) : null);
     if (!gone) return words[1] ? `Bu ay #${esc(words[1])} numaralı kayıt yok.` : "Bu ay silinecek kayıt yok.";
-    return `🗑 #${gone.id} silindi: ${fmtTl(gone.kurus)} · ${esc(gone.cat)}. Bu ay toplam: ${fmtTl(sum(s.items))}`;
+    return `🗑 #${gone.id} silindi: ${fmtTl(gone.kurus)} · ${esc(gone.cat)}. Bu ay toplam: ${fmtTl(sum(s.items))}`
+      + unpaid.map((ad) => `\n💳 ${esc(ad)} ödemesi artık ödenmemiş görünüyor.`).join("");
   }
 
   // Kayıt: tutar başta ya da sonda; tek gün kelimesi (dun, pazartesi, 5.1, 2027-01-05) herhangi bir yerde olabilir.

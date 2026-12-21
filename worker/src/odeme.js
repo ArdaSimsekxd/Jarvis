@@ -4,7 +4,7 @@
 import { PENDING_KEY, dateKey, esc, isQuiet, plain, trParts, trToMs } from "./logic.js";
 import { CAT_WORD, HARCAMA_PREFIX, addSpending, fmtTl, loadMonth, parseAmount } from "./harcama.js";
 
-export const ODEME_KEY = "odeme";                 // { next, items: [{ id, ad, kurus, kat, gun, paid: ["YYYY-AA"], bas? }] }
+export const ODEME_KEY = "odeme";                 // { next, items: [{ id, ad, kurus, kat, gun, paid: ["YYYY-AA"], bas?, harc?: { "YYYY-AA": "YYYY-AA:<harcama id>" } }] }
 export const MARK_PREFIX = "odeme:soruldu:";      // + gün:id:once|gun, aynı gün ikinci bildirim gitmez
 export const MAX_PAYMENTS = 20;
 export const REMIND_HOUR = 10;                    // bir gün önceki hatırlatma bu saatten sonra
@@ -123,13 +123,19 @@ export async function cmdOdeme(args, ctx) {
   if (first === "odedim") {
     const item = find(s, words[1] ?? "");
     if (!item) return "Hangi ödeme? <code>/odeme odedim 1</code> ya da <code>/odeme odedim kira</code>";
-    // Ay yalnız bekleyen sorudan gelir (gece yarısından sonra cevap): bu ay ya da geçen ay
+    // Ay bekleyen sorudan (gece yarısından sonra: geçen ay) ya da paneldeki satırdan (erken ödeme: gelecek ay) gelir.
+    // Verilmezse bu ay; bu ayın günü ödeme eklenmeden önceyse gelecek ay. Bu ay ödendiyse kaymaz: iki kez yazmak
+    // fazladan bir ay ödemez, gelecek ay açıkça istenir.
     const now = monthOf(ctx.now), { y, m } = trParts(ctx.now);
-    const prev = monthOf(trToMs(y, m, 0));
-    const ym = words[2] ?? now;
-    if (ym !== now && ym !== prev) return "Yalnız bu ayın ya da geçen ayın ödemesi işaretlenebilir.";
-    if (item.paid.includes(ym)) return `<b>${esc(item.ad)}</b> ${esc(ym)} için zaten ödendi; yeniden yazmadım.`;
-    if (await spentIn(ctx.kv, item, [ym, now])) {
+    const prev = monthOf(trToMs(y, m, 0)), next = monthOf(trToMs(y, m + 1, 1));
+    const ym = words[2] ?? (dueKey(item, now) < (item.bas ?? "") && !item.paid.includes(now) ? next : now);
+    if (![prev, now, next].includes(ym)) return "Yalnız geçen ayın, bu ayın ya da gelecek ayın ödemesi işaretlenebilir.";
+    if (item.paid.includes(ym)) {
+      return `<b>${esc(item.ad)}</b> ${esc(ym)} için zaten ödendi; yeniden yazmadım.`
+        + (ym === now && !words[2] && !item.paid.includes(next) ? ` Gelecek ayınki için: <code>/odeme odedim ${item.id} ${next}</code>` : "");
+    }
+    // Gelecek ayın ödemesi bu ayın harcamasında aranmaz: orada bu ayın kirası durur
+    if (await spentIn(ctx.kv, item, ym === prev ? [ym, now] : [ym])) {
       item.paid = [...item.paid, ym].sort().slice(-PAID_MONTHS);
       await save(ctx.kv, s);
       return `✅ <b>${esc(item.ad)}</b> ${esc(ym)} ödendi. Tutar harcamalarda zaten vardı; yeniden yazmadım.`;
@@ -137,10 +143,29 @@ export async function cmdOdeme(args, ctx) {
     const added = await addSpending(ctx.kv, { kurus: item.kurus, cat: item.kat, note: item.ad, day: ctx.now });
     if (added.error) return `Harcamaya yazamadım: ${esc(added.error)}`;
     item.paid = [...item.paid, ym].sort().slice(-PAID_MONTHS);
+    // Yazılan harcama silinirse ödendi işareti de kalksın (unlinkPayment)
+    const harc = { ...item.harc, [ym]: `${added.item.day.slice(0, 7)}:${added.item.id}` };
+    item.harc = Object.fromEntries(Object.entries(harc).filter(([k]) => item.paid.includes(k)));
     await save(ctx.kv, s);
     return [`✅ <b>${esc(item.ad)}</b> ${esc(ym)} ödendi · ${fmtTl(item.kurus)} harcamaya yazıldı (#${added.item.id}, ${esc(item.kat)}).`, ...added.warnings.map(esc)].join("\n");
   }
   return ODEME_HELP;
+}
+
+// /harcama sil ya da panelden silinen harcama bir ödemenin kaydıysa o ayın ödendi işareti kalkar.
+// Yalnız silmede bir KV okuması; eşleşme yoksa yazmaz. İşareti kalkan ödemelerin adlarını döndürür.
+export async function unlinkPayment(kv, month, id) {
+  const s = await loadPayments(kv), ref = `${month}:${id}`, names = [];
+  for (const x of s.items) {
+    for (const [ym, r] of Object.entries(x.harc ?? {})) {
+      if (r !== ref) continue;
+      x.paid = x.paid.filter((p) => p !== ym);
+      delete x.harc[ym];
+      names.push(x.ad);
+    }
+  }
+  if (names.length) await save(kv, s);
+  return names;
 }
 
 // Cron: bir gün önce hatırlatma (10:00'dan sonra) ve ödeme günü soru (19:00'dan sonra); bir turda en fazla bir bildirim.

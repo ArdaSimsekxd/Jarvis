@@ -2303,3 +2303,14 @@ test("panel ödeme: Yaklaşanlar'da görünür, ÖDEDİM komutla aynı kuralla i
   assert.match(PANEL_HTML, /"Ödedim", "POST"/);
   assert.match(PANEL_HTML, /odeme: "ÖDEME"/);
 });
+
+test("panel harcama silme: ödemenin harcaması silinince ödeme Yaklaşanlar'a döner ve satırda yazar", async () => {
+  const { ctx, kv, sent } = dersCtx({ odeme: JSON.stringify({ next: 2, items: [{ id: 1, ad: "kira", kurus: 500000, kat: "ev", gun: 25, paid: [], bas: "2026-11-01" }] }) });
+  const pay = await handlePanel(req("/panel/odeme", { method: "POST", key: "dogru-anahtar", body: { id: 1, ay: "2026-11" } }), ctx, SRC);
+  assert.equal(pay.status, 200);
+  sent.length = 0;
+  const del = await handlePanel(req("/panel/harcama", { method: "DELETE", key: "dogru-anahtar", body: { id: 1 } }), ctx, SRC);
+  assert.deepEqual(await del.json(), { ok: true, text: "kira ödemesi artık ödenmemiş görünüyor." });
+  assert.ok(sent.includes("notify"), "Yaklaşanlar önbelleği tazelenir");
+  assert.deepEqual(JSON.parse(await kv.get("odeme")).items[0].paid, []);
+});

@@ -257,7 +257,11 @@ test("yedek: düzenli ödemeler yedeğe girer, geri yüklenir; bozuk kayıt büt
   await applyRestore(ctx);
   assert.deepEqual(JSON.parse(kv.values.get("odeme")), o);
   const item = o.items[0];
-  for (const bad of [{ ...item, gun: 32 }, { ...item, gun: 0 }, { ...item, kurus: -1 }, { ...item, ad: 5 }, { ...item, paid: ["2026-13"] }]) {
+  // Eski biçim (bas ve harc yok) ve yeni biçim ikisi de geçer
+  const yeni = { next: 2, items: [{ ...item, bas: "2026-11-20", harc: { "2026-12": "2026-12:4" } }] };
+  assert.equal(parseBackup(JSON.stringify({ surum: 1, veriler: { duzenli_odemeler: yeni } })).error, undefined);
+  for (const bad of [{ ...item, gun: 32 }, { ...item, gun: 0 }, { ...item, kurus: -1 }, { ...item, ad: 5 }, { ...item, paid: ["2026-13"] },
+    { ...item, bas: "dün" }, { ...item, harc: "2026-12:4" }, { ...item, harc: ["2026-12:4"] }, { ...item, harc: { "2026-12": "x" } }, { ...item, harc: { "2026-13": "2026-12:4" } }]) {
     assert.match(parseBackup(JSON.stringify({ surum: 1, veriler: { duzenli_odemeler: { next: 2, items: [bad] } } })).error, /Düzenli ödemeler beklenen biçimde değil/, JSON.stringify(bad));
   }
   const many = { next: 22, items: Array.from({ length: 21 }, (_, i) => ({ ...item, id: i + 1 })) };
