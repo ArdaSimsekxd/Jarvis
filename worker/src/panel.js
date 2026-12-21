@@ -293,6 +293,19 @@ async function cached(ctx, name, ttl, make) {
 }
 
 // Komut cevabı düz yazıya: etiketler boşluksuz silinir ("<b>XX101</b>:" -> "XX101:"), sayfa textContent ile basar.
+// Komut ipucunu yalnız kendi cümlesiyle atar; aynı satırdaki açıklama kalır
+// ("Final grubunu bulamadım (gruplar: …). Ağırlıkları elle gir: /final …" -> "Final grubunu bulamadım (gruplar: …).")
+export function dropHints(text, command) {
+  const lines = text.split("\n").map((line) => {
+    const at = line.indexOf(command);
+    if (at < 0) return line;
+    const head = line.slice(0, at);
+    const cut = Math.max(0, head.lastIndexOf("("), ...[". ", "! ", "? "].map((s) => head.lastIndexOf(s) + 1));
+    return head.slice(0, cut).trim() || null;
+  });
+  return lines.filter((l) => l !== null).join("\n").trim();
+}
+
 const replyText = (html) => htmlText(String(html ?? "").replace(/<(?!br|\/p|\/li)[^>]+>/gi, ""));
 
 // Bugün dersi olan her ders için kalan hak; today: bugün için kayıt var mı (panelde "Geri al").
@@ -806,13 +819,13 @@ export async function handlePanel(request, ctx, src) {
   if (path === "/panel/devam" && (request.method === "POST" || request.method === "DELETE")) {
     if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
     const code = String((await request.json().catch(() => ({}))).code ?? "");
-    if (!/^[A-Za-z]{2,5} ?\d{3}[A-Za-z]?$/.test(code)) return json({ ok: false, error: "ders kodu" }, 400);
+    if (!/^[A-Za-z]{2,5} ?\d{3,4}[A-Za-z]?$/.test(code)) return json({ ok: false, error: "ders kodu" }, 400);
     const before = JSON.stringify(await loadDevam(ctx.kv));
     const text = await cmdDevamsizlik(request.method === "POST" ? code : `${code} sil ${dateKey(ctx.now)}`, ctx);
     const changed = JSON.stringify(await loadDevam(ctx.kv)) !== before;
     if (changed) await ctx.pc?.call("notify").catch(() => {});
     // Komut ipucu satırları ("/devamsizlik donem 14" gibi) panelde işe yaramaz
-    const short = replyText(text).split("\n").filter((l) => !l.includes("/devamsizlik")).join("\n");
+    const short = dropHints(replyText(text), "/devamsizlik");
     return json({ ok: changed, text: short }, changed ? 200 : 409);
   }
   // Çıkış hesabı yalnız istenince: otobüs gelişleri bu düğmeyle okunur.
@@ -844,7 +857,7 @@ export async function handlePanel(request, ctx, src) {
     if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
     const code = String((await request.json().catch(() => ({}))).code ?? "").trim();
     if (!code || code.length > 60) return json({ error: "ders" }, 400);
-    const text = replyText(await cmdFinal(code, ctx)).split("\n").filter((l) => !l.includes("/final")).join("\n");
+    const text = dropHints(replyText(await cmdFinal(code, ctx)), "/final");
     return json({ text });
   }
   if (path === "/panel/cikis" && request.method === "POST") {

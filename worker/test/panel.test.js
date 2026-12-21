@@ -5,6 +5,7 @@ import fs from "node:fs";
 import vm from "node:vm";
 import {
   announcementCards, buildPanel, cmdPanel, dayFlow, greeting, handlePanel, homeworkItems, isWav, lessonDays, mailList, mailOf, MAX_PANEL_AUDIO, menuItems, MUTE_KEY, PANEL_KEY, panelGrades, senderKey, subjectKey, upcomingItems, WAKE_KEY,
+  dropHints,
 } from "../src/panel.js";
 import { PANEL_HTML, PANEL_VERSION } from "../src/panel_page.js";
 import { parseSchedule, trToMs } from "../src/logic.js";
@@ -2228,4 +2229,32 @@ test("panel harcama: panel yüklemesi harcama kaydını okumaz", async () => {
   kv.get = async (k) => { reads.push(k); return get(k); };
   await buildPanel(ctx, SRC);
   assert.deepEqual(reads.filter((k) => k.startsWith("harcama:")), []);
+});
+
+// İnceleme düzeltmeleri: ipucu süzgeci açıklamayı atmaz, dört haneli ders kodu kabul edilir
+test("panel final: final grubu bulunamazsa sebep görünür, yalnız komut ipucu atılır", async () => {
+  const { ctx } = dersCtx();
+  ctx.canvas = async (p) => (p.startsWith("courses?") ? [{ id: 7, course_code: "XX101", apply_assignment_group_weights: true }]
+    : [{ name: "Vize", group_weight: 40, assignments: [] }, { name: "Proje", group_weight: 60, assignments: [] }]);
+  const r = await (await handlePanel(req("/panel/final", { method: "POST", key: "dogru-anahtar", body: { code: "XX101" } }), ctx, SRC)).json();
+  assert.match(r.text, /Final grubunu bulamadım \(gruplar: Vize, Proje\)\.$/m);
+  assert.doesNotMatch(r.text, /\/final|elle gir/);
+});
+
+test("panel dersler: ikinci Girmedim 'zaten kayıtlı' der; dört haneli ders kodu kaydedilir", async () => {
+  const { ctx } = dersCtx();
+  ctx.schedule = parseSchedule("Pazar 09:00-10:50 XX101\nPazar 13:00-13:50 MATH1010");
+  const call = (code) => handlePanel(req("/panel/devam", { method: "POST", key: "dogru-anahtar", body: { code } }), ctx, SRC);
+  await call("XX101");
+  const again = await call("XX101");
+  assert.equal(again.status, 409);
+  assert.equal((await again.json()).text, "XX101 için 2026-11-22 zaten kayıtlı.");
+  const four = await call("MATH1010");
+  assert.equal(four.status, 200);
+  assert.match((await four.json()).text, /MATH1010 2026-11-22: 1 saat devamsızlık kaydedildi/);
+});
+
+test("panel: dropHints parantez içindeki ipucunu da atar, ipucusuz satırları korur", () => {
+  assert.equal(dropHints("Varsayılan: 14 hafta, %30 (değiştir: /devamsizlik donem 14)\n\nKaydet: /devamsizlik XX101\nson", "/devamsizlik"),
+    "Varsayılan: 14 hafta, %30\n\nson");
 });

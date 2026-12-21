@@ -1,7 +1,7 @@
 import { pickerIntent, pickerPrompt } from "./fitness_picker.js";
 // Jarvis botu: Telegram'dan gelen komutlara ve normal cümlelere cevap verir, hatırlatmaları zamanında gönderir.
 import {
-  HELP, INBOX_KEY, MAIL_KEY, dateKey, dueJobs, esc, firstWord, fmtDateTime, formatGrades, formatMails, formatMenu, formatPending,
+  HELP_PARTS, INBOX_KEY, MAIL_KEY, dateKey, dueJobs, esc, firstWord, fmtDateTime, formatGrades, formatMails, formatMenu, formatPending,
   formatSchedule, fmtDate, isQuiet, parseCommand, parseDay, parseReminder, parseSchedule, plain, sameKey,
 } from "./logic.js";
 import { cmdFitness, moveRequest, previewMove, runFitness } from "./fitness.js";
@@ -587,7 +587,7 @@ async function executeCommand(cmd, ctx) {
   if (["siri", "heysiri"].includes(cmd.command)) return cmdSiri(cmd.args, ctx);
   if (["inisiyatif", "dusunce", "düşünce"].includes(cmd.command)) return cmdInisiyatif(cmd.args, ctx);
   if (["takip", "takiplerim"].includes(cmd.command)) return cmdTakip(cmd.args, ctx);
-  if (["start", "yardim", "help"].includes(cmd.command)) return HELP;
+  if (["start", "yardim", "help"].includes(cmd.command)) return HELP_PARTS;   // birkaç mesaj: deliver diziyi açar
   return "Bu komutu bilmiyorum. Komutlar için /yardim yaz.";
 }
 
@@ -609,7 +609,7 @@ async function hear(message, ctx) {
 
 // Cevapları gönderir: metinler mesaj, { photo, caption } nesneleri fotoğraf olarak gider.
 async function deliver(ctx, replies) {
-  for (const reply of replies) {
+  for (const reply of replies.flat()) {
     if (reply && typeof reply === "object") await ctx.sendPhoto?.(reply.photo, reply.caption);
     else if (reply) await ctx.send(reply);
   }

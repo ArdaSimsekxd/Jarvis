@@ -5,7 +5,8 @@ import { dateKey, esc, pastDay, plain, trParts } from "./logic.js";
 export const HARCAMA_PREFIX = "harcama:";   // + "YYYY-AA" -> { next, items: [{ id, day, kurus, cat, note }] }
 const MAX_ITEMS = 500;                      // ay başına
 const MAX_KURUS = 100000 * 100;             // tek kayıtta en fazla 100.000 TL
-const TTL = 400 * 24 * 3600;                // bir yıldan eski aylar kendiliğinden silinir
+export const TTL = 400 * 24 * 3600;
+const DOT_DAY = /^(0?[1-9]|[12]\d|3[01])[./](0?[1-9]|1[0-2])([./]\d{4})?$/;   // 5.12, 05/12, 5.12.2026                // bir yıldan eski aylar kendiliğinden silinir
 
 export const monthKey = (ms) => HARCAMA_PREFIX + dateKey(ms).slice(0, 7);
 
@@ -186,20 +187,24 @@ export async function cmdHarcama(args, ctx) {
   }
 
   // Kayıt: tutar başta ya da sonda; tek gün kelimesi (dun, pazartesi, 5.1, 2027-01-05) herhangi bir yerde olabilir.
-  // Önce adlı gün ve ISO tarih çıkarılır ("dun 30 simit"); "5.1" gibi noktalı gün tutara benzediği için tutardan sonra aranır.
+  // Önce adlı gün ve ISO tarih çıkarılır ("dun 30 simit"). "5.12" hem gün hem tutar olabilir: geri kalanda tutar varsa
+  // gündür ("market 120 5.12"), yoksa tutardır ("5.12 simit"). İki noktalı gün varsa tahmin edilmez, sorulur.
   const named = /^(dun|bugun|pazartesi|sali|carsamba|persembe|cuma|cumartesi|pazar|\d{4}-\d{2}-\d{2})$/;
   const namedAt = words.findIndex((w) => named.test(plain(w)));
-  const left = words.filter((_, i) => i !== namedAt);
-  const amountAt = parseAmount(left[0]) != null ? 0 : parseAmount(left.at(-1)) != null ? left.length - 1 : -1;
+  let left = words.filter((_, i) => i !== namedAt);
+  let dayWord = namedAt >= 0 ? words[namedAt] : null;
+  const amountIn = (list) => (parseAmount(list[0]) != null ? 0 : parseAmount(list.at(-1)) != null ? list.length - 1 : -1);
+  if (!dayWord) {
+    const dots = left.flatMap((w, i) => (DOT_DAY.test(w) ? [i] : []));
+    if (dots.length > 1) return "Hangisinin tutar, hangisinin gün olduğunu anlayamadım. Örnek: <code>/harcama 120 market 5.12</code>";
+    const others = left.filter((_, i) => i !== dots[0]);
+    if (dots.length && amountIn(others) >= 0) { dayWord = left[dots[0]]; left = others; }
+  }
+  const amountAt = amountIn(left);
   if (amountAt < 0) return `Tutarı anlayamadım.\n${HARCAMA_HELP}`;
   const kurus = parseAmount(left[amountAt]);
   if (kurus <= 0 || kurus > MAX_KURUS) return "Tutar 0'dan büyük ve 100.000 TL'den küçük olmalı.";
-  let rest = left.filter((_, i) => i !== amountAt);
-  let dayWord = namedAt >= 0 ? words[namedAt] : null;
-  if (!dayWord) {
-    const dotAt = rest.findIndex((w) => /^\d{1,2}[./]\d{1,2}([./]\d{4})?$/.test(w));
-    if (dotAt >= 0) [dayWord] = rest.splice(dotAt, 1);
-  }
+  const rest = left.filter((_, i) => i !== amountAt);
   let day = null;
   if (dayWord) {
     day = pastDay(dayWord, ctx.now);

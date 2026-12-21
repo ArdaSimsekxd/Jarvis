@@ -115,3 +115,7 @@ test("devamsızlık: derse özel soru kayıt yazmaz, olumsuz cümle yazar", asyn
   await handleMessage({ chat: { id: 1 }, text: "bugün XX101'e girmedim" }, ctx);
   assert.deepEqual(saved(ctx).courses.XX101.days, [{ day: "2027-01-06", hours: 1 }]);
 });
+
+test("devamsızlık: dört haneli ders kodu cümleyle de kaydedilir", () => {
+  assert.equal(devamRequest("MATH1010 dersine girmedim"), "math1010");
+});

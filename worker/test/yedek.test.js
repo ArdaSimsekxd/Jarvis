@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { RESTORE_KEY, YEDEK_KEY, applyRestore, buildBackup, cmdYedek, monthKeys, parseBackup, previewRestore, weeklyBackup } from "../src/yedek.js";
+import { RESTORE_KEY, YEDEK_KEY, applyRestore, buildBackup, cmdYedek, isBackupFile, monthKeys, parseBackup, previewRestore, weeklyBackup } from "../src/yedek.js";
 import { PENDING_KEY } from "../src/logic.js";
 import { handleMessage } from "../src/index.js";
 import { HELP, trToMs } from "../src/logic.js";
@@ -201,4 +201,34 @@ test("geri yükleme: Telegram'daki yedek dosyası özet alır, başka belge eski
   await handleMessage({ chat: { id: 1 }, document: { file_id: "f2", file_name: "rapor.pdf", mime_type: "application/pdf" } }, ctx);
   assert.match(sent[1], /Dosyaları henüz saklayamıyorum/);
   assert.equal(files.length, 1);
+});
+
+// İnceleme düzeltmeleri: tanıma günlüğü yedeğe girmez, harcama ayları ömrünü korur, yeniden adlandırılan dosya tanınır
+test("yedek: tanıma günlüğü (sohbet cümleleri) yedeğe girmez, geri yüklemede mevcut günlük kalır", async () => {
+  const src = fakeKv({ "ai:tanima": JSON.stringify({ text: "not", fixed: ["a"], log: [{ u: "SOHBET CÜMLESİ", a: "cevap" }] }) });
+  const file = JSON.stringify(await buildBackup(src, SUNDAY, async () => []));
+  assert.doesNotMatch(file, /SOHBET CÜMLESİ/);
+  assert.deepEqual(JSON.parse(file).veriler.tanima, { text: "not", fixed: ["a"] });
+  const kv = fakeKv({ "ai:tanima": JSON.stringify({ text: "eski", log: [{ u: "yeni tur", a: "x" }] }) });
+  const { ctx } = restoreCtx(kv);
+  await previewRestore(file, ctx);
+  await applyRestore(ctx);
+  assert.deepEqual(JSON.parse(kv.values.get("ai:tanima")), { text: "not", fixed: ["a"], log: [{ u: "yeni tur", a: "x" }] });
+});
+
+test("yedek: geri yüklenen harcama ayı 400 günlük ömürle yazılır", async () => {
+  const file = JSON.stringify(await buildBackup(full(), SUNDAY, async () => []));
+  const kv = fakeKv(), puts = [];
+  const put = kv.put;
+  kv.put = async (k, v, o) => { puts.push([k, o]); return put(k, v); };
+  const { ctx } = restoreCtx(kv);
+  await previewRestore(file, ctx);
+  await applyRestore(ctx);
+  assert.deepEqual(puts.filter(([k]) => k.startsWith("harcama:")).map(([, o]) => o), [{ expirationTtl: 400 * 24 * 3600 }, { expirationTtl: 400 * 24 * 3600 }]);
+});
+
+test("yedek: tarayıcının '(1)' eklediği dosya adı da yedek sayılır", () => {
+  assert.equal(isBackupFile({ file_name: "jarvis-yedek-2026-12-27 (1).json" }), true);
+  assert.equal(isBackupFile({ file_name: "jarvis-yedek-2026-12-27.json" }), true);
+  assert.equal(isBackupFile({ file_name: "baska (1).json" }), false);
 });
