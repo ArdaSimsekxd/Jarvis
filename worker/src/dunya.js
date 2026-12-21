@@ -1,15 +1,12 @@
 // Dünya modeli: Jarvis'in dağınık kaynaklarından tek durum nesnesi. Gölge modda: yalnız /durum dunya okur; Günüm, panel,
 // cron ve inisiyatif henüz kendi okumalarını kullanır. Dış ağ isteği (Canvas, hava), KV yazması ve yapay zekâ yok.
-import { CAMPUS_HOURS, onCampus } from "./cikis.js";
 import { DEVAM_KEY, devamRisks, loadDevam } from "./devam.js";
-import { STATE_KEY, fitnessBookings } from "./fitness.js";
+import { STATE_KEY, fitnessBookings, fitnessState } from "./fitness.js";
 import { BUTCE_KEY, HARCAMA_PREFIX, budgetView, loadBudget, loadMonth, monthKey } from "./harcama.js";
-import { LAST_PREFIX } from "./kestirme.js";
-import { dateKey, lessonsFor, trParts, trToMs } from "./logic.js";
+import { CAMPUS_HOURS, LAST_PREFIX, dateKey, knownHomework, lessonsFor, onCampus, trParts, trToMs } from "./logic.js";
 import { MEMORY_KEY, loadMemory } from "./memory.js";
 import { ODEME_KEY, duePayments } from "./odeme.js";
 import { daysLeft, examAt, examLabel, upcomingExams } from "./sinav.js";
-import { knownHomework } from "./sohbet.js";
 
 const MIN = 60 * 1000, HOUR = 60 * MIN;
 const PAY_DAYS = 7;                      // panelin Yaklaşanlar penceresi; Günüm kendi gününe süzer
@@ -132,8 +129,9 @@ function countingKv(kv, cost, bad) {
 
 // Kaynakları okur ve worldState'i kurar; hava bu aşamada yok. Ödev varsayılan olarak yalnız önbellekten (panel ya da son
 // Canvas okuması) gelir: dış ağa çıkılmaz. canvas: true yalnız gerçekten isteyen çağıranlar içindir (Günüm): önbellek
-// yoksa homeworkSnapshot Canvas'a gider. Cron ve panel bunu açmamalı.
-export async function readWorld(ctx, { canvas = false } = {}) {
+// yoksa homeworkSnapshot Canvas'a gider. Cron ve panel bunu açmamalı. odev: false ödevi hiç okumaz (panel kendi Canvas
+// bölümünü okur; önbellek okuması Durable Object'e boşuna iki istek olurdu) ve eksik saymaz.
+export async function readWorld(ctx, { canvas = false, odev: withOdev = true } = {}) {
   const now = ctx.now, { y, m, d } = trParts(now), day = trToMs(y, m, d);
   const maliyet = { get: 0, list: 0, onbellek: 0 }, bad = new Set();
   const kv = countingKv(ctx.kv, maliyet, bad);
@@ -152,7 +150,7 @@ export async function readWorld(ctx, { canvas = false } = {}) {
       if (!b.aylik && !Object.keys(b.kat).length) return null;   // bütçe yoksa harcama ayı okunmaz
       return budgetView(b, await loadMonth(kv, monthKey(now)), monthKey(now), now);
     }, null),
-    safe("ödevler", async () => {
+    !withOdev ? null : safe("ödevler", async () => {
       if (canvas) return ctx.homeworkSnapshot ? ctx.homeworkSnapshot() : { items: await ctx.homework(), missing: 0 };
       const hit = cache ? await knownHomework({ cache }) : null;
       return hit && { items: hit.homework, missing: 0, at: hit.at ?? null };
@@ -162,7 +160,7 @@ export async function readWorld(ctx, { canvas = false } = {}) {
   ]);
   const fit = fitnessPart(raw, ctx.booked, now, day, 3);
   if (!Object.keys(ctx.schedule ?? {}).length) bad.add("ders programı");
-  if (!Array.isArray(hw?.items) || hw.missing) bad.add("ödevler");
+  if (withOdev && (!Array.isArray(hw?.items) || hw.missing)) bad.add("ödevler");
   const odev = Array.isArray(hw?.items) ? hw : null;
   const near = dateKey(trToMs(y, m, d + 2));   // worldState yalnız 48 saati ister
   if (fit.stale) bad.add("fitness");
@@ -172,7 +170,8 @@ export async function readWorld(ctx, { canvas = false } = {}) {
       fitness: fit.list, devam, payments: payments.filter((x) => x.day <= near), budget, school, home, eksik: [...bad],
     }, now),
     // Ham kaynaklar: her okuyucu kendi penceresini bunlardan süzer (Günüm 1 gün ödeme, 7 gün sınav)
-    kaynak: { notes: mem.notes, reminders, fitness: fit.list, devam, payments, odev },
+    // fitState: düzenli fitness kaydı (loadState ile aynı), kendi penceresini hesaplayan okuyucular için (panel 7 gün)
+    kaynak: { notes: mem.notes, reminders, fitness: fit.list, fitState: fitnessState(raw), devam, payments, odev },
     maliyet,
   };
 }
@@ -180,9 +179,10 @@ export async function readWorld(ctx, { canvas = false } = {}) {
 // Çağrı başına tek okuma: aynı ctx ve seçenekle ikinci çağrı aynı sonucu bekler. Çağrılar arası saklanmaz (bayat veri yok).
 export function worldReader(ctx) {
   const memo = new Map();
-  return ({ canvas = false } = {}) => {
-    if (!memo.has(canvas)) memo.set(canvas, readWorld(ctx, { canvas }));
-    return memo.get(canvas);
+  return ({ canvas = false, odev = true } = {}) => {
+    const key = `${canvas}:${odev}`;
+    if (!memo.has(key)) memo.set(key, readWorld(ctx, { canvas, odev }));
+    return memo.get(key);
   };
 }
 

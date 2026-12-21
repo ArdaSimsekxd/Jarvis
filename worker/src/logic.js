@@ -609,3 +609,24 @@ export const HELP_PARTS = HELP_LINES.join("\n").split("\n\n").reduce((parts, par
   return parts;
 }, []);
 export const HELP = HELP_LINES.join("\n");
+
+// Kestirme tetikleyicilerinin (okul, ev...) son anı: + olay adı, 2 saat durur (kestirme.js yazar; cikis ve dünya modeli okur)
+export const LAST_PREFIX = "kestirme:son:";
+
+export const CAMPUS_HOURS = 3;               // bugün bundan yakın zamanda biten ya da süren etkinlik varsa zaten kampüstesin
+// Bugün son CAMPUS_HOURS içinde biten ya da şu an süren bir etkinlik varsa kullanıcı büyük ihtimalle kampüstedir.
+export function onCampus(events, nowMs) {
+  return events.some((e) => e.startMs <= nowMs && e.endMs > nowMs - CAMPUS_HOURS * 3600 * 1000);
+}
+
+// Canvas'tan en son okunan bekleyen ödevlerin önbellekteki adı (index.js keepHomework yazar)
+export const HOMEWORK_CACHE = "homework";
+
+// Bilinen bekleyen ödevler: panelin 10 dakikalık önbelleği ya da Jarvis'in Canvas'tan en son okuduğu liste
+export async function knownHomework(ctx) {
+  for (const name of ["canvas", HOMEWORK_CACHE]) {
+    const hit = await ctx.cache.get(name).catch(() => null);
+    if (hit?.ok && Array.isArray(hit.homework)) return hit;
+  }
+  return null;
+}

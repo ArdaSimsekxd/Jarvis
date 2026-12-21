@@ -11,11 +11,12 @@ import { lessonsFor, MAIL_KEY, WEEKDAYS, dateKey, esc, gradeData, isMissing, isS
 import { panelProfile } from "./tanima.js";
 import { loadMemory, removeNote } from "./memory.js";
 import { dateSuggestions, htmlText, remindNote } from "./dates.js";
-import { cmdFitness, fitnessBookings, loadState } from "./fitness.js";
+import { cmdFitness, fitnessBookings } from "./fitness.js";
+import { readWorld } from "./dunya.js";
 import { PANEL_HTML, PANEL_VERSION } from "./panel_page.js";
 import { cmdDevamsizlik, loadDevam, standing } from "./devam.js";
 import { cmdFinal } from "./final.js";
-import { cmdOdeme, duePayments, loadPayments } from "./odeme.js";
+import { cmdOdeme, loadPayments } from "./odeme.js";
 import { MAX_KURUS, addSpending, cmdButce, fmtTl, monthSummary, parseAmount, removeSpending } from "./harcama.js";
 import { countdownText, examAt, examLabel, upcomingExams } from "./sinav.js";
 import { ICON_180, ICON_512 } from "./app_icons.js";
@@ -351,10 +352,15 @@ export async function buildPanel(ctx, src) {
     : Promise.resolve({ ok: false, homework: [], ann: [] });
 
   const dataPart = cached(ctx, "data", DATA_TTL, async () => {
-    const [mem, reminders, fit, mails, names, menu, mute, devam, payments] = await Promise.all([
-      loadMemory(ctx.kv), src.reminders().catch(() => []), loadState(ctx.kv), readJson(ctx.kv, MAIL_KEY), src.names().catch(() => ({})), src.menu().catch(() => null),
-      loadMute(ctx.kv), loadDevam(ctx.kv).catch(() => null), duePayments(ctx.kv, now, 7).catch(() => []),
+    // Hafıza, hatırlatma, fitness, devamsızlık ve 7 günlük ödemeler dünya modelinden; Canvas yedeği yok, ödev hiç okunmaz
+    // (Canvas bölümü kendi önbelleğiyle ayrı okunur). Hatırlatmalar src'den: panelin kaynak sözleşmesi bu.
+    const [world, mails, names, menu, mute] = await Promise.all([
+      readWorld({ ...ctx, reminders: { pending: () => src.reminders() } }, { odev: false }),
+      readJson(ctx.kv, MAIL_KEY), src.names().catch(() => ({})), src.menu().catch(() => null), loadMute(ctx.kv),
     ]);
+    const { notes, reminders, fitState: fit, payments } = world.kaynak;
+    const mem = { notes };
+    const devam = world.eksik.includes("devamsızlık") ? null : world.kaynak.devam;
     const aklimda = (await loadItems(ctx.kv)).map((i) => ({ id: i.id, text: i.text, at: i.at }));
     const ani = aniSummary(await loadAni(ctx.kv), now);
     const fitness = fitnessBookings(fit, now);   // siteden elle alınanlar dahil
