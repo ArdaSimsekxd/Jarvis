@@ -4,9 +4,11 @@ import { sendFollowups } from "../src/takip.js";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  INISIYATIF_KEY, THINK_SCHEMA, cmdInisiyatif, currentSlot, loadThinking, parseThought, snapshot, think, thinkPrompt,
+  INISIYATIF_KEY, THINK_SCHEMA, cmdInisiyatif, currentSlot, gather, loadThinking, parseThought, snapshot, think, thinkPrompt,
 } from "../src/inisiyatif.js";
 import { TAKIP_KEY } from "../src/takip.js";
+import { worldReader } from "../src/dunya.js";
+import { STATE_KEY } from "../src/fitness.js";
 import { AKLIMDA_KEY } from "../src/aklimda.js";
 import { HISTORY_KEY, PERSONA_KEY, toSteps } from "../src/brain.js";
 import { parseForecast } from "../src/hava.js";
@@ -304,4 +306,36 @@ test("snapshot: başlamış ama bitmemiş çok günlü tarih listede kalır, bit
   ] });
   assert.match(text, /Mail ve duyurulardan bulunan tarihler \(14 gün\): Fuar: Cumartesi 05\.12 – Salı 08\.12$/m);
   assert.doesNotMatch(text, /Bitti|Dün/);
+});
+
+test("inisiyatif: kaynaklar dünya modelinden, Canvas yedeği açıkça istenir", async () => {
+  const c = thinkCtx(at(5, 14, 2), [{ soyle: "hayir", mesaj: "", neden: "-" }]);
+  const asked = [], real = worldReader(c);
+  c.world = (opts) => { asked.push(opts ?? {}); return real(opts); };
+  const d = await gather(c);
+  assert.deepEqual(asked, [{ canvas: true }]);
+  assert.deepEqual(d.homework, HOMEWORK);
+  assert.deepEqual(d.reminders, [{ at: at(5, 21), text: "annemi ara" }]);
+});
+
+test("inisiyatif: fitness penceresi eskisi gibi şu andan 2 gün", async () => {
+  const list = [at(5, 9), at(5, 15), at(7, 13), at(7, 15)].map((s, i) => ({ ref: `r${i}`, startMs: s, endMs: s + 3600000 }));
+  const c = thinkCtx(at(5, 14, 2), [], { kv: fakeKv({ [STATE_KEY]: JSON.stringify({ rules: [], slots: {}, site: { at: at(5, 14), list } }) }) });
+  const d = await gather(c);
+  assert.deepEqual(d.fitness.map((s) => s.startMs), [at(5, 15), at(7, 13)]);
+});
+
+test("inisiyatif: Canvas yavaşsa öteki kaynaklar önbellekle yine okunur", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const c = thinkCtx(at(5, 14, 2));
+  c.homework = () => new Promise(() => {});   // hiç bitmeyen Canvas
+  const errors = t.mock.method(console, "error", () => {});
+  const pending = gather(c);
+  for (let i = 0; i < 20; i += 1) await Promise.resolve();
+  t.mock.timers.tick(9000);
+  const d = await pending;
+  assert.deepEqual(d.homework, []);
+  assert.deepEqual(d.reminders, [{ at: at(5, 21), text: "annemi ara" }]);
+  assert.ok(errors.mock.calls.some((x) => /ödevler okunamadı/.test(x.arguments[0])));
+  assert.ok(!errors.mock.calls.some((x) => /hatırlatmalar|hafıza/.test(x.arguments[0])));
 });
