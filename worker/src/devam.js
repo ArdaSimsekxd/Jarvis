@@ -78,13 +78,13 @@ export function devamWarnings(state, schedule, codes) {
 }
 
 const DAY = "(bugun|dun|pazartesi|sali|carsamba|persembe|cuma|cumartesi|pazar|\\d{1,2}[./]\\d{1,2})";
-const MISSED = new RegExp(`^(?:${DAY} )?([a-z]{2,5}) ?(\\d{3}[a-z]?)(?:'?y?[aeiu])?(?: ders(?:ine|ini|lerine|inden))?(?: ${DAY})?(?: (\\d{1,2}) saat)? (?:girmedim|gitmedim|katilmadim|kacirdim)$`);
+const MISSED = new RegExp(`^(?:${DAY} )?([a-z]{2,5}) ?(\\d{3,4}[a-z]?)(?:'?y?[aeiu])?(?: ders(?:ine|ini|lerine|inden))?(?: ${DAY})?(?: (\\d{1,2}) saat)? (?:girmedim|gitmedim|katilmadim|kacirdim)$`);
 
 // "devamsızlığım ne durumda?" -> liste; "dün XX101'e 2 saat girmedim" -> kayıt. Değilse null.
 export function devamRequest(text) {
   const s = plain(text).replace(/\s+/g, " ").replace(/^jarvis[, ]+/, "");
   // Derse özel soru da listeye gider: "/devamsizlik KOD" tek başına bugüne kayıt yazar.
-  if (/^(?:[a-z]{2,5} ?\d{3}[a-z]?(?:'?[a-z]+)? )?(?:devamsizligim|devamsizlik durumum|devamsizlik hakkim)(?: (?:ne durumda|nasil|ne kadar kaldi|kac saat kaldi|kaldi mi))?[?.!]*$/.test(s)
+  if (/^(?:[a-z]{2,5} ?\d{3,4}[a-z]?(?:'?[a-z]+)? )?(?:devamsizligim|devamsizlik durumum|devamsizlik hakkim)(?: (?:ne durumda|nasil|ne kadar kaldi|kac saat kaldi|kaldi mi))?[?.!]*$/.test(s)
     || /^(?:kac saat devamsizlik hakkim kaldi|(?:devamsizligimi|devamsizliklarimi) goster)[?.!]*$/.test(s)) return "";
   if (s.includes("?")) return null;
   const m = MISSED.exec(s.replace(/[.!]+$/, ""));

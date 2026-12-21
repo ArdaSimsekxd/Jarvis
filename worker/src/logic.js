@@ -514,7 +514,7 @@ export function formatMails(mails, args = "") {
   return out;
 }
 
-export const HELP = [
+const HELP_LINES = [
   "🤖 <b>Jarvis</b>",
   "",
   "Bana normal cümleyle ya da sesli mesajla yazabilirsin:",
@@ -596,4 +596,15 @@ export const HELP = [
   "",
   "/hatirlatmalar — bekleyen hatırlatmalar",
   "/sil 2 — listedeki 2 numaralı hatırlatmayı sil",
-].join("\n");
+];
+
+// Telegram bir mesajda 4096 karakterden fazlasını almaz (gönderici 4000'de keser): yardım, boş satırlarda bölünüp
+// birkaç mesaj olarak gider. HELP bütün metindir (testler ve arama için).
+export const HELP_MAX = 3500;
+export const HELP_PARTS = HELP_LINES.join("\n").split("\n\n").reduce((parts, para) => {
+  const joined = parts.length ? `${parts.at(-1)}\n\n${para}` : null;
+  if (joined && joined.length <= HELP_MAX) parts[parts.length - 1] = joined;
+  else parts.push(para);
+  return parts;
+}, []);
+export const HELP = HELP_LINES.join("\n");

@@ -6,7 +6,8 @@
 import { LINE_CODE, fetchArrivals, findStop, loadStops } from "./bus.js";
 import { fitnessBookings, loadState } from "./fitness.js";
 import { LAST_PREFIX } from "./kestirme.js";
-import { esc, isQuiet, lessonsFor, plain, trParts } from "./logic.js";
+import { dateKey, esc, isQuiet, lessonsFor, plain, trParts } from "./logic.js";
+import { loadDevam } from "./devam.js";
 
 export const CIKIS_KEY = "cikis";            // { durak, durakAd, hatlar: [kod], yurume, yol, pay, acik }
 export const SENT_PREFIX = "cikis:son:";     // + etkinliğin başlangıç anı; aynı etkinliğe ikinci uyarı gitmez
@@ -100,6 +101,13 @@ async function fitnessOf(kv, nowMs) {
   return state ? fitnessBookings(state, nowMs, 1) : [];
 }
 
+// Bugünün etkinlikleri; bugün için devamsızlık kaydı olan ders ("Girmedim") atlanır: kullanıcı o derse gitmiyor.
+async function eventsToday(ctx) {
+  const [fit, devam] = await Promise.all([fitnessOf(ctx.kv, ctx.now), loadDevam(ctx.kv)]);
+  const day = dateKey(ctx.now);
+  return todayEvents(ctx.schedule, fit, ctx.now).filter((e) => !devam.courses[e.label]?.days?.some((d) => d.day === day));
+}
+
 // Kestirme tetikleyicileri (KV'de 2 saat duran zaman damgası): okula vardıysa uyarı gereksiz; sonra eve döndüyse yine gerekli.
 async function lastTrigger(kv, event) {
   return Number(await kv.get(`${LAST_PREFIX}${event}`)) || 0;
@@ -111,7 +119,7 @@ export async function checkCikis(ctx) {
   if (isQuiet(ctx.now)) return { skipped: "sessiz saat" };
   const cfg = await loadCikis(ctx.kv);
   if (cfg.acik === false || missing(cfg).length) return { skipped: "ayar yok" };
-  const all = todayEvents(ctx.schedule, await fitnessOf(ctx.kv, ctx.now), ctx.now);
+  const all = await eventsToday(ctx);
   const event = all.find((e) => e.startMs > ctx.now);
   if (!event) return { skipped: "etkinlik yok" };
   const pay = Number.isFinite(cfg.pay) ? cfg.pay : DEFAULT_PAY;
@@ -189,7 +197,7 @@ export async function cmdCikis(args, ctx) {
 
   const lack = missing(cfg);
   if (lack.length) return `🚌 Önce şunları ayarla: ${lack.map((x) => `<code>/cikis ${x}</code>`).join(", ")}.\n\n${CIKIS_HELP}`;
-  const event = todayEvents(ctx.schedule, await fitnessOf(ctx.kv, ctx.now), ctx.now).find((e) => e.startMs > ctx.now);
+  const event = (await eventsToday(ctx)).find((e) => e.startMs > ctx.now);
   if (!event) return "🚌 Bugün başka dersin ya da fitness randevun yok.";
   let arrivals;
   try {

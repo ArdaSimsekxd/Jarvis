@@ -138,3 +138,17 @@ test("harcama: cümleyle kayıt ve özet modelsiz çalışır", async () => {
   assert.match(sent.at(-1), /Toplam: <b>150 TL/);
   assert.deepEqual((await month(kv, monthKey(NOW))).items.map((x) => x.cat), ["yemek"]);
 });
+
+// İnceleme düzeltmesi: noktalı gün tutara karışmaz
+test("harcama: '5.12' gerisinde tutar varsa gün, yoksa tutardır; iki noktalı gün sorulur", async () => {
+  const now = trToMs(2026, 12, 21, 12, 0);
+  const first = async (args) => (await cmdHarcama(args, ctx(fakeKv(), now))).split("\n")[0];
+  assert.match(await first("market 120 5.12"), /05\.12 · <b>120 TL<\/b> · market$/);
+  assert.match(await first("5.12 30 simit"), /05\.12 · <b>30 TL<\/b> · simit$/);
+  assert.match(await first("120 market 5.12"), /05\.12 · <b>120 TL<\/b> · market$/);
+  assert.match(await first("5.12 simit"), /21\.12 · <b>5,12 TL<\/b> · simit$/);
+  assert.match(await first("85.50 yemek"), /21\.12 · <b>85,50 TL<\/b> · yemek$/, "geçersiz ay: tutar");
+  const kv = fakeKv();
+  assert.match(await cmdHarcama("5.12 6.12 simit", ctx(kv, now)), /anlayamadım/);
+  assert.equal(kv.values.size, 0);
+});

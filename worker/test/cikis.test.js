@@ -136,3 +136,12 @@ test("çıkış: yalnız açık okuma soruları eşleşir", () => {
   }
   for (const text of ["çıkış yaptım", "toplantıdan ne zaman çıkmalıyım", "evden çıktım", "çıkış uyarısını kapat"]) assert.equal(cikisRequest(text), null, text);
 });
+
+// İnceleme düzeltmesi: bugün "girmedim" kaydı olan derse çıkış uyarısı gitmez
+test("çıkış: devamsızlık kaydı olan ders atlanır, sıradaki etkinliğe bakılır", async () => {
+  const kv = fakeKv({ [CIKIS_KEY]: JSON.stringify(CFG), devam: JSON.stringify({ courses: { XX101: { days: [{ day: "2026-12-21", hours: 2 }] } } }) });
+  const ctx = fakeCtx({ now: at(8, 41), kv, arrivals: [["T1", 9]] });
+  assert.equal((await checkCikis(ctx)).skipped, "erken", "09:15 XX101 atlandı, 13:15 XX202 için erken");
+  assert.equal(ctx.fetched, 0);
+  assert.match(await cmdCikis("", ctx), /XX202/);
+});

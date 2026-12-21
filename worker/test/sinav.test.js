@@ -86,3 +86,9 @@ test("tarihler: sınav notunda kalan gün, diğer notlar değişmez", async () =
   assert.match(text, /Konser: 2027-01-01\n/);
   assert.doesNotMatch(text, /Quiz[^\n]*<i>/, "saati geçen sınava geri sayım yazılmaz");
 });
+
+// İnceleme düzeltmesi: başvuru, teslim, proje ve yarışma tarihleri sınav sayılmaz
+test("sınav: final/sınav kelimesi geçse de başvuru ve teslim tarihleri sınav değildir", () => {
+  for (const t of ["TEKNOFEST Finali son başvuru", "KPSS sınav başvurusu son gün", "Final projesi teslimi", "Yarışma finali"]) assert.equal(isExam(note(1, "2027-01-02", t)), false, t);
+  for (const t of ["XX101 Vize", "MAT101 final sınavı", "Quiz 2"]) assert.equal(isExam(note(1, "2027-01-02", t)), true, t);
+});

@@ -2,7 +2,7 @@
 // Yalnız aşağıdaki izin listesi okunur; erişim anahtarları (panel:key, kestirme:key), sohbet geçmişi, önbellekler ve
 // anı fotoğrafları listede olmadığı için yedeğe giremez. Hiçbir şey loglanmaz, repoya yazılmaz.
 import { PENDING_KEY, dateKey, esc, fmtDateTime, isQuiet, trParts } from "./logic.js";
-import { HARCAMA_PREFIX } from "./harcama.js";
+import { HARCAMA_PREFIX, TTL as HARCAMA_TTL } from "./harcama.js";
 import { WEIGHT_PREFIX } from "./final.js";
 
 export const YEDEK_KEY = "sched:yedek";   // son haftalık yedeğin günü
@@ -12,9 +12,16 @@ const SENT_TTL = 8 * 24 * 3600;
 // KV anahtarı -> yedekteki ad. pick: kaydın yalnız bir parçası (fit:state'in geri kalanı sitenin önbelleği).
 const KEYS = [
   ["mem:notes", "hafiza"], ["aklimda", "aklimda"], ["devam", "devamsizlik"], ["cikis", "cikis"],
-  ["fit:state", "fitness", (v) => (v?.rules ? { rules: v.rules } : null)], ["ai:tanima", "tanima"], ["takip", "takip"],
+  ["fit:state", "fitness", (v) => (v?.rules ? { rules: v.rules } : null)], ["ai:tanima", "tanima", withoutLog], ["takip", "takip"],
   ["ani", "ani_defteri"], ["mail:mute", "susturulan_mailler"], ["kargo", "kargo"], ["otobus", "duraklar"],
 ];
+
+// Tanıma kaydının günlüğü (son konuşma turları) sohbet geçmişidir: yedeğe girmez, geri yüklenince mevcut günlük kalır
+function withoutLog(v) {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return v;
+  const { log, ...rest } = v;
+  return rest;
+}
 
 const parse = (raw) => { try { return JSON.parse(raw); } catch { return raw; } };
 
@@ -98,7 +105,7 @@ const LABELS = {
 const BY_NAME = Object.fromEntries(KEYS.map(([key, name]) => [name, key]));
 
 // Yedek dosyası adı: /yedek'in ürettiği biçim
-export const isBackupFile = (doc) => /^jarvis-yedek-[\w-]*\.json$/i.test(String(doc?.file_name ?? ""));
+export const isBackupFile = (doc) => /^jarvis-yedek-[\w-]*(?: \(\d{1,3}\))?\.json$/i.test(String(doc?.file_name ?? ""));
 
 // Dosyayı doğrular. Tek bir bilinmeyen ad ya da bozuk kayıt bütün dosyayı reddeder. Dönen: { data } ya da { error }
 export function parseBackup(text) {
@@ -186,16 +193,19 @@ export async function applyRestore(ctx) {
   await ctx.kv.delete(RESTORE_KEY);
   const v = JSON.parse(raw).veriler;
   let count = 0;
-  const put = async (key, value) => { await ctx.kv.put(key, typeof value === "string" ? value : JSON.stringify(value)); count++; };
+  const put = async (key, value, options) => { await ctx.kv.put(key, typeof value === "string" ? value : JSON.stringify(value), options); count++; };
   for (const [name, value] of Object.entries(v)) {
     const key = BY_NAME[name];
     if (!key) continue;
     if (name === "fitness") {
       const state = parse(await ctx.kv.get(key));
       await put(key, { ...(state && typeof state === "object" ? state : {}), rules: value.rules });   // sitenin önbelleği kalır
+    } else if (name === "tanima" && value && typeof value === "object" && !Array.isArray(value)) {
+      const log = parse(await ctx.kv.get(key))?.log;   // eski bir yedekte günlük olsa da yazılmaz; mevcut günlük kalır
+      await put(key, { ...withoutLog(value), log: Array.isArray(log) ? log : [] });
     } else await put(key, value);
   }
-  for (const [m, value] of Object.entries(v.harcama ?? {})) await put(HARCAMA_PREFIX + m, value);
+  for (const [m, value] of Object.entries(v.harcama ?? {})) await put(HARCAMA_PREFIX + m, value, { expirationTtl: HARCAMA_TTL });
   for (const [id, value] of Object.entries(v.final_agirliklari ?? {})) await put(WEIGHT_PREFIX + id, value);
   let added = 0, full = 0;
   if (v.hatirlatmalar) {

@@ -5,6 +5,8 @@ import { dateKey, plain, trToMs } from "./logic.js";
 const DAY = 24 * 3600 * 1000;
 // Kelime başında olmalı: "revize", "televizyon" vize değildir; "vizesi", "finaller" sınavdır, "finalist" değildir.
 const EXAM_WORD = /(?:^|[^a-z0-9])(?:sinav|vize|quiz|midterm|butunleme|final(?!ist))/;
+// Başvuru, teslim, proje ve yarışma tarihleri sınav değildir ("TEKNOFEST finali son başvuru", "final projesi teslimi")
+const NOT_EXAM = /(basvuru|teslim|proje|yarisma)/;
 const COURSE_CODE = /\b[A-Z]{2,4} ?\d{3}[A-Z]?\b/;
 
 const titleOf = (n) => String(n?.title || n?.text || "").replace(/\. Kaynak: [\s\S]*$/, "").trim();
@@ -14,7 +16,7 @@ const dayMs = (day) => {
 };
 
 export function isExam(note) {
-  return note?.kind === "tarih" && /^\d{4}-\d{2}-\d{2}$/.test(note.day ?? "") && EXAM_WORD.test(plain(titleOf(note)));
+  return note?.kind === "tarih" && /^\d{4}-\d{2}-\d{2}$/.test(note.day ?? "") && EXAM_WORD.test(plain(titleOf(note))) && !NOT_EXAM.test(plain(titleOf(note)));
 }
 
 // Sınavın anı: saati biliniyorsa o saat, bilinmiyorsa günün başı (ödevle karşılaştırırken temkinli taraf).

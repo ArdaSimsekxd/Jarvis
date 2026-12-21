@@ -4,6 +4,7 @@ import { handleMessage, runSchedule, sendDueReminders } from "../src/index.js";
 import {
   dateKey, dueJobs, firstWord, fmtDateTime, formatGrades, formatMenu, formatPending, formatSchedule,
   parseCommand, parseDay, parseReminder, parseSchedule, sameKey, trToMs,
+  HELP, HELP_PARTS,
 } from "../src/logic.js";
 
 // Cuma 13.11.2026 10:00 Türkiye saati
@@ -144,7 +145,7 @@ test("yabancı sohbetlere cevap verilmez; bilinmeyen komut ve düz yazı yönlen
   await handleMessage(msg("/falan"), ctx);
   assert.match(ctx.sent.pop(), /bilmiyorum/);
   await handleMessage(msg("/yardim"), ctx);
-  assert.match(ctx.sent.pop(), /<b>Komutlar<\/b>[\s\S]*\/odevler/);
+  assert.match(ctx.sent.splice(-HELP_PARTS.length).join("\n"), /<b>Komutlar<\/b>[\s\S]*\/odevler/);
   await handleMessage(msg("/hatirlat dün 10:00 x"), ctx);
   assert.match(ctx.sent.pop(), /geçmişte/);
 });
@@ -483,4 +484,22 @@ test("sameKey: boş ya da metin olmayan değer hiç eşleşmez", async () => {
   assert.equal(await sameKey(undefined, "anahtar"), false);
   assert.equal(await sameKey("anahtar", null), false);
   assert.equal(await sameKey(123, 123), false);
+});
+
+// İnceleme düzeltmesi: yardım Telegram'ın 4096 sınırına sığan parçalar halinde gider, hiçbir komut kaybolmaz
+test("yardım: parçalar 4000 karakterin altında, birleşince bütün metin, etiketler parça içinde kapanır", () => {
+  assert.ok(HELP_PARTS.length >= 2);
+  assert.equal(HELP_PARTS.join("\n\n"), HELP);
+  for (const p of HELP_PARTS) {
+    assert.ok(p.length < 4000, String(p.length));
+    for (const tag of ["b", "i", "code"]) assert.equal((p.match(new RegExp(`<${tag}>`, "g")) ?? []).length, (p.match(new RegExp(`</${tag}>`, "g")) ?? []).length, tag);
+  }
+});
+
+test("yardım: /yardim Telegram'a da panele de her parçayı ayrı mesaj olarak gönderir", async () => {
+  const sent = [];
+  await handleMessage({ chat: { id: 1 }, text: "/yardim" }, { chatId: 1, kv: { get: async () => null, put: async () => {}, delete: async () => {} }, now: Date.now(), send: async (t) => { sent.push(t); return true; } });
+  assert.deepEqual(sent, HELP_PARTS);
+  assert.match(sent.at(-1), /\/sil 2 — /);
+  assert.match(sent.join("\n"), /\/cikis — .*\n[\s\S]*\/otobus 7548 — /);
 });
