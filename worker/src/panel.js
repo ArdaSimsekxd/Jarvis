@@ -854,8 +854,11 @@ export async function handlePanel(request, ctx, src) {
     if (request.method === "DELETE") {
       const id = Number(body.id);
       if (!Number.isInteger(id) || id < 1) return json({ error: "kayıt" }, 400);
-      const { gone } = await removeSpending(ctx.kv, ctx.now, id);
-      return gone ? json({ ok: true }) : json({ error: "yok" }, 404);
+      const { gone, unpaid = [] } = await removeSpending(ctx.kv, ctx.now, id);
+      if (!gone) return json({ error: "yok" }, 404);
+      if (!unpaid.length) return json({ ok: true });
+      await ctx.pc?.call("notify").catch(() => {});   // ödeme Yaklaşanlar'a geri döner
+      return json({ ok: true, text: unpaid.map((ad) => `${ad} ödemesi artık ödenmemiş görünüyor.`).join("\n") });
     }
   }
   // Notlar: bir dersin final hesabı yalnız istenince (en fazla 2 Canvas isteği; not grupları 10 dk önbellekte). Kayıt yok.

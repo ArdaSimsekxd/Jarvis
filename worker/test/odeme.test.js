@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { MARK_PREFIX, ODEME_KEY, checkOdeme, cmdOdeme, dueDay, dueKey, duePayments } from "../src/odeme.js";
-import { BUTCE_KEY } from "../src/harcama.js";
+import { BUTCE_KEY, cmdHarcama } from "../src/harcama.js";
 import { handleMessage } from "../src/index.js";
 import { HELP, PENDING_KEY, trToMs } from "../src/logic.js";
 
@@ -47,13 +47,13 @@ test("ödeme: ekle, listele, sil; bozuk girdi ve çift ad reddedilir", async () 
 test("ödeme: ödedim harcamaya yazar, bütçe uyarısını ekler, aynı ay ikinci kez yazmaz", async () => {
   const { ctx, kv } = make(at(2027, 3, 10), { [BUTCE_KEY]: JSON.stringify({ aylik: 600000 }) });
   await cmdOdeme("ekle kira 5000 1 ev", ctx);
-  const r = await cmdOdeme("odedim kira", ctx);
+  const r = await cmdOdeme("odedim kira 2027-03", ctx);
   assert.match(r, /✅ <b>kira<\/b> 2027-03 ödendi · 5\.000 TL harcamaya yazıldı \(#1, ev\)/);
   assert.match(r, /⚠️ Aylık bütçe %83 doldu/);
   assert.deepEqual(month(kv, "2027-03").items, [{ id: 1, day: "2027-03-10", kurus: 500000, cat: "ev", note: "kira" }]);
-  assert.match(await cmdOdeme("odedim 1", ctx), /zaten ödendi/);
+  assert.match(await cmdOdeme("odedim 1", ctx), /2027-03 için zaten ödendi; yeniden yazmadım. Gelecek ayınki için: <code>\/odeme odedim 1 2027-04<\/code>/, "ikinci kez yazmak gelecek ayı ödemez");
   assert.equal(month(kv, "2027-03").items.length, 1);
-  assert.match(await cmdOdeme("odedim 1 2027-01", ctx), /Yalnız bu ayın ya da geçen ayın/);
+  assert.match(await cmdOdeme("odedim 1 2027-01", ctx), /Yalnız geçen ayın, bu ayın ya da gelecek ayın/);
   assert.match(await cmdOdeme("", ctx), /✅ ödendi/);
 });
 
@@ -165,4 +165,34 @@ test("ödeme: yaklaşanlar ay geçişini, kısa ayı ve gecikeni verir; ödenen 
   const feb = rows(await duePayments(ctx.kv, at(2027, 2, 27), 1));
   assert.deepEqual(feb.at(-1), [2, "2027-02", "2027-02-28", false], "31'i Şubat'ta 28'inde");
   assert.deepEqual(await duePayments(make(at(2027, 3, 29)).ctx.kv, at(2027, 3, 29), 7), [], "ödeme yoksa boş");
+});
+
+test("ödeme: gelecek ayın ödemesi erken işaretlenir; bu ayın aynı tutarlı harcaması eşleşme sayılmaz", async () => {
+  const { ctx, kv } = make(at(2027, 3, 29));
+  await cmdOdeme("ekle kira 5000 1", ctx);   // 29 Mart'ta eklendi: 1 Mart gecikmiş sayılmaz, sıradaki 1 Nisan
+  await kv.put("harcama:2027-03", JSON.stringify({ next: 2, items: [{ id: 1, day: "2027-03-01", kurus: 500000, cat: "kira" }] }));
+  assert.match(await cmdOdeme("odedim kira", ctx), /kira<\/b> 2027-04 ödendi · 5\.000 TL harcamaya yazıldı \(#2, kira\)/);
+  assert.deepEqual(saved(kv).items[0].paid, ["2027-04"]);
+  assert.deepEqual(saved(kv).items[0].harc, { "2027-04": "2027-03:2" });
+  ctx.now = at(2027, 3, 31, 10, 2);
+  assert.equal((await checkOdeme(ctx)).skipped, "iş yok", "erken ödenen Nisan kirası hatırlatılmaz");
+  assert.deepEqual(await duePayments(kv, ctx.now, 7), []);
+  // Panel satırı ayı açıkça gönderir; gelecek ay kabul, iki ay sonrası değil
+  assert.match(await cmdOdeme("odedim kira 2027-05", ctx), /Yalnız geçen ayın, bu ayın ya da gelecek ayın/);
+});
+
+test("ödeme: yazdığı harcama silinince o ay yeniden ödenmemiş olur; başka harcama silmek dokunmaz", async () => {
+  const { ctx, kv } = make(at(2027, 3, 3));
+  await cmdOdeme("ekle kira 5000 5", ctx);
+  await cmdHarcama("50 yemek", ctx);
+  assert.match(await cmdOdeme("odedim kira", ctx), /2027-03 ödendi/);
+  assert.match(await cmdHarcama("sil 1", ctx), /^🗑 #1 silindi/);
+  assert.doesNotMatch(await cmdHarcama("", ctx), /artık ödenmemiş/);
+  assert.deepEqual(saved(kv).items[0].paid, ["2027-03"], "yemek kaydını silmek ödemeye dokunmaz");
+  const r = await cmdHarcama("sil", ctx);   // son kayıt: kira
+  assert.match(r, /5\.000 TL · kira[\s\S]*💳 kira ödemesi artık ödenmemiş görünüyor/);
+  assert.deepEqual(saved(kv).items[0].paid, []);
+  assert.deepEqual(saved(kv).items[0].harc, {});
+  ctx.now = at(2027, 3, 4, 10, 2);
+  assert.deepEqual(await checkOdeme(ctx), { sent: "1:once" }, "hatırlatma yeniden gelir");
 });
