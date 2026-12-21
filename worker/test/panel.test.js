@@ -2258,3 +2258,19 @@ test("panel: dropHints parantez içindeki ipucunu da atar, ipucusuz satırları 
   assert.equal(dropHints("Varsayılan: 14 hafta, %30 (değiştir: /devamsizlik donem 14)\n\nKaydet: /devamsizlik XX101\nson", "/devamsizlik"),
     "Varsayılan: 14 hafta, %30\n\nson");
 });
+
+test("panel harcama: bütçe aşılınca POST uyarıyı döner, GET bütçe çubuğunu verir", async () => {
+  const { ctx } = dersCtx({ butce: JSON.stringify({ aylik: 10000 }) });
+  const call = (method, body) => handlePanel(req("/panel/harcama", { method, key: "dogru-anahtar", body }), ctx, SRC);
+  assert.deepEqual((await (await call("POST", { tutar: "50", kategori: "yemek" })).json()).warn, []);
+  assert.deepEqual((await (await call("POST", { tutar: "70", kategori: "kitap" })).json()).warn, ["⛔ Aylık bütçe 20 TL aşıldı."]);
+  const d = await (await call("GET")).json();
+  assert.deepEqual(d.budget, { pct: 120, text: "Bütçe 100 TL · 20 TL aşıldı", over: true });
+});
+
+test("panel harcama: sayfa bütçe çubuğunu ve uyarıyı textContent ile yazar", () => {
+  const page = PANEL_HTML;
+  assert.match(page, /id="spendBudget" hidden/);
+  assert.match(page, /\$\("spendWarn"\)\.textContent = \(x\.r\.warn \|\| \[\]\)\.join/);
+  assert.match(page, /\$\("spendBudgetText"\)\.textContent = d\.budget\.text/);
+});

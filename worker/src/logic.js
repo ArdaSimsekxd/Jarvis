@@ -544,7 +544,7 @@ const HELP_LINES = [
   "/notlar — son girilen notlar",
   "/final EE101 — hedef ortalama için finalden kaç alman gerektiği (Canvas ağırlıklarıyla; yoksa elle: <code>/final yardım</code>)",
   "/devamsizlik — derslerde kaç saat devamsızlık hakkın kaldı (kaydet: <code>/devamsizlik XX101</code>; ders bitince sorayım: <code>/devamsizlik yoklama ac</code>; ayrıntı: <code>/devamsizlik yardım</code>)",
-  "/harcama 85 yemek — harcama kaydet (<code>/harcama</code> bu ayın özeti; ayrıntı: <code>/harcama yardım</code>)",
+  "/harcama 85 yemek — harcama kaydet (<code>/harcama</code> bu ayın özeti; bütçe: <code>/harcama butce 3000</code>; ayrıntı: <code>/harcama yardım</code>)",
   "/yedek — kişisel kayıtların yedeğini JSON dosyası olarak gönderir (her pazar akşamı kendiliğinden gelir; geri yüklemek için dosyayı buraya belge olarak gönder)",
   "/dersler — bugünün dersleri (ya da: <code>/dersler yarın</code>, <code>/dersler salı</code>)",
   "",

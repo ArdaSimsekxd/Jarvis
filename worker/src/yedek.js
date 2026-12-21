@@ -2,7 +2,7 @@
 // Yalnız aşağıdaki izin listesi okunur; erişim anahtarları (panel:key, kestirme:key), sohbet geçmişi, önbellekler ve
 // anı fotoğrafları listede olmadığı için yedeğe giremez. Hiçbir şey loglanmaz, repoya yazılmaz.
 import { PENDING_KEY, dateKey, esc, fmtDateTime, isQuiet, trParts } from "./logic.js";
-import { HARCAMA_PREFIX, TTL as HARCAMA_TTL } from "./harcama.js";
+import { BUTCE_KEY, HARCAMA_PREFIX, MAX_BUDGET_CATS, TTL as HARCAMA_TTL } from "./harcama.js";
 import { WEIGHT_PREFIX } from "./final.js";
 
 export const YEDEK_KEY = "sched:yedek";   // son haftalık yedeğin günü
@@ -13,7 +13,7 @@ const SENT_TTL = 8 * 24 * 3600;
 const KEYS = [
   ["mem:notes", "hafiza"], ["aklimda", "aklimda"], ["devam", "devamsizlik"], ["cikis", "cikis"],
   ["fit:state", "fitness", (v) => (v?.rules ? { rules: v.rules } : null)], ["ai:tanima", "tanima", withoutLog], ["takip", "takip"],
-  ["ani", "ani_defteri"], ["mail:mute", "susturulan_mailler"], ["kargo", "kargo"], ["otobus", "duraklar"],
+  ["ani", "ani_defteri"], ["mail:mute", "susturulan_mailler"], ["kargo", "kargo"], ["otobus", "duraklar"], [BUTCE_KEY, "harcama_butce"],
 ];
 
 // Tanıma kaydının günlüğü (son konuşma turları) sohbet geçmişidir: yedeğe girmez, geri yüklenince mevcut günlük kalır
@@ -100,7 +100,7 @@ const MAX_RESTORE_REMINDERS = 200;
 const LABELS = {
   hafiza: "Hafıza", aklimda: "Aklımda", devamsizlik: "Devamsızlık", cikis: "Çıkış ayarı", fitness: "Fitness istekleri",
   tanima: "Tanıma notu", takip: "Takipler", ani_defteri: "Anı defteri", susturulan_mailler: "Susturulan mailler",
-  kargo: "Kargolar", duraklar: "Kayıtlı duraklar",
+  kargo: "Kargolar", duraklar: "Kayıtlı duraklar", harcama_butce: "Harcama bütçesi",
 };
 const BY_NAME = Object.fromEntries(KEYS.map(([key, name]) => [name, key]));
 
@@ -122,6 +122,11 @@ export function parseBackup(text) {
       if (!record(value) || typeof value === "string" || Object.entries(value).some(([id, x]) => !/^\d{1,12}$/.test(id) || !record(x) || typeof x === "string")) return { error: "Final ağırlıkları beklenen biçimde değil." };
     } else if (name === "hatirlatmalar") {
       if (!Array.isArray(value) || value.length > MAX_RESTORE_REMINDERS || value.some((r) => !Number.isFinite(r?.at) || typeof r?.text !== "string" || !r.text.trim())) return { error: "Hatırlatmalar beklenen biçimde değil." };
+    } else if (name === "harcama_butce") {
+      const kurus = (x) => Number.isInteger(x) && x > 0;
+      const kat = value?.kat ?? {};
+      if (!record(value) || typeof value === "string" || (value.aylik != null && !kurus(value.aylik)) || !record(kat) || typeof kat === "string"
+        || Object.keys(kat).length > MAX_BUDGET_CATS || Object.values(kat).some((c) => !kurus(c?.kurus) || typeof c?.ad !== "string")) return { error: "Harcama bütçesi beklenen biçimde değil." };
     } else if (name === "fitness") {
       if (!record(value) || Object.keys(value).join() !== "rules" || !Array.isArray(value.rules)) return { error: "Fitness kaydı beklenen biçimde değil." };
     } else if (!BY_NAME[name]) {

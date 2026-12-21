@@ -130,6 +130,7 @@ export const PANEL_BODY = String.raw`<div id="gate" class="gate hidden">
         <section class="panel" id="s-harcama">
           <h2>Harcama <span class="count" id="spendMonth"></span></h2>
           <div class="spendTotal"><span class="lab">Bu ay toplam</span><b id="spendTotal">-</b></div>
+          <div class="spendBudget" id="spendBudget" hidden><span class="bar"><i id="spendBudgetBar"></i></span><span class="txt" id="spendBudgetText"></span></div>
           <div id="spendCats"></div>
           <form class="spendForm" id="spendForm" autocomplete="off">
             <input type="text" id="spendAmount" inputmode="decimal" required maxlength="12" placeholder="Tutar (TL)" aria-label="Tutar (TL)">
@@ -138,6 +139,7 @@ export const PANEL_BODY = String.raw`<div id="gate" class="gate hidden">
             <button type="submit">Ekle</button>
           </form>
           <div class="toast" id="spendState" role="status"></div>
+          <div class="spendWarn" id="spendWarn" role="status"></div>
           <h3 class="subhead">Son kayıtlar</h3>
           <div id="spendList"></div>
         </section>

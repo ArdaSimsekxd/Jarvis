@@ -232,3 +232,17 @@ test("yedek: tarayıcının '(1)' eklediği dosya adı da yedek sayılır", () =
   assert.equal(isBackupFile({ file_name: "jarvis-yedek-2026-12-27.json" }), true);
   assert.equal(isBackupFile({ file_name: "baska (1).json" }), false);
 });
+
+test("yedek: harcama bütçesi yedeğe girer, geri yüklenir; bozuk bütçe bütün dosyayı reddeder", async () => {
+  const b = { aylik: 300000, kat: { yemek: { ad: "yemek", kurus: 120000 } } };
+  const file = JSON.stringify(await buildBackup(fakeKv({ butce: JSON.stringify(b) }), SUNDAY, async () => []));
+  assert.deepEqual(JSON.parse(file).veriler.harcama_butce, b);
+  const kv = fakeKv();
+  const { ctx } = restoreCtx(kv);
+  assert.match(await previewRestore(file, ctx), /Harcama bütçesi: şu an boş, eklenir/);
+  await applyRestore(ctx);
+  assert.deepEqual(JSON.parse(kv.values.get("butce")), b);
+  for (const bad of [{ aylik: -5 }, { aylik: 1.5 }, { kat: { x: { ad: "x", kurus: 0 } } }, { kat: Object.fromEntries(Array.from({ length: 21 }, (_, i) => [`k${i}`, { ad: "k", kurus: 1 }])) }, "3000"]) {
+    assert.match(parseBackup(JSON.stringify({ surum: 1, veriler: { harcama_butce: bad } })).error, /Harcama bütçesi beklenen biçimde değil/, JSON.stringify(bad));
+  }
+});

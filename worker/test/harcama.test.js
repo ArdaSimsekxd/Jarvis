@@ -152,3 +152,70 @@ test("harcama: '5.12' gerisinde tutar varsa gün, yoksa tutardır; iki noktalı 
   assert.match(await cmdHarcama("5.12 6.12 simit", ctx(kv, now)), /anlayamadım/);
   assert.equal(kv.values.size, 0);
 });
+
+// ---- Bütçe ----
+import { BUTCE_KEY, monthSummary } from "../src/harcama.js";
+const butce = (kv) => JSON.parse(kv.values.get(BUTCE_KEY) ?? "null");
+
+test("bütçe: aylık ve kategori bütçesi ayarlanır, gösterilir, silinir; bozuk tutar reddedilir", async () => {
+  const kv = fakeKv(), c = ctx(kv);
+  assert.match(await cmdHarcama("butce", c), /Bütçe yok/);
+  assert.match(await cmdHarcama("bütçe 3000", c), /Aylık bütçe 3\.000 TL/);
+  assert.match(await cmdHarcama("butce Yemek 1.200", c), /yemek<\/b> bütçesi 1\.200 TL/);
+  assert.deepEqual(butce(kv), { kat: { yemek: { ad: "yemek", kurus: 120000 } }, aylik: 300000 });
+  for (const bad of ["butce 0", "butce abc 12x", "butce yemek 0", "butce bir iki uc"]) {
+    assert.doesNotMatch(await cmdHarcama(bad, c), /🎯/, bad);
+    assert.equal(butce(kv).aylik, 300000, bad);
+  }
+  assert.deepEqual(butce(kv).kat, { yemek: { ad: "yemek", kurus: 120000 } });
+  await cmdHarcama("300 yemek", c);
+  const status = await cmdHarcama("butce", c);
+  assert.match(status, /Bütçe 3\.000 TL · kalan 2\.700 TL · günlük 103,84 TL/, "kalan 2.700 TL / 26 gün (6–31 Ocak)");
+  assert.match(status, /• yemek: 300 TL \/ 1\.200 TL/);
+  assert.match(await cmdHarcama("butce yemek sil", c), /kaldırıldı/);
+  assert.match(await cmdHarcama("butce sil", c), /Aylık bütçe kaldırıldı/);
+  assert.equal(kv.values.has(BUTCE_KEY), false, "boş bütçe anahtarı kalmaz");
+  for (let i = 0; i < 20; i++) await cmdHarcama(`butce k${i} 10`, c);
+  assert.match(await cmdHarcama("butce fazla 10", c), /En fazla 20/);
+});
+
+test("bütçe: %80 ve %100 uyarısı kaydın altında bir kez gelir; silinip altına inince yeniden gelir", async () => {
+  const kv = fakeKv({ [BUTCE_KEY]: JSON.stringify({ aylik: 100000, kat: { yemek: { ad: "yemek", kurus: 30000 } } }) }), c = ctx(kv);
+  assert.doesNotMatch(await cmdHarcama("200 yemek", c), /bütçe/i);
+  assert.match(await cmdHarcama("50 yemek", c), /⚠️ yemek bütçesi %83 doldu: kalan 50 TL\./);
+  assert.doesNotMatch(await cmdHarcama("10 yemek", c), /⚠️/, "aynı eşik ikinci kez söylenmez");
+  const over = await cmdHarcama("60 yemek", c);
+  assert.match(over, /⛔ yemek bütçesi 20 TL aşıldı\./);
+  assert.doesNotMatch(over, /Aylık/, "aylık toplam 320 TL, %32");
+  assert.match(await cmdHarcama("500 kira", c), /⚠️ Aylık bütçe %82 doldu: kalan 180 TL\./);
+  assert.match(await cmdHarcama("180 kitap", c), /⛔ Aylık bütçe doldu\./);
+  assert.doesNotMatch(await cmdHarcama("5 su", c), /⛔/);
+  await cmdHarcama("sil", c); await cmdHarcama("sil", c); await cmdHarcama("sil", c);   // 5 su, 180 kitap, 500 kira
+  assert.match(await cmdHarcama("600 kira", c), /⚠️ Aylık bütçe %92 doldu/, "silmeyle altına inildi, eşik yeniden");
+});
+
+test("bütçe: panel GET bütçe çubuğunu ve kategori sınırını, POST uyarıyı düz yazı olarak verir", async () => {
+  const kv = fakeKv({ [BUTCE_KEY]: JSON.stringify({ aylik: 100000, kat: { yemek: { ad: "yemek", kurus: 30000 } } }) });
+  await cmdHarcama("270 yemek", ctx(kv));
+  const d = await monthSummary(kv, NOW);
+  assert.deepEqual(d.budget, { pct: 27, text: "Bütçe 1.000 TL · kalan 730 TL · günlük 28,07 TL", over: false });
+  assert.deepEqual(d.cats, [{ cat: "yemek", text: "270 TL", pct: 100, limit: "300 TL", limitPct: 90 }]);
+  assert.equal((await monthSummary(fakeKv(), NOW)).budget, null);
+});
+
+test("bütçe: ayın son günü günlük hak kalanın tamamı; geçen ay için günlük yazılmaz; aşınca aşım yazılır", async () => {
+  const last = trToMs(2027, 1, 31, 12, 0);
+  const kv = fakeKv({ [BUTCE_KEY]: JSON.stringify({ aylik: 100000 }) });
+  await cmdHarcama("400 market", ctx(kv, last));
+  assert.match(await cmdHarcama("", ctx(kv, last)), /Bütçe 1\.000 TL · kalan 600 TL · günlük 600 TL/);
+  assert.match(await cmdHarcama("ay 2027-01", ctx(kv, trToMs(2027, 2, 3, 12, 0))), /Bütçe 1\.000 TL · kalan 600 TL\n/);
+  await cmdHarcama("700 kira", ctx(kv, last));
+  assert.match(await cmdHarcama("", ctx(kv, last)), /Bütçe 1\.000 TL · 100 TL aşıldı/);
+});
+
+test("bütçe: /hafta harcama bölümüne bütçe satırı ekler, kayıt yokken de", async () => {
+  const kv = fakeKv({ [BUTCE_KEY]: JSON.stringify({ aylik: 300000 }) });
+  assert.match(await cmdWeek({ kv, now: NOW }), /💸 <b>Harcama<\/b>\nBütçe 3\.000 TL · kalan 3\.000 TL · günlük 115,38 TL/);
+  await cmdHarcama("100 yemek", ctx(kv));
+  assert.match(await cmdWeek({ kv, now: NOW }), /En çok · yemek \(100 TL\)\nBütçe 3\.000 TL · kalan 2\.900 TL/);
+});
