@@ -145,3 +145,39 @@ test("çıkış: devamsızlık kaydı olan ders atlanır, sıradaki etkinliğe b
   assert.equal(ctx.fetched, 0);
   assert.match(await cmdCikis("", ctx), /XX202/);
 });
+
+test("çıkış (cron): sabah yapılmış fitness randevusu da kampüste sayılır", async () => {
+  const schedule = { [WD]: [{ code: "XX202", start: "13:15", end: "15:00" }] };
+  const site = { at: at(12, 0), list: [{ ref: "r1", startMs: at(10, 0), endMs: at(11, 0) }] };
+  const ctx = fakeCtx({ now: at(12, 31), schedule, arrivals: [["T1", 14]] });
+  await ctx.kv.put("fit:state", JSON.stringify({ rules: [], slots: {}, site }));
+  assert.equal((await checkCikis(ctx)).skipped, "kampüste");
+  assert.equal(ctx.fetched, 0);
+});
+
+test("çıkış (cron): kaynaklar dünyadan, her anahtar bir kez; konum yalnız vakit gelince okunur", async () => {
+  const reads = (ctx) => {
+    const list = [], base = ctx.kv.get.bind(ctx.kv);
+    ctx.kv.get = async (k) => { list.push(k); return base(k); };
+    return list;
+  };
+  const early = fakeCtx({ now: at(7, 1) });
+  const r1 = reads(early);
+  assert.equal((await checkCikis(early)).skipped, "erken");
+  assert.deepEqual(r1.toSorted(), [CIKIS_KEY, "devam", "fit:state"].toSorted());
+  const ctx = fakeCtx({ now: at(8, 41), arrivals: [["T1", 9]] });
+  const r2 = reads(ctx);
+  assert.deepEqual(await checkCikis(ctx), { sent: true });
+  assert.deepEqual(r2.filter((k, i) => r2.indexOf(k) !== i), []);
+  assert.ok(r2.includes(`${LAST_PREFIX}okul`) && r2.includes(`${LAST_PREFIX}ev`));
+});
+
+test("çıkış (cron): devamsızlık ya da konum okunamazsa uyarı gitmez", async () => {
+  for (const [key, why] of [["devam", "devamsızlık okunamadı"], [`${LAST_PREFIX}ev`, "konum okunamadı"]]) {
+    const ctx = fakeCtx({ now: at(8, 41), arrivals: [["T1", 9]] });
+    const base = ctx.kv.get.bind(ctx.kv);
+    ctx.kv.get = async (k) => { if (k === key) throw new Error("kv"); return base(k); };
+    assert.equal((await checkCikis(ctx)).skipped, why);
+    assert.deepEqual([ctx.sent.length, ctx.fetched], [0, 0]);
+  }
+});
