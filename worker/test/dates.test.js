@@ -302,3 +302,63 @@ test("tarih teklifi akşamki ödeme ya da ders sorusunun üstüne yazılmaz", as
     assert.doesNotMatch(ctx.sent[0], /hatırlatayım mı/, "cevabı beklenmeyen teklif sorulmaz");
   }
 });
+
+test("/tarihler: aynı günde saatliler kronolojik, saatsizler sonra; eşit saatte numara; 20 sınırı sıralamadan sonra", async () => {
+  const note = (id, day, time, title) => ({ id, kind: "tarih", day, ...(time ? { time } : {}), title,
+    text: `${title}: ${day.slice(8)}.${day.slice(5, 7)}${time ? ` ${time}` : ""}. Kaynak: mail` });
+  const ids = async (notes) => {
+    const ctx = fakeCtx();
+    await ctx.kv.put(MEMORY_KEY, JSON.stringify({ notes }));
+    return [...(await cmdTarihler("", ctx)).matchAll(/#(\d+)<\/b>/g)].map((m) => Number(m[1]));
+  };
+  assert.deepEqual(await ids([
+    note(5, "2026-11-28", "14:00", "Fizik vize"),
+    note(7, "2026-11-28", "", "Kulüp başvurusu"),
+    note(9, "2026-11-28", "09:00", "Matematik quiz"),
+    note(3, "2026-11-28", "", "Burs son gün"),
+    note(8, "2026-11-28", "14:00", "Lab teslim"),          // 5 ile aynı saat: numara sırası
+    note(6, "2026-11-28", "14:00", "Kimya sınavı"),
+    { id: 10, kind: "tarih", day: "2026-11-28", title: "Seminer", text: "Seminer: Cumartesi 28.11 08:15. Kaynak: mail" },   // eski not: saat metinde
+    note(2, "2026-11-30", "08:00", "Sonraki gün"),          // farklı gün: gün sırası önce gelir
+    note(1, "2026-11-27", "", "Önceki gün"),
+  ]), [1, 10, 9, 5, 6, 8, 3, 7, 2]);
+  // 20 sınırı: ilk gündeki 21 kayıttan en geç saatlisi ve saatsiz kayıt düşer, sonradan eklenen erken saatli kalır
+  const many = Array.from({ length: 20 }, (_, i) => note(i + 1, "2026-11-28", `${String(10 + Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`, `Olay ${i + 1}`));
+  const shown = await ids([...many, note(30, "2026-11-28", "", "Saatsiz"), note(40, "2026-11-28", "08:00", "Erken ama yeni")]);
+  assert.equal(shown.length, 20);
+  assert.deepEqual(shown.slice(0, 2), [40, 1]);
+  assert.equal(shown.at(-1), 19);
+  assert.ok(!shown.includes(20) && !shown.includes(30), "sıralamada sona düşenler kesilir");
+});
+
+test("/tarihler: 20 kayıtta çıktı aynı; 21 ve üstünde görünmeyen sayı ve ilk görünmeyen tarih yazılır", async () => {
+  // NOW: 21.11.2026; günde iki kayıt, 22.11'den başlayarak
+  const note = (i) => {
+    const day = new Date(Date.UTC(2026, 10, 22 + Math.floor(i / 2))).toISOString().slice(0, 10);
+    return { id: i + 1, kind: "tarih", day, time: i % 2 ? "15:00" : "10:00", title: `Olay ${i + 1}`,
+      text: `Olay ${i + 1}: ${day.slice(8)}.${day.slice(5, 7)} ${i % 2 ? "15:00" : "10:00"}. Kaynak: mail` };
+  };
+  const show = async (count) => {
+    const ctx = fakeCtx();
+    await ctx.kv.put(MEMORY_KEY, JSON.stringify({ notes: Array.from({ length: count }, (_, i) => note(i)) }));
+    return (await cmdTarihler("", ctx)).split("\n");
+  };
+  const footer = "Hatırlat: <code>/tarihler hatirlat 12</code> · Ayrıntı: <code>/hafiza 12</code> · Yanlışsa sil: <code>/hafiza sil 12</code>";
+  // 20: başlık, 20 satır, boş satır, alt satır; ek satır yok
+  const twenty = await show(20);
+  assert.equal(twenty.length, 23);
+  assert.equal(twenty[20], "• <b>#20</b> Olay 20: 01.12 15:00");
+  assert.deepEqual(twenty.slice(21), ["", footer]);
+  assert.ok(!twenty.some((l) => l.includes("tarih daha")));
+  // 21: 20 satır ve görünmeyen tek kaydın sayısı ile günü
+  const one = await show(21);
+  assert.equal(one.filter((l) => l.startsWith("• ")).length, 20);
+  assert.ok(!one.some((l) => l.includes("#21")));
+  assert.deepEqual(one.slice(20), ["• <b>#20</b> Olay 20: 01.12 15:00", "… ve 1 tarih daha; ilki 02.12. Yaklaştıkça bu listeye girer.", "", footer]);
+  // Sayı birden çoksa; ilk görünmeyen başka yıldaysa yılıyla
+  assert.equal((await show(24))[21], "… ve 4 tarih daha; ilki 02.12. Yaklaştıkça bu listeye girer.");
+  const ctx = fakeCtx();
+  await ctx.kv.put(MEMORY_KEY, JSON.stringify({ notes: [...Array.from({ length: 20 }, (_, i) => note(i)),
+    { id: 90, kind: "tarih", day: "2027-01-08", title: "Final", text: "Final: 08.01. Kaynak: mail" }] }));
+  assert.match(await cmdTarihler("", ctx), /… ve 1 tarih daha; ilki 08\.01\.2027\./);
+});

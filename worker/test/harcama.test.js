@@ -210,25 +210,65 @@ test("bütçe: panel GET bütçe çubuğunu ve kategori sınırını, POST uyar�
   assert.equal((await monthSummary(fakeKv(), NOW)).budget, null);
 });
 
-test("bütçe: ayın son günü günlük hak kalanın tamamı; geçen ay için günlük yazılmaz; aşınca aşım yazılır", async () => {
+test("bütçe: ayın son günü günlük hak kalanın tamamı; geçen aya bugünkü bütçe uygulanmaz; aşınca aşım yazılır", async () => {
   const last = trToMs(2027, 1, 31, 12, 0);
   const kv = fakeKv({ [BUTCE_KEY]: JSON.stringify({ aylik: 100000 }) });
   await cmdHarcama("400 market", ctx(kv, last));
   assert.match(await cmdHarcama("", ctx(kv, last)), /Bütçe 1\.000 TL · kalan 600 TL · günlük 600 TL/);
-  assert.match(await cmdHarcama("ay 2027-01", ctx(kv, trToMs(2027, 2, 3, 12, 0))), /Bütçe 1\.000 TL · kalan 600 TL\n/);
+  const jan = await cmdHarcama("ay 2027-01", ctx(kv, trToMs(2027, 2, 3, 12, 0)));
+  assert.match(jan, /Toplam: <b>400 TL<\/b>/);
+  assert.doesNotMatch(jan, /Bütçe/, "bütçe sonradan değişmiş olabilir");
   await cmdHarcama("700 kira", ctx(kv, last));
   assert.match(await cmdHarcama("", ctx(kv, last)), /Bütçe 1\.000 TL · 100 TL aşıldı/);
 });
 
 test("bütçe: /hafta harcama bölümüne bütçe satırı ekler, kayıt yokken de", async () => {
   const kv = fakeKv({ [BUTCE_KEY]: JSON.stringify({ aylik: 300000 }) });
-  assert.match(await cmdWeek({ kv, now: NOW }), /💸 <b>Harcama<\/b>\nBütçe 3\.000 TL · kalan 3\.000 TL · günlük 115,38 TL/);
+  assert.match(await cmdWeek({ kv, now: NOW }), /💸 <b>Harcama<\/b>\nOcak bütçesi 3\.000 TL · kalan 3\.000 TL · günlük 115,38 TL/);
   await cmdHarcama("100 yemek", ctx(kv));
-  assert.match(await cmdWeek({ kv, now: NOW }), /En çok · yemek \(100 TL\)\nBütçe 3\.000 TL · kalan 2\.900 TL/);
+  assert.match(await cmdWeek({ kv, now: NOW }), /Toplam · 100 TL\nEn çok · yemek \(100 TL\)\nOcak bütçesi 3\.000 TL · kalan 2\.900 TL/);
 });
 
 test("harcama: panel ayları bu aydan 12 ay geriye, yıl geçişiyle", () => {
   const m = panelMonths(trToMs(2027, 1, 15, 12));
   assert.equal(m.length, 13);
   assert.deepEqual([m[0], m[1], m[12]], ["2027-01", "2026-12", "2026-01"]);
+});
+
+test("bütçe: sonradan düşen bütçe geçmiş ayı 'aşıldı' göstermez; toplamlar ve bu ayın bütçesi kalır", async () => {
+  // Kasım'da 3.000 TL bütçeyle 2.800 TL harcandı; Aralık'ta bütçe 2.000 TL'ye, yemek limiti 500 TL'ye indi
+  const kv = fakeKv({
+    [BUTCE_KEY]: JSON.stringify({ aylik: 200000, kat: { yemek: { ad: "yemek", kurus: 50000 } } }),
+    "harcama:2026-11": JSON.stringify({ next: 3, items: [{ id: 1, day: "2026-11-03", kurus: 200000, cat: "kira" }, { id: 2, day: "2026-11-09", kurus: 80000, cat: "yemek" }] }),
+    "harcama:2026-12": JSON.stringify({ next: 2, items: [{ id: 1, day: "2026-12-02", kurus: 60000, cat: "yemek" }] }),
+  });
+  const now = trToMs(2026, 12, 10, 12, 0);
+  const past = await monthSummary(kv, now, "2026-11");
+  assert.equal(past.budget, null);
+  assert.deepEqual(past.cats.map((c) => [c.cat, c.text, c.pct, c.limit]), [["kira", "2.000 TL", 71, undefined], ["yemek", "800 TL", 29, undefined]]);
+  assert.equal(past.totalText, "2.800 TL");
+  const text = await cmdHarcama("ay gecen", ctx(kv, now));
+  assert.match(text, /Toplam: <b>2\.800 TL<\/b>/);
+  assert.match(text, /• yemek: 800 TL\n/, "kategori limiti yazılmaz");
+  assert.doesNotMatch(text, /Bütçe|aşıldı/);
+  // Bu ay değişmez
+  const cur = await monthSummary(kv, now);
+  assert.deepEqual(cur.budget, { pct: 30, text: "Bütçe 2.000 TL · kalan 1.400 TL · günlük 63,63 TL", over: false });
+  assert.deepEqual(cur.cats.map((c) => [c.limit, c.limitPct]), [["500 TL", 120]]);
+  assert.match(await cmdHarcama("", ctx(kv, now)), /Bütçe 2\.000 TL · kalan 1\.400 TL/);
+});
+
+test("bütçe: /hafta iki aya yayılınca toplam iki ayı, bütçe satırı bu ayı söyler; tutarlar aynı", async () => {
+  const kv = fakeKv({ [BUTCE_KEY]: JSON.stringify({ aylik: 300000 }),
+    "harcama:2026-11": JSON.stringify({ next: 2, items: [{ id: 1, day: "2026-11-30", kurus: 50000, cat: "market" }, { id: 2, day: "2026-11-29", kurus: 99900, cat: "eski" }] }),
+    "harcama:2026-12": JSON.stringify({ next: 2, items: [{ id: 1, day: "2026-12-01", kurus: 2000, cat: "çay" }] }) });
+  const text = await cmdWeek({ kv, now: trToMs(2026, 12, 1, 20, 0) });   // hafta 30.11 (Pzt) – 01.12
+  assert.match(text, /💸 <b>Harcama<\/b>\nToplam · 520 TL \(Kasım ve Aralık\)\nEn çok · market \(500 TL\)\nAralık bütçesi 3\.000 TL · kalan 2\.980 TL · günlük 96,12 TL/);
+  // Yıl geçişi: 28.12.2026 Pazartesi – 03.01.2027
+  const y = fakeKv({ [BUTCE_KEY]: JSON.stringify({ aylik: 300000 }), "harcama:2026-12": JSON.stringify({ next: 2, items: [{ id: 1, day: "2026-12-31", kurus: 10000, cat: "yemek" }] }) });
+  assert.match(await cmdWeek({ kv: y, now: trToMs(2027, 1, 3, 12, 0) }), /Toplam · 100 TL \(Aralık ve Ocak\)\nEn çok · yemek \(100 TL\)\nOcak bütçesi 3\.000 TL · kalan 3\.000 TL/);
+  // Tek aylık hafta (07–09.12, harcama yok): ay eki yok, bütçe ayı yazılır
+  const one = await cmdWeek({ kv, now: trToMs(2026, 12, 9, 20, 0) });
+  assert.match(one, /💸 <b>Harcama<\/b>\nAralık bütçesi 3\.000 TL · kalan 2\.980 TL · günlük 129,56 TL/);
+  assert.doesNotMatch(one, /Kasım/);
 });

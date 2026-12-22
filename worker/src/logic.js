@@ -5,6 +5,7 @@ const MIN = 60 * 1000;
 const DAY = 24 * 60 * MIN;
 
 export const WEEKDAYS = ["Pazar", "Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi"];
+export const MONTH_NAMES = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
 export const WEEKDAY_KEYS = ["pazar", "pazartesi", "sali", "carsamba", "persembe", "cuma", "cumartesi"];
 
 export function esc(text) {
@@ -81,6 +82,21 @@ export function fmtDateTime(ms) {
   return `${WEEKDAYS[p.wd]} ${two(p.d)}.${two(p.m)} ${two(p.hh)}:${two(p.mm)}`;
 }
 
+// fmtDateTime gibi; zaman bugünden başka bir yıldaysa yılı da yazar ("Çarşamba 22.12.2027 09:00")
+// Durağa mesafe (otobüs ve tramvay): önce 10 m'ye yuvarlanır, sonra birim seçilir, böylece 995 m "1000 m" değil "1.0 km" olur.
+// Yuvarlama sıfıra düşerse "0 m uzakta" yerine "10 m'den yakın". 1 km ve üstü eskisi gibi km'nin ondalığı.
+export function distanceText(km) {
+  const m = Math.round(km * 100) * 10;
+  if (m < 10) return "10\u00a0m'den yakın";
+  return m < 1000 ? `${m}\u00a0m uzakta` : `${Math.max(km, 1).toFixed(1)}\u00a0km uzakta`;
+}
+
+export function fmtDateTimeFrom(ms, nowMs) {
+  const p = trParts(ms);
+  if (p.y === trParts(nowMs).y) return fmtDateTime(ms);
+  return `${WEEKDAYS[p.wd]} ${two(p.d)}.${two(p.m)}.${p.y} ${two(p.hh)}:${two(p.mm)}`;
+}
+
 export function fmtDate(ms) {
   const p = trParts(ms);
   return `${WEEKDAYS[p.wd]}, ${two(p.d)}.${two(p.m)}.${p.y}`;
@@ -123,6 +139,12 @@ export function parseCommand(text) {
 }
 
 // Gün ifadesini o günün başlangıcına (Türkiye saati 00:00) çevirir. Anlaşılmazsa null.
+// Date.UTC 31.02'yi 03.03'e, 0099 yılını 1999'a taşır: kurulan tarih girilen yıl, ay ve güne denk değilse tarih yoktur
+export function sameDate(ms, year, month, day) {
+  const p = trParts(ms);
+  return p.y === year && p.m === month && p.d === day;
+}
+
 export function parseDay(word, nowMs) {
   const w = plain(word);
   const p = trParts(nowMs);
@@ -136,7 +158,16 @@ export function parseDay(word, nowMs) {
   if (m) {
     const day = +m[1], month = +m[2];
     if (day < 1 || day > 31 || month < 1 || month > 12) return null;
-    return trToMs(m[3] ? +m[3] : p.y, month, day);
+    // Yıl yazılmamışsa yalnız yıl dönümü: Aralık'ta "05.01" gelecek Ocak, Ocak'ta "30.12" geçen Aralık. Diğer aylar bu yıl.
+    const year = m[3] ? +m[3] : p.y + (p.m === 12 && month === 1) - (p.m === 1 && month === 12);
+    const ms = trToMs(year, month, day);
+    return sameDate(ms, year, month, day) ? ms : null;
+  }
+  // Açık "2027-01-05": yıl aynen, yıl dönümü kuralı yok
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(w);
+  if (iso) {
+    const ms = trToMs(+iso[1], +iso[2], +iso[3]);
+    return sameDate(ms, +iso[1], +iso[2], +iso[3]) ? ms : null;
   }
   return null;
 }
@@ -145,11 +176,10 @@ export function parseDay(word, nowMs) {
 export function pastDay(word, nowMs) {
   const p = trParts(nowMs);
   const today = trToMs(p.y, p.m, p.d);
-  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(word);
-  let day = iso ? trToMs(+iso[1], +iso[2], +iso[3]) : parseDay(word, nowMs);
+  let day = parseDay(word, nowMs);
   if (day == null || !Number.isFinite(day)) return null;
   // Yalnız haftanın günü adı ileriye düşer (parseDay sıradakini verir); onu geçen haftaya çek.
-  if (!iso && day > today && !/^\d/.test(word) && plain(word) !== "yarin") day -= 7 * DAY;
+  if (day > today && !/^\d/.test(word) && plain(word) !== "yarin") day -= 7 * DAY;
   return day > today ? null : day;
 }
 
@@ -173,13 +203,33 @@ export function parseReminder(args, nowMs) {
     return { at: nowMs + n * mult, text: m[3].trim() };
   }
 
+  // "2027-01-05 15:00 ...": açık yıl, seneye taşınmaz
+  m = /^(\d{4})-(\d{2})-(\d{2})\s+(\d{1,2})[:.](\d{2})\s+([\s\S]+)$/.exec(s);
+  if (m) {
+    const month = +m[2], day = +m[3], hh = +m[4], mm = +m[5];
+    // Takvimde olmayan gün (31.02) saat hatasından önce söylenir: { error: "date", date: girilen yazım }
+    if (!sameDate(trToMs(+m[1], month, day), +m[1], month, day)) return { error: "date", date: s.slice(0, s.search(/\s/)) };
+    if (!validTime(hh, mm)) return { error: "format" };
+    const at = trToMs(+m[1], month, day, hh, mm);
+    if (at <= nowMs) return { error: "past" };
+    return { at, text: m[6].trim() };
+  }
+
   // "14.11 15:00 ..." ya da "14.11.2026 15:00 ..."
   m = /^(\d{1,2})[./](\d{1,2})(?:[./](\d{4}))?\s+(\d{1,2})[:.](\d{2})\s+([\s\S]+)$/.exec(s);
   if (m) {
     const day = +m[1], month = +m[2], hh = +m[4], mm = +m[5];
-    if (day < 1 || day > 31 || month < 1 || month > 12 || !validTime(hh, mm)) return { error: "format" };
-    let at = trToMs(m[3] ? +m[3] : p.y, month, day, hh, mm);
-    if (at <= nowMs && !m[3]) at = trToMs(p.y + 1, month, day, hh, mm); // geçmişse seneye
+    const date = s.slice(0, s.search(/\s/));
+    if (day < 1 || day > 31 || month < 1 || month > 12) return { error: "date", date };
+    if (!validTime(hh, mm)) {
+      // Saat bozuk olsa da gün hiçbir aday yılda yoksa önce o söylenir (yılsızsa bu yıl ya da seneye)
+      const years = m[3] ? [+m[3]] : [p.y, p.y + 1];
+      return years.some((y) => sameDate(trToMs(y, month, day), y, month, day)) ? { error: "format" } : { error: "date", date };
+    }
+    let year = m[3] ? +m[3] : p.y;
+    let at = trToMs(year, month, day, hh, mm);
+    if (at <= nowMs && !m[3]) at = trToMs((year += 1), month, day, hh, mm); // geçmişse seneye
+    if (!sameDate(at, year, month, day)) return { error: "date", date };
     if (at <= nowMs) return { error: "past" };
     return { at, text: m[6].trim() };
   }
@@ -299,12 +349,20 @@ export function firstWord(code, courses) {
 }
 
 // names: { <ders kodu>: <adının ilk kelimesi> }; verilirse kodun önüne yazılır.
-export function formatSchedule(schedule, dayMs, names = {}) {
+// nowMs aynı güne düşüyorsa bitiş saati gelmiş ders düz metinle "bitti" diye işaretlenir (sohbet yanıtına da geçsin)
+export function formatSchedule(schedule, dayMs, names = {}, nowMs = null) {
   const lessons = schedule?.[trParts(dayMs).wd] ?? [];
   if (!lessons.length) return null;
   const label = (x) => (names?.[x.code] ? `${names[x.code]} ${x.code}` : x.code);
+  const today = nowMs != null && dateKey(nowMs) === dateKey(dayMs);
+  const ended = (x) => {
+    const [h, m] = x.end.split(":").map(Number);
+    const p = trParts(dayMs);
+    return today && nowMs >= trToMs(p.y, p.m, p.d, h, m);
+  };
   const lines = lessons.map((x) =>
-    `• <b>${x.start}–${x.end}</b> ${esc(label(x))}` + (x.room ? ` · ${esc(x.room)}` : "") + (x.note ? ` (${esc(x.note)})` : ""));
+    `• <b>${x.start}–${x.end}</b> ${esc(label(x))}` + (x.room ? ` · ${esc(x.room)}` : "") + (x.note ? ` (${esc(x.note)})` : "") +
+    (ended(x) ? " · bitti" : ""));
   return `📚 <b>${esc(fmtDate(dayMs))}</b>\n\n${lines.join("\n")}`;
 }
 
@@ -334,6 +392,7 @@ const titled = (a) => (a.html_url ? `<a href="${esc(a.html_url)}">${esc(a.name)}
 // assignmentsByCourse: Map<ders id, ödev listesi>
 export function formatPending(courses, assignmentsByCourse, nowMs, missing = 0) {
   const overdue = [], upcoming = [];
+  let old = 0;   // OVERDUE_DAYS'ten eski, teslim edilmemiş: listelenmez ama sayısı söylenir
   for (const c of courses) {
     for (const a of assignmentsByCourse.get(c.id) ?? []) {
       if (!a?.due_at || a.published === false || isSubmitted(a)) continue;
@@ -341,12 +400,16 @@ export function formatPending(courses, assignmentsByCourse, nowMs, missing = 0) 
       if (Number.isNaN(due)) continue;
       const item = { due, course: courseName(c), a };
       if (due < nowMs) {
-        if (nowMs - due <= OVERDUE_DAYS * DAY && isMissing(a)) overdue.push(item);
+        if (!isMissing(a)) continue;
+        if (nowMs - due <= OVERDUE_DAYS * DAY) overdue.push(item);
+        else old++;
       } else if (due - nowMs <= UPCOMING_DAYS * DAY) upcoming.push(item);
     }
   }
+  const oldNote = old ? `⚠️ ${OVERDUE_DAYS} günden eski ${old} gecikmiş ödev listelenmedi · Canvas'ta bak.` : "";
   if (!overdue.length && !upcoming.length) {
-    if (missing) return "Okunabilen kayıtlarda bekleyen ödev görünmüyor.";
+    if (missing) return ["Okunabilen kayıtlarda bekleyen ödev görünmüyor.", oldNote].filter(Boolean).join("\n");
+    if (old) return `Önümüzdeki ${UPCOMING_DAYS} günde teslim görünmüyor.\n${oldNote}`;
     return `✅ Bekleyen ödev yok. Önümüzdeki ${UPCOMING_DAYS} günde teslim görünmüyor.`;
   }
   const today = dateKey(nowMs), tomorrow = dateKey(nowMs + DAY);
@@ -365,6 +428,7 @@ export function formatPending(courses, assignmentsByCourse, nowMs, missing = 0) 
   const parts = ["📝 <b>Bekleyen ödevler</b>"];
   if (overdue.length) parts.push(block("⚠️ <b>Gecikenler</b> (teslim edilmemiş)", overdue));
   if (upcoming.length) parts.push(block("📅 <b>Yaklaşanlar</b>", upcoming));
+  if (oldNote) parts.push(oldNote);
   return parts.join("\n\n");
 }
 
@@ -540,6 +604,7 @@ const HELP_LINES = [
   "/devam — kaldığın yeri gör, /devam kaydet … ile ekle, /devam güncelle … ile değiştir, /devam bitti ile tamamla",
   "/simdi — sıradaki etkinliğe göre öneri al (30 dakikan varsa /simdi 30)",
   "/gunum — ders, fitness, teslim ve hatırlatmalar (yarın için /gunum yarın)",
+  "/calisma 1 3 — akşam çalışma listesinde bitirdiklerini numarayla bildir (hepsi: <code>/calisma hepsi</code>, hiçbiri: <code>/calisma hiçbiri</code>; gece yarısına kadar)",
   "/odevler — bekleyen ve geciken ödevler",
   "/notlar — son girilen notlar",
   "/final EE101 — hedef ortalama için finalden kaç alman gerektiği (Canvas ağırlıklarıyla; yoksa elle: <code>/final yardım</code>)",

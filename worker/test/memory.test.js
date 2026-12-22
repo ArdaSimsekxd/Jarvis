@@ -264,3 +264,58 @@ test("plan adımları ve görme modelinin cevabı", () => {
   assert.throws(() => parseSeen("  "));
   assert.throws(() => parseSeen(undefined));
 });
+
+test("hafıza araması: 10'dan fazla eşleşmede toplam ve gösterilmeyen sayısı; sıra aynı; ek okuma yok", async () => {
+  const search = async (count, query = "staj") => {
+    const notes = [
+      ...Array.from({ length: count }, (_, i) => ({ id: i + 1, kind: "not", at: trToMs(2026, 12, 1 + i, 10, 0), text: `staj notu ${i + 1}` })),
+      { id: 99, kind: "not", at: trToMs(2026, 12, 20, 10, 0), text: "market listesi" },
+      ...(query.includes("başvuru") ? [{ id: 50, kind: "not", at: trToMs(2026, 11, 1, 10, 0), text: "staj başvuru formu" }] : []),
+    ];
+    const reads = [];
+    const kv = { get: async (k) => { reads.push(k); return k === MEMORY_KEY ? JSON.stringify({ notes }) : null; } };
+    const out = await cmdHafiza(query, { kv, now: trToMs(2026, 12, 22, 12, 0) });
+    assert.deepEqual(reads, [MEMORY_KEY], "yalnız hafıza okunur");
+    return { out, ids: [...out.matchAll(/<b>#(\d+)<\/b>/g)].map((m) => Number(m[1])) };
+  };
+  // Sıfır eşleşme: eski yanıt
+  assert.equal((await search(3, "kütüphane")).out, '🧠 Hafızada "kütüphane" ile ilgili bir şey bulamadım.');
+  // On eşleşme: başlıkta sayı yok, ek satır yok; en yeniden eskiye
+  const ten = await search(10);
+  assert.ok(ten.out.startsWith('🧠 <b>"staj" ile ilgili</b>\n\n'));
+  assert.deepEqual(ten.ids, [10, 9, 8, 7, 6, 5, 4, 3, 2, 1]);
+  assert.doesNotMatch(ten.out, /gösterilmedi|en uygun/);
+  // On bir eşleşme: toplam, ilk 10 aynı sırayla, gösterilmeyen 1
+  const eleven = await search(11);
+  assert.ok(eleven.out.startsWith('🧠 <b>"staj" ile ilgili</b> (11 not, en uygun 10\'u)\n\n'));
+  assert.deepEqual(eleven.ids, [11, 10, 9, 8, 7, 6, 5, 4, 3, 2]);
+  assert.ok(eleven.out.endsWith("\n\n… ve 1 not daha gösterilmedi. Daraltmak için aramaya bir kelime daha ekle."));
+  // Daha uygun eşleşme önde kalır (skor sırası)
+  const best = await search(11, "staj başvuru");   // en eski ama iki kelime tutan not ilk sırada
+  assert.deepEqual(best.ids, [50, 11, 10, 9, 8, 7, 6, 5, 4, 3]);
+  assert.match(best.out, /\(12 not, en uygun 10'u\)[\s\S]*… ve 2 not daha gösterilmedi/);
+});
+
+test("hafıza: başka yılda kaydedilen not listede, aramada ve ayrıntıda yılıyla; aynı yıl kısa", async () => {
+  const notes = [
+    { id: 1, kind: "not", at: trToMs(2025, 12, 22, 9, 0), text: "Ahmet'in doğum günü 3 Mart" },
+    { id: 2, kind: "not", at: trToMs(2026, 12, 31, 23, 50), text: "Yılbaşı doğum günü pastası" },
+  ];
+  const kv = { get: async (k) => (k === MEMORY_KEY ? JSON.stringify({ notes }) : null) };
+  const run = (args, now) => cmdHafiza(args, { kv, now });
+  const dec = trToMs(2026, 12, 31, 23, 55), jan = trToMs(2027, 1, 1, 0, 5);
+  // 31.12.2026: geçen yılın notu yılıyla, bu yılınki kısa
+  const list = await run("", dec);
+  assert.match(list, /<b>#2<\/b> · Perşembe 31\.12 23:50\n/);
+  assert.match(list, /<b>#1<\/b> · Pazartesi 22\.12\.2025 09:00\n/);
+  const found = await run("doğum", dec);
+  assert.match(found, /#2<\/b> · Perşembe 31\.12 23:50/);
+  assert.match(found, /#1<\/b> · Pazartesi 22\.12\.2025 09:00/);
+  assert.ok((await run("1", dec)).startsWith("📝 <b>#1</b> · Pazartesi 22.12.2025 09:00\nAhmet"));
+  assert.ok((await run("2", dec)).startsWith("📝 <b>#2</b> · Perşembe 31.12 23:50\nYılbaşı"));
+  // Yıl dönünce dünkü not da yılıyla
+  assert.match(await run("", jan), /#2<\/b> · Perşembe 31\.12\.2026 23:50[\s\S]*#1<\/b> · Pazartesi 22\.12\.2025 09:00/);
+  assert.ok((await run("2", jan)).startsWith("📝 <b>#2</b> · Perşembe 31.12.2026 23:50"));
+  // Saat verilmezse eski kısa biçim
+  assert.match(await cmdHafiza("1", { kv }), /^📝 <b>#1<\/b> · Pazartesi 22\.12 09:00/);
+});

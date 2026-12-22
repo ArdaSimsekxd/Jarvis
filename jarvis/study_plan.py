@@ -57,6 +57,11 @@ def daily_plan(now, tasks, schedule, store, planned=None, left=()):
         _, course, name, key = task
         return ("Dünden · " if key in left else "") + esc(" ".join(f"{course or ''} {name or ''}".split())[:72])
 
+    from jarvis.agents.morning_summary import DAYS  # morning_summary bu modülü yüklüyor; döngü olmasın diye burada
+
+    def due(at):
+        return f"bugün {at:%H:%M}" if at.date() == now.date() else f"{DAYS[at.weekday()]} {at:%d.%m %H:%M}"
+
     header = "💡 <b>Bugünün çalışma önerisi</b>"
     try:
         if not schedule or store is None:
@@ -64,7 +69,11 @@ def daily_plan(now, tasks, schedule, store, planned=None, left=()):
         busy = list(_busy(now, schedule, store))
     except Exception:
         # KV hatası özeti engellemesin. Özel kayıtları ve hatayı günlüğe yazma.
-        return f"{header}\nÖnce {label(tasks[0])} üzerinde çalış. Programın tamamını doğrulayamadığım için saat önermedim."
+        if len(tasks) == 1:
+            return f"{header}\nÖnce {label(tasks[0])} üzerinde çalış. Programın tamamını doğrulayamadığım için saat önermedim."
+        # Saatsiz öncelik sırası: bugünkü teslim ilk ödevin gölgesinde kaybolmasın
+        return "\n".join([header, "Programın tamamını doğrulayamadığım için saat önermedim. Öncelik sırası:",
+                          *(f"• {label(t)} · {due(t[0])}" for t in tasks[:3])])
 
     busy.extend((due, due + MINUTE) for due, _, _, _ in tasks)
     busy.sort()
@@ -79,7 +88,9 @@ def daily_plan(now, tasks, schedule, store, planned=None, left=()):
                 start = _round_up(end)
         finish = start + BLOCK
         if finish > min(task[0], limit):
-            lines.append(f"• {label(task)} için bugün teslimden önce 45 dakika bulamadım.")
+            # Sınır teslimse teslim kaçıyor; değilse yalnız bugünkü plan (22:00) doldu, teslim sonra
+            lines.append(f"• {label(task)} için bugün teslimden önce 45 dakika bulamadım." if task[0] <= limit else
+                         f"• {label(task)} için bugün {limit:%H:%M}'ye kadar 45 dakikalık boş yer bulamadım (teslim {due(task[0])}).")
             continue
         lines.append(f"• <b>{start:%H:%M}–{finish:%H:%M}</b> · {label(task)}")
         if planned is not None and task[3]:

@@ -50,13 +50,15 @@ export function agendaEvents({ day, now, lessons, fitness, reminders, homework, 
 }
 
 export function formatAgenda(data) {
-  const { day, now, homework, missing = [], exams = [], absences = [], payments = [] } = data;
+  const { day, now, homework, missing = [], partial = [], exams = [], absences = [], payments = [] } = data;
   const today = dateKey(day) === dateKey(now);
   const events = agendaEvents(data);
   const lines = [`<b>${today ? "Günün kalanı" : "Yarın"} · ${esc(fmtDate(day))}</b>`];
   const overdue = homework.filter(h => h.due < now && h.overdue).length;
   if (overdue) lines.push(`⚠️ Geciken ödev sayısı ${overdue} · /odevler`);
-  for (const x of exams.slice(0, 3)) lines.push(`🎓 ${label(examLabel(x))} · ${countdownText(x, now)}`);
+  // Günün saatli akışında satırı olan sınav üstte tekrar yazılmaz; saatsiz ya da başka güne ait olanın geri sayımı kalır
+  const inFlow = new Set(events.filter(e => e.exam).map(e => e.exam));
+  for (const x of exams.filter(x => !inFlow.has(x)).slice(0, 3)) lines.push(`🎓 ${label(examLabel(x))} · ${countdownText(x, now)}`);
   lines.push(...absences.map(esc));
   const todayKey = dateKey(now);
   for (const x of payments.slice(0, 3)) {
@@ -76,7 +78,7 @@ export function formatAgenda(data) {
     }
     lines.push(row);
   }
-  if (missing.length) lines.push("", "Eksik kaynaklar · " + missing.join(", "));
+  if (missing.length || partial.length) lines.push("", "Eksik kaynaklar · " + [...missing, ...partial].join(", "));
   const next = homework.filter(h => h.due > Math.max(now, day)).sort((a, b) => a.due - b.due)[0];
   // 3 gün içindeki sınav, ondan önce teslimi olan bir ödev yoksa çalışma bloğunu alır; blok sınav saatini geçmez.
   const exam = exams.find(x => daysLeft(x.day, now) <= 3);
@@ -84,9 +86,11 @@ export function formatAgenda(data) {
   const limit = forExam ? (exam.time ? examAt(exam) : Infinity) : next?.due ?? Infinity;
   const at = studyWindow(events, Math.max(now, day + 8 * 60 * MIN), Math.min(day + 22 * 60 * MIN, limit));
   if (at !== null && !missing.length) {
-    const what = forExam ? label(examLabel(exam)) + " için çalışabilirsin."
-      : next ? label(next.course + " " + next.name) + " için çalışabilirsin." : "Çalışma önerisi";
-    lines.push("", `💡 ${time(at)}–${time(at + 45 * MIN)} · ${what}`);
+    const slot = `${time(at)}–${time(at + 45 * MIN)}`;
+    // Hedef yoksa blok yalnız boş: neden öneri hedefsiz, açıkça söylenir (sınav ancak 3 gün içindeyse hedef olur)
+    lines.push("", forExam ? `💡 ${slot} · ${label(examLabel(exam))} için çalışabilirsin.`
+      : next ? `💡 ${slot} · ${label(next.course + " " + next.name)} için çalışabilirsin.`
+      : `💡 ${slot} boş · bekleyen teslim ya da 3 gün içinde sınav görünmüyor.`);
   }
   return lines.join("\n");
 }
@@ -97,6 +101,8 @@ export async function cmdGunum(args, ctx) {
   return formatAgenda(await readAgenda(ctx, arg === "yarin"));
 }
 
+// Dünya modelinin eksik adları → Günüm'deki ad. Ödeme satırı harcama ayı okunamazsa da eksik olabilir.
+const PARTIAL = [[["hafıza"], "hafıza (sınavlar)"], [["devamsızlık"], "devamsızlık"], [["ödemeler", "harcama"], "ödemeler"]];
 const AGENDA_PARTS = ["hatirlatma", "hafiza", "fitness", "devam", "odeme", "odev"];   // bütçe ve konum gerekmez
 // Günüm ve /simdi dünya modelinden beslenir. Canvas yedeğini yalnız burası açar: panelin önbelleği yoksa ödevler okunur.
 async function readAgenda(ctx, tomorrow = false) {
@@ -108,9 +114,12 @@ async function readAgenda(ctx, tomorrow = false) {
   if (!ctx.canvas || !k.odev || k.odev.missing) missing.push("Canvas");
   if (eksik.includes("hatırlatmalar")) missing.push("hatırlatmalar");
   if (eksik.includes("fitness")) missing.push("güncel fitness listesi");
+  // Satır kaynakları: okunamazsa sınav, devamsızlık ya da ödeme satırı sessizce kaybolmasın diye söylenir. Boş vakti
+  // değiştirmedikleri için çalışma önerisini ve /simdi'yi engellemezler (missing'den ayrı).
+  const partial = PARTIAL.filter(([names]) => names.some(n => eksik.includes(n))).map(([, label]) => label);
   const lastDay = dateKey(trToMs(y, m, d + 1));
   return { day, now: ctx.now, lessons: lessonsFor(ctx.schedule, day), fitness: k.fitness, reminders: k.reminders,
-    homework: k.odev?.items ?? [], missing,
+    homework: k.odev?.items ?? [], missing, partial,
     // Hafıza okunamazsa yalnız sınav satırları eksik kalır; plan engellenmez.
     exams: upcomingExams(k.notes, ctx.now, 7),
     // bugün, yarın ve bu ay gecikenler (dünya 7 gün okur)
@@ -135,7 +144,9 @@ export async function cmdSimdi(args, ctx) {
     ctx.pc ? ctx.pc.call("resume", { action: "get" }).catch(() => null) : null,
     ctx.pc ? getGoal(ctx).catch(() => null) : null,
   ]);
-  const { now, day, missing, homework } = data;
+  const { now, day, missing, partial, homework } = data;
+  // Satır kaynakları eksikse yalnız bilgi verilir; öneri yine yapılır
+  const reply = () => [...info, ...(partial.length ? ["Eksik kaynaklar · " + partial.join(", ")] : [])].join("\n");
   const events = agendaEvents(data);
   const active = events.filter(e => e.at <= now && e.end > now);
   const next = events.find(e => e.at >= now && !active.includes(e));
@@ -146,10 +157,10 @@ export async function cmdSimdi(args, ctx) {
   }
   if (next) info.push(`Sırada ${time(next.at)} · ${next.text}`);
   if (missing.length) {
-    info.push("Eksik kaynaklar · " + missing.join(", "), "Boş vaktini doğrulayamadım. /gunum ile görünen kayıtları inceleyebilirsin.");
+    info.push("Eksik kaynaklar · " + [...missing, ...partial].join(", "), "Boş vaktini doğrulayamadım. /gunum ile görünen kayıtları inceleyebilirsin.");
     return info.join("\n");
   }
-  if (active.length) return info.join("\n");
+  if (active.length) return reply();
   // Başlamadan önce tam dakikaya yuvarla. Etkinlikten önce 10, teslim veya hatırlatmadan önce 5 dakika bırak.
   const start = Math.ceil(now / MIN) * MIN;
   // Yakın iki kayıt varsa daha sonraki dersin hazırlık payı önce başlayabilir.
@@ -158,7 +169,7 @@ export async function cmdSimdi(args, ctx) {
   const minutes = Math.min(45, Math.floor((stop - start) / MIN));
   if (minutes < 10) {
     info.push("Yeni bir işe başlamak için süre kısa. " + (next && next.at - now <= 20 * MIN ? "Sıradaki kayda hazırlanabilirsin." : "Kısa bir mola verebilirsin."));
-    return info.join("\n");
+    return reply();
   }
   const due = homework.filter(h => h.due > now && h.due <= now + 7 * 24 * 60 * MIN).sort((a, b) => a.due - b.due)[0];
   const slot = `<b>${time(start)}–${time(start + minutes * MIN)}</b>`;
@@ -182,5 +193,5 @@ export async function cmdSimdi(args, ctx) {
   } else {
     info.push("Önümüzdeki 7 gün için yaklaşan bir teslim görünmüyor. Kısa bir mola verebilirsin.");
   }
-  return info.join("\n");
+  return reply();
 }

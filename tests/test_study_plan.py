@@ -51,7 +51,7 @@ class StudyPlanTest(unittest.TestCase):
     def test_late_run_and_evening_cutoff(self):
         tasks = [(at(23), "A", "Quiz", "1:1")]
         for now, expected in [(at(11, 2).replace(second=1), "11:10–11:55"),
-                              (at(21, 10), "21:15–22:00"), (at(21, 11), "45 dakika bulamadım")]:
+                              (at(21, 10), "21:15–22:00"), (at(21, 11), "22:00'ye kadar 45 dakikalık boş yer bulamadım (teslim bugün 23:00).")]:
             self.assertIn(expected, daily_plan(now, tasks, {1: []}, store(updated=now)))
 
     def test_incomplete_sources_only_show_priority(self):
@@ -64,6 +64,55 @@ class StudyPlanTest(unittest.TestCase):
             self.assertIn("Önce A Quiz", text)
             self.assertNotIn("private", text)
             self.assertNotIn("–", text)
+
+    def test_unverified_schedule_lists_up_to_three_by_priority(self):
+        # Pazartesi 14.12: dünden kalan, iki bugünkü teslim, Cuma ve bir fazlası
+        tasks = [(at(17, 30), "EE201", "Ön rapor", "1:2"), (datetime(2026, 12, 18, 23, 59, tzinfo=LOCAL_TZ), "EE201", "Lab <3>", "1:9"),
+                 (at(8, 40), "MATH101", "Quiz 4", "1:1"), (datetime(2026, 12, 16, 12, 0, tzinfo=LOCAL_TZ), "FIZ", "Ödev", "3:1"),
+                 (datetime(2026, 12, 20, 9, 0, tzinfo=LOCAL_TZ), "KIM", "Rapor", "4:1")]
+        expected = "\n".join(["💡 <b>Bugünün çalışma önerisi</b>",
+                              "Programın tamamını doğrulayamadığım için saat önermedim. Öncelik sırası:",
+                              "• MATH101 Quiz 4 · bugün 08:40",
+                              "• EE201 Ön rapor · bugün 17:30",
+                              "• Dünden · KIM Rapor · Pazar 20.12 09:00"])
+        broken = store()
+        broken.get.side_effect = OSError("private")
+        for kv in [store(updated=at(5)), broken]:   # 3 saat eski fitness kaydı, KV okuma hatası
+            planned = []
+            text = daily_plan(at(8), tasks, {0: []}, kv, planned, left={"4:1"})
+            self.assertEqual(text, expected)
+            self.assertNotIn("private", text)
+            self.assertEqual(planned, [], "saatli blok yok, akşam listesine aday da yok")
+        # Dünden kalan yokken: üçüncü sıra en yakın teslim, HTML kaçışlı
+        self.assertTrue(daily_plan(at(8), tasks, {0: []}, broken).endswith("• FIZ Ödev · Çarşamba 16.12 12:00"))
+        self.assertIn("Lab &lt;3&gt; · Cuma 18.12 23:59", daily_plan(at(8), tasks[:2], {0: []}, broken))
+        # Tek ödevde eski satır, doğrulanmış programda saatli plan aynen
+        self.assertEqual(daily_plan(at(8), tasks[:1], {0: []}, broken),
+                         "💡 <b>Bugünün çalışma önerisi</b>\nÖnce EE201 Ön rapor üzerinde çalış. Programın tamamını doğrulayamadığım için saat önermedim.")
+        self.assertEqual(daily_plan(at(8), tasks[2:4], {0: []}, store()),
+                         "💡 <b>Bugünün çalışma önerisi</b>\n• MATH101 Quiz 4 için bugün teslimden önce 45 dakika bulamadım.\n"
+                         "• <b>08:45–09:30</b> · FIZ Ödev")
+
+    def test_no_slot_names_the_real_limit(self):
+        # Gün 08:30–21:30 dersle dolu: bugünkü teslim kaçıyor, Cuma'daki yalnız bugüne sığmıyor
+        full = {0: [dict(start="08:30", end="21:30", code="X", room="", note="")]}
+        friday = datetime(2026, 12, 18, 23, 59, tzinfo=LOCAL_TZ)
+        tasks = [(at(18), "MATH101", "Quiz 4", "1:1"), (friday, "EE201", "Lab <3>", "1:9")]
+        planned = []
+        self.assertEqual(daily_plan(at(8), tasks, full, store(), planned), "\n".join([
+            "💡 <b>Bugünün çalışma önerisi</b>",
+            "• MATH101 Quiz 4 için bugün teslimden önce 45 dakika bulamadım.",
+            "• EE201 Lab &lt;3&gt; için bugün 22:00'ye kadar 45 dakikalık boş yer bulamadım (teslim Cuma 18.12 23:59).",
+        ]))
+        self.assertEqual(planned, [])
+        # Teslim tam 22:00'de: sınır teslimin kendisi, eski mesaj
+        self.assertIn("• A Quiz için bugün teslimden önce 45 dakika bulamadım.",
+                      daily_plan(at(21, 30), [(at(22), "A", "Quiz", "1:1")], {0: []}, store(updated=at(21, 30))))
+        # Yer varsa ileriki teslim de eskisi gibi bloklanır
+        planned = []
+        self.assertEqual(daily_plan(at(8), tasks[1:], {0: []}, store(), planned),
+                         "💡 <b>Bugünün çalışma önerisi</b>\n• <b>08:05–08:50</b> · EE201 Lab &lt;3&gt;")
+        self.assertEqual(planned, ["1:9"])
 
     def test_no_tasks_skips_kv(self):
         kv = store()

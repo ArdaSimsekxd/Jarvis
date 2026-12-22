@@ -408,10 +408,22 @@ test("iki hatırlatmayı tek onayda gösterir, sadece ikincisini seçmek yeni on
   assert.equal(ctx.asked.length, 0);
 });
 
+test("/sil yapay zekâ açıkken de onay sorar; evet yalnız gösterilen kaydı siler", async () => {
+  const ctx = await reminderSet();
+  await handleMessage(msg("/hatirlatmalar"), ctx);
+  await handleMessage(msg("/sil 2"), ctx);
+  assert.match(ctx.sent.pop(), /Hatırlatmayı sil: .*market/);
+  assert.equal(remaining(ctx).length, 3);
+  await handleMessage(msg("evet"), ctx);
+  assert.match(ctx.sent.pop(), /Silindi: .*market/);
+  assert.deepEqual(remaining(ctx), ["ders", "rapor"]);
+});
+
 test("silme onayından önce liste değişirse başka kaydı silmez", async () => {
   const ctx = await reminderSet();
   await handleMessage(msg("1 ve 3 numaralı hatırlatmaları sil"), ctx);
-  await handleMessage(msg("/sil 1"), ctx);
+  // Onaydan önce ilk kayıt gönderildi (cron siler)
+  await ctx.kv.delete([...ctx.kv.store.keys()].find((k) => k.startsWith("rem:")));
   await handleMessage(msg("evet"), ctx);
   assert.match(ctx.sent.pop(), /Hiçbirini silmedim/);
   assert.deepEqual(remaining(ctx), ["market", "rapor"]);

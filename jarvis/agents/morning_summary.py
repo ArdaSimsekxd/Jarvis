@@ -34,6 +34,7 @@ def build(courses, course_assignments, stream, now, menu=None, schedule=None, st
     """Özet mesajını üretir. now: saat dilimi bilgili datetime."""
     today = now.astimezone(LOCAL_TZ).date()
     due_today, due_week, overdue = [], [], []
+    old = 0  # OVERDUE_DAYS'ten eski, teslim edilmemiş: listelenmez, sayısı söylenir (/odevler ile aynı kural)
     for cid, assignments in course_assignments.items():
         for a in assignments:
             if not a.get("due_at") or a.get("published") is False or is_submitted(a):
@@ -42,8 +43,12 @@ def build(courses, course_assignments, stream, now, menu=None, schedule=None, st
             local = due.astimezone(LOCAL_TZ)
             item = (due, local, courses.get(cid, ""), a.get("name"), a.get("html_url"), study_review.task_id(cid, a))
             if due < now:
-                if now - due <= timedelta(days=OVERDUE_DAYS) and is_missing(a):
+                if not is_missing(a):
+                    continue
+                if now - due <= timedelta(days=OVERDUE_DAYS):
                     overdue.append(item)
+                else:
+                    old += 1
                 continue
             days_left = (local.date() - today).days
             if days_left == 0:
@@ -80,6 +85,8 @@ def build(courses, course_assignments, stream, now, menu=None, schedule=None, st
     if overdue:
         parts.append("⚠️ <b>Gecikenler</b> (teslim edilmemiş)\n"
                      + "\n".join(line(i, True) for i in sorted(overdue, key=lambda i: i[0])))
+    if old:
+        parts.append(f"⚠️ {OVERDUE_DAYS} günden eski {old} gecikmiş ödev listelenmedi · Canvas'ta bak.")
 
     if due_today:
         parts.append("🔴 <b>Bugün teslim</b>\n" + "\n".join(line(i, False) for i in sorted(due_today, key=lambda i: i[0])))

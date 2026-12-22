@@ -23,6 +23,14 @@ export const ODEME_HELP = [
 ].join("\n");
 
 const monthOf = (ms) => dateKey(ms).slice(0, 7);
+// "YYYY-AA" sonrasındaki ay (Aralık → gelecek yılın Ocak'ı)
+const monthAfter = (ym) => { const [y, m] = ym.split("-").map(Number); return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`; };
+// Ödenmiş ayların ardından ödenmemiş ilk ayın vadesi; 24 ay sınırı yalnız döngüyü keser
+function nextDue(item, ym) {
+  let m = monthAfter(ym);
+  for (let i = 0; i < 24 && item.paid.includes(m); i += 1) m = monthAfter(m);
+  return dueKey(item, m);
+}
 const lastDay = (y, m) => new Date(Date.UTC(y, m, 0)).getUTCDate();
 
 // Ödemenin o aydaki günü: ay kısaysa son gün (31 -> Şubat 28/29, Nisan 30)
@@ -42,7 +50,10 @@ async function spentIn(kv, x, months) {
 
 // Bugünden itibaren `days` gün içinde günü gelen ve bu ay günü geçmiş, ödenmemiş ödemeler (Günüm, panel Yaklaşanlar).
 // Ödendi işaretli ya da harcamada zaten olanlar düşer. Harcama ayı yalnız aday varken, ay başına bir kez okunur.
-export async function duePayments(kv, nowMs, days) {
+// keep(day, ym): isteğe bağlı aday süzgeci, harcama okunmadan önce uygulanır (cron yalnız bu turun bildirim adaylarını
+// ister, böylece geciken ya da günü uzak ödeme için her turda harcama ayı okunmaz). Günüm ve panel vermez.
+// strict: harcama ayı okunamazsa hata fırlatır (cron); Günüm ve panel boş ay sayar.
+export async function duePayments(kv, nowMs, days, keep = null, strict = false) {
   const s = await loadPayments(kv);
   if (!s.items.length) return [];
   const p = trParts(nowMs), today = dateKey(nowMs), endMs = trToMs(p.y, p.m, p.d + days);
@@ -51,8 +62,8 @@ export async function duePayments(kv, nowMs, days) {
   for (const x of s.items) {
     for (const ym of months) {
       const day = dueKey(x, ym);
-      if (day > end || day < (x.bas ?? "") || x.paid.includes(ym)) continue;
-      if (!loaded.has(ym)) loaded.set(ym, await loadMonth(kv, `${HARCAMA_PREFIX}${ym}`));
+      if (day > end || day < (x.bas ?? "") || x.paid.includes(ym) || (keep && !keep(day, ym))) continue;
+      if (!loaded.has(ym)) loaded.set(ym, await loadMonth(kv, `${HARCAMA_PREFIX}${ym}`, strict));
       if (spent(loaded.get(ym), x)) continue;
       out.push({ id: x.id, ad: x.ad, kurus: x.kurus, ay: ym, day, overdue: day < today });
     }
@@ -79,8 +90,10 @@ function listText(s, nowMs) {
   if (!s.items.length) return `Düzenli ödeme yok.\n${ODEME_HELP}`;
   const ym = monthOf(nowMs), today = dateKey(nowMs);
   const lines = s.items.map((x) => {
-    const due = dueKey(x, ym), when = `${due.slice(8)}.${due.slice(5, 7)}`;
-    const state = x.paid.includes(ym) ? "✅ ödendi" : due < today ? (due < (x.bas ?? "") ? "eklenmeden önceydi" : "⚠️ ödenmedi") : `sıradaki ${when}`;
+    // Bugünkü yıldaysa GG.AA, başka yıldaysa GG.AA.YYYY
+    const short = (k) => `${k.slice(8)}.${k.slice(5, 7)}${k.slice(0, 4) === today.slice(0, 4) ? "" : `.${k.slice(0, 4)}`}`;
+    const due = dueKey(x, ym), when = short(due);
+    const state = x.paid.includes(ym) ? `✅ ödendi · sıradaki ${short(nextDue(x, ym))}` : due < today ? (due < (x.bas ?? "") ? "eklenmeden önceydi" : `⚠️ ${when} ödenmedi`) : `sıradaki ${when}`;
     return `${x.id}. <b>${esc(x.ad)}</b> · ${fmtTl(x.kurus)} · ayın ${x.gun}. günü · ${state}`;
   });
   return ["💳 <b>Düzenli ödemeler</b>", ...lines, "", "Ödendi: <code>/odeme odedim 1</code> · kaldır: <code>/odeme sil 1</code>"].join("\n");
@@ -174,22 +187,27 @@ export async function checkOdeme(ctx) {
   const p = trParts(ctx.now);
   if (p.mm % 10 === 0) return { skipped: "otobüs taraması turu" };   // crawlBus bu turda alt istek harcıyor
   if (isQuiet(ctx.now) || p.hh < REMIND_HOUR) return { skipped: "saat" };
-  const s = await loadPayments(ctx.kv);
-  if (!s.items.length) return { skipped: "ödeme yok" };
   const today = dateKey(ctx.now), tomorrowMs = trToMs(p.y, p.m, p.d + 1);
   const tomorrow = dateKey(tomorrowMs), tm = monthOf(tomorrowMs), ym = monthOf(ctx.now);
-  // Yarının ayına bakılır: 31 Mart'ta 1 Nisan kirası, Nisan'ın ödemesidir
+  // Yalnız bu turun bildirim adayları: yarınki (yarının ayı: 31 Mart'ta 1 Nisan kirası Nisan'ındır) ve 19:00'dan sonra
+  // bugünkü. Kural Günüm ve panelle aynı (duePayments: ödenen, harcamaya yazılmış ve eklenmeden önceki vade düşer), ama
+  // harcama ayı yalnız aday varken okunur. Dünya modelinin 7 günlük ödeme parçası bu yüzden kullanılmaz.
+  const keep = (day, m) => (day === tomorrow && m === tm) || (p.hh >= ASK_HOUR && day === today && m === ym);
+  // Ödeme kaydı okunamazsa yükleyici boş döner: aday olmaz. Harcama ayı okunamazsa ödemenin zaten yazılıp yazılmadığı
+  // bilinmez: bu tur bildirim gitmez (kayıt hiç yoksa boş ay, normal çalışır).
+  let due;
+  try {
+    due = await duePayments(ctx.kv, ctx.now, 1, keep, true);
+  } catch {
+    return { skipped: "harcama okunamadı" };
+  }
   const jobs = [
-    ...s.items.filter((x) => dueKey(x, tm) === tomorrow && !x.paid.includes(tm)).map((x) => ({ x, kind: "once" })),
-    ...(p.hh >= ASK_HOUR ? s.items.filter((x) => dueKey(x, ym) === today && !x.paid.includes(ym)).map((x) => ({ x, kind: "gun" })) : []),
+    ...due.filter((x) => x.day === tomorrow && x.ay === tm).map((x) => ({ x, kind: "once" })),
+    ...(p.hh >= ASK_HOUR ? due.filter((x) => x.day === today && x.ay === ym).map((x) => ({ x, kind: "gun" })) : []),
   ];
   for (const { x, kind } of jobs) {
     const mark = `${MARK_PREFIX}${today}:${x.id}:${kind}`;
     if (await ctx.kv.get(mark)) continue;
-    if (await spentIn(ctx.kv, x, [kind === "once" ? tm : ym])) {   // harcamaya elle yazılmış: bugün bir daha bakma
-      await ctx.kv.put(mark, "1", { expirationTtl: MARK_TTL });
-      continue;
-    }
     if (kind === "gun" && (await ctx.kv.get(PENDING_KEY))) return { skipped: "başka onay bekliyor" };   // kullanıcının onayını ezme
     const text = kind === "once"
       ? `💳 Yarın <b>${esc(x.ad)}</b> ödemesi: ${fmtTl(x.kurus)}.`

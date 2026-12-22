@@ -73,7 +73,21 @@ function line(code, s) {
   return `• <b>${esc(code)}</b>: ${s.used}/${s.allowed} saat · ${s.left >= 0 ? `${s.left} saat kaldı` : "sınır aşıldı"}`;
 }
 
-const DEFAULT_NOTE = `<i>Varsayılan: ${DEFAULT_WEEKS} hafta, %${DEFAULT_LIMIT} (izlencene göre değiştir: <code>/devamsizlik donem 14</code>, <code>/devamsizlik XX101 sinir 20</code>)</i>`;
+const CHANGE_HINT = "(izlencene göre değiştir: <code>/devamsizlik donem 14</code>, <code>/devamsizlik XX101 sinir 20</code>)";
+const DEFAULT_NOTE = `<i>Varsayılan: ${DEFAULT_WEEKS} hafta, %${DEFAULT_LIMIT} ${CHANGE_HINT}</i>`;
+
+// Hesapta kullanılan hafta ve sınır; yalnız varsayılandan gelen "(varsayılan)" diye işaretlenir. Hiçbiri varsayılan
+// değilse not yok, hepsi varsayılansa eski kısa not.
+function basisNote(state, codes) {
+  const custom = codes.filter((c) => state.courses?.[c]?.limit != null);
+  const defLimit = custom.length < codes.length;
+  if (state.weeks != null && !defLimit) return "";
+  if (state.weeks == null && !custom.length) return DEFAULT_NOTE;
+  const weeks = state.weeks == null ? `${DEFAULT_WEEKS} hafta (varsayılan)` : `${state.weeks} hafta`;
+  const set = custom.map((c) => `${esc(c)} %${state.courses[c].limit}`).join(", ");
+  const limit = defLimit ? `%${DEFAULT_LIMIT} (varsayılan)${set ? `; ${set}` : ""}` : set;
+  return `<i>Hesap: dönem ${weeks}, sınır ${limit} ${CHANGE_HINT}</i>`;
+}
 
 // O gün dersi olan ve kalan hakkı bir haftalık dersten az olan dersler: { code, left }
 export function devamRisks(state, schedule, codes) {
@@ -112,7 +126,8 @@ export async function cmdDevamsizlik(args, ctx) {
   if (!words.length) {
     const rows = codes.map((code) => ({ code, s: standing(state, schedule, code) })).sort((a, b) => a.s.left - a.s.weekly - (b.s.left - b.s.weekly));
     const lines = rows.map(({ code, s }) => line(code, s) + (s.used && warning(s) ? " " + warning(s) : ""));
-    const note = rows.some((r) => r.s.defaults) ? DEFAULT_NOTE + "\n" : "";
+    const basis = basisNote(state, codes);
+    const note = basis ? basis + "\n" : "";
     return ["🗓 <b>Devamsızlık</b>", ...lines, "", note + "Kaydet: <code>/devamsizlik XX101</code> · <code>/devamsizlik yardım</code>"].join("\n");
   }
   const first = plain(words[0]);
@@ -187,7 +202,7 @@ export async function cmdDevamsizlik(args, ctx) {
   course.days.sort((a, b) => (a.day < b.day ? -1 : 1));
   await save();
   const s = standing(state, schedule, code);
-  return [`🗓 <b>${esc(code)}</b> ${esc(key)}: ${hours} saat devamsızlık kaydedildi.`, line(code, s), warning(s), s.defaults ? DEFAULT_NOTE : ""].filter(Boolean).join("\n");
+  return [`🗓 <b>${esc(code)}</b> ${esc(key)}: ${hours} saat devamsızlık kaydedildi.`, line(code, s), warning(s), basisNote(state, [code])].filter(Boolean).join("\n");
 }
 
 // Cron: yoklama açıksa, bugün son bloğu 15–45 dakika önce biten ders için bir kez sorar. Pencere dışında KV'ye hiç gitmez.
@@ -201,7 +216,12 @@ export async function checkYoklama(ctx) {
     .sort((a, b) => a.endMs - b.endMs)[0];
   if (!due) return { skipped: "pencere yok" };
   const day = dateKey(ctx.now), mark = `${ASKED_PREFIX}${day}:${due.code}`;
-  const [state, asked, school, pending] = await Promise.all([loadDevam(ctx.kv), ctx.kv.get(mark), ctx.kv.get(SCHOOL_DAY_KEY), ctx.kv.get(PENDING_KEY)]);
+  // Kayıtlar dünya modelinden (yalnız devamsızlık parçası); döngüsel import olmasın diye (dunya.js devam.js'i okur) dünya,
+  // cron'un ctx.world'ü yoksa çalışma anında yüklenir. İşaret, okul günü ve bekleyen onay kendi okumalarında.
+  const world = ctx.world ?? (await import("./dunya.js")).worldReader(ctx);
+  const [w, asked, school, pending] = await Promise.all([world({ parca: ["devam"] }), ctx.kv.get(mark), ctx.kv.get(SCHOOL_DAY_KEY), ctx.kv.get(PENDING_KEY)]);
+  if (w.eksik.includes("devamsızlık")) return { skipped: "devamsızlık okunamadı" };   // kayıtlı günü bilmeden sorma
+  const state = w.kaynak.devam;
   if (state.yoklama !== true) return { skipped: "kapalı" };
   if (asked) return { skipped: "soruldu" };
   if (state.courses?.[due.code]?.days?.some((d) => d.day === day)) return { skipped: "kayıtlı" };

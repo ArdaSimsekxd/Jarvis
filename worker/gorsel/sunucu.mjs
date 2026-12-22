@@ -38,7 +38,9 @@ values.set("devam", JSON.stringify({ courses: { EE452: { days: [{ day: inDays(-1
     { id: 2, ad: "internet", kurus: 40000, kat: "fatura", gun: Number(inDays(-5).slice(8)), paid: [], bas: inDays(-40) },
   ] }));
 }
-const kv = { async get(k) { return values.get(k) ?? null; }, async put(k, v) { values.set(k, v); }, async delete(k) { values.delete(k); }, async list() { return { keys: [] }; } };
+// BOZUK=odeme,mem:notes: bu anahtarların okunması hata verir (okunamayan kaynak görünümü için)
+const BROKEN = (process.env.BOZUK || "").split(",").filter(Boolean);
+const kv = { async get(k) { if (BROKEN.includes(k)) throw new Error("bozuk"); return values.get(k) ?? null; }, async put(k, v) { values.set(k, v); }, async delete(k) { values.delete(k); }, async list() { return { keys: [] }; } };
 const store = new Map();
 // FAKE_DEVICES=0: hiçbir cihaz bildirim almıyor (zil uyarısı görünür)
 const devices = Number(process.env.FAKE_DEVICES ?? 1);

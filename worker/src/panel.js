@@ -351,6 +351,8 @@ export async function buildPanel(ctx, src) {
     }).then((v) => v ?? { ok: false, homework: [], ann: [] })
     : Promise.resolve({ ok: false, homework: [], ann: [] });
 
+  // Dünya modelinin eksik adı → Yaklaşanlar'daki ad. Ödemeler harcama ayı okunamazsa da eksik olabilir.
+  const UPCOMING_SOURCES = [[["hafıza"], "hafıza (tarihler ve sınavlar)"], [["ödemeler", "harcama"], "ödemeler"]];
   const dataPart = cached(ctx, "data", DATA_TTL, async () => {
     // Hafıza, hatırlatma, fitness, devamsızlık ve 7 günlük ödemeler dünya modelinden; ödev (Canvas bölümü kendi önbelleğiyle
     // ayrı okunur), bütçe ve konum istenmez. Hatırlatmalar src'den: panelin kaynak sözleşmesi bu.
@@ -382,6 +384,8 @@ export async function buildPanel(ctx, src) {
       exams: upcomingExams(mem.notes, now, 7).map((n) => ({ label: examLabel(n), when: countdownText(n, now), at: examAt(n) })),
       dayFitness: fitnessBookings(fit, trToMs(p.y, p.m, p.d) - 1, 1).map(({ startMs, endMs }) => ({ startMs, endMs })),
       upcoming: upcomingItems({ notes: mem.notes, reminders, fitness, payments }, now).map(linked),
+      // Yaklaşanlar'ın okunamayan kaynakları (dünya modelinin eksik listesinden, ek okuma yok); yalnız ad, içerik yok
+      upcomingMissing: UPCOMING_SOURCES.filter(([names]) => names.some((n) => world.eksik.includes(n))).map(([, ad]) => ad),
       reminders: reminderItems(reminders, now),
       dates: dateSuggestions(mem.notes, reminders, now).map(linked),
       aklimda,

@@ -215,7 +215,7 @@ const counts = (list, names) => Object.entries(names).map(([k, ad]) => [list.fil
 export async function worldSummary(ctx) {
   const w = await readWorld(ctx), c = w.maliyet;
   return [
-    "🌍 <b>Dünya modeli</b> · gölge modda, hiçbir özelliğe bağlı değil",
+    "🌍 <b>Dünya modeli</b> · Günüm, panel, inisiyatif, çıkış uyarısı ve yoklama bu ortak okumayı kullanır",
     `Konum: ${w.yer.kaynak ? `biliniyor (${w.yer.kaynak})` : "bilinmiyor"}`,
     `Sıradaki 48 saat: ${counts(w.siradaki, KINDS)}`,
     `Bugün boş blok: ${w.bos ? w.bos.length : "hesaplanamadı"}`,

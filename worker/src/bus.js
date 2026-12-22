@@ -1,7 +1,7 @@
 // Otobüs: bir durağa yaklaşan otobüsler ve kaç dakikada gelecekleri. Veri Kayseri Ulaşım'ın sitesinin
 // (kayseriulasim.com) durak sayfasında kullandığı adresten gelir; resmi, belgeli bir API değil.
 // Site değişirse burası güncellenmeli. Siteden gelen yazılar yalnızca veridir.
-import { esc, plain, stems, trParts } from "./logic.js";
+import { distanceText, esc, plain, stems, trParts } from "./logic.js";
 import { distanceKm } from "./quake.js";
 import { tramAlone, tramNear } from "./tram.js";
 
@@ -32,7 +32,7 @@ export const BUS_HELP = [
   "<code>/otobus ekle 7548 okul</code> durağı adıyla kaydet · <code>/otobus okul</code> o durak",
   "<code>/otobus 1 250</code> o duraktan yalnız 250: kaç dakikada, saat kaçta ve bugün o durağa geliş saatleri · <code>/otobus okul 250</code>",
   "<code>/otobus saat 250</code> 250'nin bugünkü kalkış saatleri (hafta içi, cumartesi, pazar ayrı)",
-  "<code>/otobus</code> kayıtlı durakların hepsi · <code>/otobus sil okul</code> · <code>/otobus ara erkilet</code> durak arama",
+  "<code>/otobus</code> kayıtlı ilk 3 durağa yaklaşanlar · <code>/otobus liste</code> kayıtlı durakların hepsi · <code>/otobus sil okul</code> · <code>/otobus ara erkilet</code> durak arama",
   "Konumunu gönderirsen (Telegram'da 📎 → Konum, panelde 🚌) en yakın durağa gelen otobüsleri gösteririm.",
   "Normal cümle de olur: \"okul durağına otobüs ne zaman gelir?\", \"9. duraktayım\", \"1. duraktan 250 ne zaman geçer?\"",
 ].join("\n");
@@ -427,7 +427,7 @@ export async function stopName(ctx, id) {
 export function formatStop(stop, arrivals, nowMs, line = null) {
   const time = hhmm(nowMs);
   const title = stop.label ? `${esc(stop.label)} durağı` : stop.name ? esc(stop.name) : "Durak";
-  const far = Number.isFinite(stop.km) ? ` · ${stop.km < 1 ? `${Math.round(stop.km * 1000 / 10) * 10}\u00a0m` : `${stop.km.toFixed(1)}\u00a0km`} uzakta` : "";
+  const far = Number.isFinite(stop.km) ? ` · ${distanceText(stop.km)}` : "";
   let head = `🚌 <b>${title}</b> (${esc(stop.id)}) · ${time}${far}`;
   if (line) {
     const mine = arrivals.filter((a) => plain(a.code) === line);
@@ -437,10 +437,18 @@ export function formatStop(stop, arrivals, nowMs, line = null) {
     if (!arrivals.length) return head;
     head += "\nYaklaşanlar:";
   }
-  if (!arrivals.length) return `${head}\nŞu an bu durağa yaklaşan otobüs görünmüyor.`;
+  // Canlı liste boşsa hat sorgusu canlı veri olmadan da tarifeden geliş saatlerini verir. Örnek yer tutucuyla:
+  // belli bir hat yazılsaydı o duraktan geçen bir sefer gibi okunurdu.
+  if (!arrivals.length) {
+    return `${head}\nŞu an bu durağa yaklaşan otobüs görünmüyor.\n` +
+      `Belli bir hattın bugünkü geliş saatleri için durak numarasından sonra hat kodunu yaz: <code>/otobus ${esc(stop.id)} HAT</code> (HAT yerine hattın numarası)`;
+  }
   const rows = groupByLine(arrivals).slice(0, 8).map((l) => {
     const icon = l.type === "tram" ? "🚋 " : "";
-    return `${icon}<b>${esc(l.code)}</b> ${esc(l.name)} · ${l.mins.slice(0, 3).map(minText).join(", ")}`;
+    // İlk dakika tahmininin yanında tahmini saat (mesaj geç okunursa da anlaşılsın); "geliyor" saatsiz kalır
+    const mins = l.mins.slice(0, 3), first = mins.findIndex((m) => m > 0);
+    const times = mins.map((m, i) => (i === first ? `${m} dk (${hhmm(nowMs + m * 60000)})` : minText(m)));
+    return `${icon}<b>${esc(l.code)}</b> ${esc(l.name)} · ${times.join(", ")}`;
   });
   return [head, ...rows].join("\n");
 }
@@ -631,7 +639,7 @@ export async function busLocation(loc, ctx, { only = null } = {}) {
   // Tramvay durağı otobüs durağından yakınsa önce o gösterilir; tramvay durağı dibindeyse "tanımıyorum" uyarısı gereksiz
   if (tram) text = tram.km < near[0].km ? `${tram.text}\n\n${text}` : `${text}\n\n${tram.text}`;
   if (near[0].km <= FAR_KM || (tram && tram.km <= FAR_KM)) return text;
-  return `${text}\n\n📍 Bildiğim en yakın durak ${Math.round(near[0].km * 1000 / 10) * 10}\u00a0m uzakta. Yanındaki durağı henüz tanımıyor olabilirim: tabeladaki numarayı yaz (örneğin <code>/otobus 467</code>), bir dahakine konumundan bulurum. Şehrin duraklarını arka planda da yavaş yavaş öğreniyorum.`;
+  return `${text}\n\n📍 Bildiğim en yakın durak ${distanceText(near[0].km)}. Yanındaki durağı henüz tanımıyor olabilirim: tabeladaki numarayı yaz (örneğin <code>/otobus 467</code>), bir dahakine konumundan bulurum. Şehrin duraklarını arka planda da yavaş yavaş öğreniyorum.`;
 }
 
 // "/otobus test 7548": site değişti mi diye ham cevapların başını gösterir (yalnızca herkese açık durak verisi)
@@ -697,13 +705,20 @@ export async function cmdOtobus(args, ctx) {
     if (rest.length >= MAX_STOPS) return `En fazla ${MAX_STOPS} durak kaydedebilirim. Birini sil: <code>/otobus sil ad</code>`;
     await saveStops(ctx.kv, [...rest, { id, label: short, ...(name ? { name } : {}) }]);
     const real = name && plain(name) !== plain(short) ? ` (${esc(name)})` : "";
-    return `🚌 ${esc(short)} durağını kaydettim: ${esc(id)}${real}.\nSormak için: <code>/otobus ${esc(plain(short).split(" ")[0])}</code>`;
+    return `🚌 ${esc(short)} durağını kaydettim: ${esc(id)}${real}.\nSormak için: <code>/otobus ${esc(id)}</code>`;   // ad başka kayıtla ya da alt komutla çakışabilir, numara hep bu durağı sorar
   }
   if (["sil", "kaldir"].includes(first)) {
     const stop = findStop(stops, words.slice(1).join(" "));
     if (!stop) return "Bu adla kayıtlı durak yok. Kayıtlılar için: <code>/otobus</code>";
     await saveStops(ctx.kv, stops.filter((s) => s !== stop));
     return `${esc(stop.label)} durağını sildim.`;
+  }
+  if (["liste", "kayitli", "kayitlilar"].includes(plain(raw))) {
+    // Kayıtlı durakların hepsi, siteye istek atmadan. "ekle", "sil" gibi alt komut: aynı adlı kayıtlı durağın önüne geçer
+    // (o durak listede numarasıyla görünür ve numarayla sorulur), böylece gösterilen "/otobus liste" ipucu hep listeyi açar.
+    if (!stops.length) return `Henüz kayıtlı durak yok. Kaydetmek için: <code>/otobus ekle 7548 okul</code>`;
+    return [`🚏 <b>Kayıtlı duraklar</b> (${stops.length})`, ...stops.map((s) => `<code>${esc(s.id)}</code> ${esc(s.label)}`),
+      "", `Sormak için durak numarasıyla: <code>/otobus ${esc(stops[0].id)}</code>`].join("\n");   // ad bir alt komutla çakışabilir, numara hep çalışır
   }
   if (["konum", "yer", "yakin", "yakinimdaki", "yakindaki"].includes(first) || plain(raw) === "en yakin") {
     return `📍 Konumunu gönderirsen en yakın durağa gelen otobüsleri gösteririm: ${HOW_LOCATION}`;
@@ -719,7 +734,9 @@ export async function cmdOtobus(args, ctx) {
       : `Henüz kayıtlı durak yok. Durak aramak için: <code>/otobus ara ${esc(raw.slice(0, 20))}</code>\n\n${BUS_HELP}`;
   }
   if (!stops.length) return `Henüz kayıtlı durak yok. Durak numarasıyla sorabilir ya da kaydedebilirsin.\n\n${BUS_HELP}`;
-  return arrivalsText(ctx, stops.slice(0, 3));
+  // Canlı istek ilk 3 durakla sınırlı; kalanların sayısı ve listesi istek atmadan söylenir
+  const shown = await arrivalsText(ctx, stops.slice(0, 3));
+  return stops.length > 3 ? `${shown}\n\nKayıtlı ${stops.length - 3} durak daha var. Hepsi için: <code>/otobus liste</code>` : shown;
 }
 
 // Belirli bir hat veya saat sorusu normal sohbet akışında kalır.

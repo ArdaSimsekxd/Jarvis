@@ -159,3 +159,111 @@ test("günüm: komuttan sonra dünya sıfırlanır, aynı ctx'teki sonraki okuma
   assert.doesNotMatch(sent[0], /💳/);
   assert.match(sent[1], /💳 kira/);
 });
+
+test("günüm ve şimdi: okunamayan hafıza, devamsızlık ve ödeme söylenir ama çalışma önerisini engellemez", async () => {
+  const ctx = make(), parts = ["mem:notes", "devam", "odeme"], site = ctx.kv.get;
+  const base = async (k) => (parts.includes(k) ? null : site(k));   // kayıt yok: eksik değil
+  ctx.kv.get = async (k) => { if (parts.includes(k)) throw new Error("kv"); return base(k); };
+  const day = await cmdGunum("bugün", ctx);
+  assert.match(day, /Eksik kaynaklar · hafıza \(sınavlar\), devamsızlık, ödemeler/);
+  assert.match(day, /💡[^]*15:25–16:10.*Rapor/);
+  const fresh = async (k) => (k === "fit:state" ? JSON.stringify({ site: { at: at(16), list: [] } }) : ctx.kv.get(k));   // 16:00'da güncel fitness
+  const now = await cmdSimdi("", { ...ctx, now: at(16), kv: { get: fresh } });
+  assert.match(now, /Rapor\n💡 <b>16:00–16:45<\/b>/);
+  assert.match(now, /Eksik kaynaklar · hafıza \(sınavlar\), devamsızlık, ödemeler/);
+  assert.doesNotMatch(now, /Boş vaktini doğrulayamadım/);
+  // Biçim dışı kayıt da okunamamış sayılır; kaynaklar sağlamken satır yok
+  ctx.kv.get = async (k) => (k === "odeme" ? '{"x":1}' : base(k));
+  assert.match(await cmdGunum("bugün", ctx), /Eksik kaynaklar · ödemeler$/m);
+  ctx.kv.get = base;
+  assert.doesNotMatch(await cmdGunum("bugün", ctx), /Eksik kaynaklar/);
+});
+
+test("günüm: akışta saatli satırı olan sınav üstte tekrarlanmaz; saatsiz ve başka günün geri sayımı kalır; öneri ve /simdi aynı", async () => {
+  const notes = { notes: [
+    { id: 1, kind: "tarih", day: "2026-12-31", time: "14:00", text: "EE vize" },
+    { id: 2, kind: "tarih", day: "2027-01-01", text: "MAT final" },
+    { id: 3, kind: "tarih", day: "2027-01-01", time: "10:00", text: "FIZ vize" },
+  ] };
+  const ctx = (h) => ({ now: at(h), chatId: 1, canvas: true, booked: null, homework: async () => [],
+    schedule: { 4: [{ code: "EE1", start: "11:00", end: "12:00" }] },
+    kv: { get: async (k) => (k === "mem:notes" ? JSON.stringify(notes) : null) }, reminders: { pending: async () => [] } });
+  assert.equal(await cmdGunum("", ctx(9)), [
+    "<b>Günün kalanı · Perşembe, 31.12.2026</b>",
+    "🎓 MAT final · yarın",
+    "🎓 FIZ vize · yarın 10:00",
+    "11:00–12:00  📚 EE1",
+    "14:00  🎓 EE vize",
+    "",
+    "💡 09:00–09:45 · EE vize için çalışabilirsin.",
+  ].join("\n"));
+  assert.equal(await cmdGunum("yarın", ctx(9)), [
+    "<b>Yarın · Cuma, 01.01.2027</b>",
+    "🎓 EE vize · bugün 14:00",
+    "🎓 MAT final · yarın",
+    "10:00  🎓 FIZ vize",
+  ].join("\n"), "yarının akışındaki FIZ üstte yok; bugünkü EE ve saatsiz MAT kalır");
+  // /simdi kendi satırlarını yazar, değişmez
+  assert.equal(await cmdSimdi("", ctx(9)), "Sırada 11:00 · 📚 EE1\n🎓 EE vize · bugün 14:00\n💡 <b>09:00–09:45</b> arası bu sınava çalışabilirsin.");
+  assert.equal(await cmdSimdi("", ctx(13)), "🎓 EE vize · bugün 14:00\n💡 <b>13:00–13:45</b> arası bu sınava çalışabilirsin.");
+});
+
+test("günüm: hedefsiz boş blok bunu açıkça söyler; ödevli, sınavlı ve eksik kaynaklı öneri aynı kalır", async () => {
+  const ctx = ({ notes = [], homework = [], canvas = true } = {}) => ({ now: at(9), chatId: 1, canvas, booked: null,
+    homework: async () => homework, schedule: { 4: [{ code: "EE1", start: "11:00", end: "12:00" }] },
+    kv: { get: async (k) => (k === "mem:notes" ? JSON.stringify({ notes }) : null) }, reminders: { pending: async () => [] } });
+  const tip = async (c) => (await cmdGunum("", c)).split("\n").filter((l) => l.startsWith("💡"));
+  assert.deepEqual(await tip(ctx()), ["💡 09:00–09:45 boş · bekleyen teslim ya da 3 gün içinde sınav görünmüyor."]);
+  // 5 gün sonraki sınav hedef olmaz: geri sayım üstte, blok yine hedefsiz
+  const far = await cmdGunum("", ctx({ notes: [{ id: 1, kind: "tarih", day: "2027-01-05", text: "MAT vize" }] }));
+  assert.match(far, /🎓 MAT vize · 5 gün sonra/);
+  assert.match(far, /💡 09:00–09:45 boş · bekleyen teslim ya da 3 gün içinde sınav görünmüyor\.$/);
+  assert.deepEqual(await tip(ctx({ homework: [{ due: at(18), course: "EE", name: "Rapor" }] })), ["💡 09:00–09:45 · EE Rapor için çalışabilirsin."]);
+  assert.deepEqual(await tip(ctx({ notes: [{ id: 1, kind: "tarih", day: "2027-01-02", text: "FIZ vize" }] })), ["💡 09:00–09:45 · FIZ vize için çalışabilirsin."]);
+  // Eksik kaynakta öneri yok
+  assert.deepEqual(await tip(ctx({ canvas: false })), []);
+  assert.deepEqual(await tip({ ...ctx(), schedule: {} }), []);
+});
+
+test("günüm: sınav sonucu, not ilanı ve itiraz tarihleri geri sayıma ve çalışma önerisine girmez; gerçek sınav kalır", async () => {
+  const notice = [
+    { id: 1, kind: "tarih", day: "2026-12-31", time: "14:00", text: "EE vize sonuçları" },
+    { id: 2, kind: "tarih", day: "2027-01-01", text: "MAT final notları ilan" },
+    { id: 3, kind: "tarih", day: "2027-01-02", text: "Vize notu itiraz son gün" },
+  ];
+  const ctx = (h, list) => ({ now: at(h), chatId: 1, canvas: true, booked: null, homework: async () => [],
+    schedule: { 4: [{ code: "EE1", start: "11:00", end: "12:00" }] },
+    kv: { get: async (k) => (k === "mem:notes" ? JSON.stringify({ notes: list }) : null) }, reminders: { pending: async () => [] } });
+  const exam = { id: 4, kind: "tarih", day: "2027-01-01", time: "10:00", text: "FIZ vize" };
+  assert.equal(await cmdGunum("", ctx(9, [...notice, exam])), [
+    "<b>Günün kalanı · Perşembe, 31.12.2026</b>",
+    "🎓 FIZ vize · yarın 10:00",
+    "11:00–12:00  📚 EE1",
+    "",
+    "💡 09:00–09:45 · FIZ vize için çalışabilirsin.",
+  ].join("\n"));
+  assert.equal(await cmdSimdi("", ctx(9, [...notice, exam])), "Sırada 11:00 · 📚 EE1\n🎓 FIZ vize · yarın 10:00\n💡 <b>09:00–09:45</b> arası bu sınava çalışabilirsin.");
+  // Yalnız duyurular: geri sayım yok, öneri hedefsiz
+  const only = await cmdGunum("", ctx(9, notice));
+  assert.doesNotMatch(only, /🎓|sonuçları|notları|itiraz/);
+  assert.match(only, /💡 09:00–09:45 boş · bekleyen teslim ya da 3 gün içinde sınav görünmüyor\./);
+  assert.doesNotMatch(await cmdSimdi("", ctx(9, notice)), /🎓|sınava/);
+});
+
+test("günüm: tarih ve saatli 'açıklandı' sınav duyurusu geri sayımda ve öneride kalır; sonuç duyurusu girmez", async () => {
+  const list = [
+    { id: 1, kind: "tarih", day: "2027-01-01", time: "10:00", text: "FIZ vize tarihi açıklandı: 01.01 10:00" },
+    { id: 2, kind: "tarih", day: "2027-01-01", text: "EE vize sonuçları açıklandı" },
+  ];
+  const c = { now: at(9), chatId: 1, canvas: true, booked: null, homework: async () => [],
+    schedule: { 4: [{ code: "EE1", start: "11:00", end: "12:00" }] },
+    kv: { get: async (k) => (k === "mem:notes" ? JSON.stringify({ notes: list }) : null) }, reminders: { pending: async () => [] } };
+  assert.equal(await cmdGunum("", c), [
+    "<b>Günün kalanı · Perşembe, 31.12.2026</b>",
+    "🎓 FIZ vize tarihi açıklandı: 01.01 10:00 · yarın 10:00",
+    "11:00–12:00  📚 EE1",
+    "",
+    "💡 09:00–09:45 · FIZ vize tarihi açıklandı: 01.01 10:00 için çalışabilirsin.",
+  ].join("\n"));
+  assert.match(await cmdSimdi("", c), /🎓 FIZ vize tarihi açıklandı: 01\.01 10:00 · yarın 10:00\n💡 <b>09:00–09:45<\/b> arası bu sınava çalışabilirsin\./);
+});

@@ -1,3 +1,4 @@
+import { worldReader } from "../src/dunya.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { cmdDevamsizlik, DEVAM_KEY, dayHours, devamRequest, devamWarnings, standing, weeklyHours } from "../src/devam.js";
@@ -192,4 +193,56 @@ test("yoklama: ayar komutu açar, kapatır ve durumu söyler", async () => {
   assert.equal(saved(c).yoklama, true);
   assert.match(await cmdDevamsizlik("yoklama kapat", c), /kapalı/);
   assert.equal(saved(c).yoklama, false);
+});
+
+test("yoklama: kayıtlar dünya modelinden; okunamazsa sormaz, aynı turda paylaşılır", async () => {
+  const { ctx, sent } = yoklamaCtx(W(14, 6));
+  const base = ctx.kv.get.bind(ctx.kv);
+  ctx.kv.get = async (k) => { if (k === DEVAM_KEY) throw new Error("kv"); return base(k); };
+  assert.equal((await checkYoklama(ctx)).skipped, "devamsızlık okunamadı");
+  assert.equal(sent.length, 0);
+  const shared = yoklamaCtx(W(14, 6));
+  const reads = [], b = shared.kv.get.bind(shared.kv);
+  shared.kv.get = async (k) => { reads.push(k); return b(k); };
+  shared.ctx.world = worldReader(shared.ctx);
+  await shared.ctx.world({ parca: ["devam", "fitness"] });   // aynı turda başka bir kontrol devamsızlığı okumuş
+  assert.deepEqual(await checkYoklama(shared.ctx), { sent: "XX101" });
+  assert.equal(reads.filter((k) => k === DEVAM_KEY).length, 1);
+});
+
+test("devamsızlık notu: hesapta kullanılan hafta ve sınır yazılır, yalnız varsayılandan gelen işaretlenir; kısmi ayarlar ve çok ders", async () => {
+  const { parseSchedule } = await import("../src/logic.js");
+  const schedule = parseSchedule("Salı 09:00-10:45 EE201\nPerşembe 13:00-13:45 EE201\nPazartesi 10:00-11:45 MATH101");
+  const values = new Map();
+  const kv = { get: async (k) => values.get(k) ?? null, put: async (k, v) => values.set(k, v) };
+  const c = { kv, now: trToMs(2026, 12, 22, 12), schedule };
+  const hint = "(izlencene göre değiştir: <code>/devamsizlik donem 14</code>, <code>/devamsizlik XX101 sinir 20</code>)";
+  const note = async () => (await cmdDevamsizlik("", c)).split("\n").find((l) => l.startsWith("<i>")) ?? null;
+  const hak = async () => (await cmdDevamsizlik("", c)).split("\n").filter((l) => l.startsWith("• ")).join(" | ");
+
+  // Hiç ayar yok: eski not aynen
+  assert.equal(await note(), `<i>Varsayılan: 14 hafta, %30 ${hint}</i>`);
+  // Yalnız hafta: 4 hafta senin, %30 varsayılan; hak 4 haftayla (EE201 3×4×%30 = 3, MATH101 2×4×%30 = 2)
+  await cmdDevamsizlik("donem 4", c);
+  assert.equal(await note(), `<i>Hesap: dönem 4 hafta, sınır %30 (varsayılan) ${hint}</i>`);
+  assert.equal(await hak(), "• <b>MATH101</b>: 0/2 saat · 2 saat kaldı | • <b>EE201</b>: 0/3 saat · 3 saat kaldı");
+  // Bir dersin sınırı ayarlı: diğeri varsayılan
+  await cmdDevamsizlik("EE201 sinir 50", c);
+  assert.equal(await note(), `<i>Hesap: dönem 4 hafta, sınır %30 (varsayılan); EE201 %50 ${hint}</i>`);
+  assert.equal(await hak(), "• <b>MATH101</b>: 0/2 saat · 2 saat kaldı | • <b>EE201</b>: 0/6 saat · 6 saat kaldı");
+  // Kayıt yanıtı yalnız o dersin değerini anar: EE201'in sınırı ayarlı, hafta ayarlı -> not yok
+  const ee = await cmdDevamsizlik("EE201", c);
+  assert.match(ee, /2\/6 saat · 4 saat kaldı/);
+  assert.doesNotMatch(ee, /<i>/);
+  const math = await cmdDevamsizlik("MATH101 2026-12-21", c);
+  assert.match(math, /<i>Hesap: dönem 4 hafta, sınır %30 \(varsayılan\) /);
+  // Bütün sınırlar ayarlı, hafta varsayılan
+  values.set("devam", JSON.stringify({ courses: { EE201: { limit: 20, days: [] }, MATH101: { limit: 25, days: [] } } }));
+  assert.equal(await note(), `<i>Hesap: dönem 14 hafta (varsayılan), sınır MATH101 %25, EE201 %20 ${hint}</i>`);
+  assert.equal(await hak(), "• <b>MATH101</b>: 0/7 saat · 7 saat kaldı | • <b>EE201</b>: 0/8 saat · 8 saat kaldı");
+  assert.match(await cmdDevamsizlik("EE201", c), /<i>Hesap: dönem 14 hafta \(varsayılan\), sınır EE201 %20 /);
+  // Hepsi ayarlı: not yok
+  values.set("devam", JSON.stringify({ weeks: 10, courses: { EE201: { limit: 20, days: [] }, MATH101: { limit: 25, days: [] } } }));
+  assert.equal(await note(), null);
+  assert.match(await cmdDevamsizlik("", c), /\n\nKaydet: /);
 });
