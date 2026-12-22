@@ -17,6 +17,7 @@ import { PERSONA, withPersona, personaOn, PERSONA_KEY, cmdKisilik, cmdYeni } fro
 import { PLAN_SCHEMA, plannerPrompt, MEMORY_PROMPT, MEMORY_SCHEMA, parsePlan, parseIsoDay, parseSeen } from "./beyin_istem.js";
 import { reminderRequest, dayArg, clock, toSteps } from "./beyin_adimlar.js";
 import { readJson, stripTags, remember, rememberOwn } from "./beyin_gecmis.js";
+import { LOOP_EMPTY, LOOP_FAIL, MAX_TURLAR, confirmStep, loopAllowed, loopNeed, nextRound } from "./beyin_dongu.js";
 import { cancelQuestion, cancelHelp, fitnessCancellation, resolvePending, askConfirm, confirmReminders, findReminder, findNote, findRule } from "./beyin_onay.js";
 
 // Parçalara taşınan dışa aktarımlar burada da sürer (index.js, eval ve testler brain.js'ten alır).
@@ -283,8 +284,31 @@ export async function converse(input, ctx, run, { context = "", quiet = false, s
   // İşlem çıktıları değişmeden gösterilir. Yalnızca bilgi sorguları özetlenebilir.
   // Onay soruları, fotoğraflar, bir mailin tam metni ve internet/bilgisayar cevapları (later) olduğu gibi arkasından gider.
   const out = [], done = [], reads = [], later = [], shown = new Set(), hidden = new Set(), queries = [], elsewhere = [];
-  const onlyReads = steps.every(s => s.type === "run" && s.read && s.command !== "fitness");
-  const showTasks = steps.length > 1 && !onlyReads;
+  // Ajan döngüsü (beyin_dongu.js): okumaya bağlı bir yazma istendiyse okunanlar görülüp kalan iş seçilir (onayla)
+  let wanted = context || quiet ? [] : loopNeed(text, steps);
+  if (wanted.length && !(await loopAllowed(ctx, started))) wanted = [];
+  if (wanted.length) {
+    // İlk plandaki eksik bilgi soruları (ör. "saat kaçta?") okunandan sonra gereksiz kalabilir
+    for (let k = steps.length - 1; k >= 0; k--) if (steps[k].type === "say") steps.splice(k, 1);
+  }
+  const seen = [];   // okunan metin: döngünün sonraki turuna yalnızca veri olarak gider
+  let rounds = 1;
+  const loopRound = async () => {
+    const stopWith = (text) => { wanted = []; return [{ type: "say", loop: true, text }]; };
+    if (rounds >= MAX_TURLAR || !seen.length || !(await loopAllowed(ctx, started))) return stopWith(LOOP_FAIL);
+    rounds += 1;
+    let picked;
+    try {
+      picked = await nextRound(ctx, { system: messages[0].content, message, data: seen, wanted });
+    } catch (err) {
+      console.error("döngü turu çalışmadı", err?.message);
+      return stopWith(LOOP_FAIL);
+    }
+    if (picked.writes.length) { wanted = []; return toSteps(picked.writes, ctx.now, message).map(confirmStep); }
+    const fresh = toSteps(picked.reads, ctx.now, message)
+      .filter((s) => s.type === "run" && s.read && !steps.some((o) => o.command === s.command && o.args === s.args));
+    return fresh.length ? fresh.map((s) => ({ ...s, loop: true })) : stopWith(LOOP_EMPTY);
+  };
   // Sunum sırasını geçmişten ayrı tut. Okunan özel veriler ve fotoğraflar geçmişe girmesin.
   const ordered = steps.map(() => []);
   let ran = false;
@@ -295,10 +319,11 @@ export async function converse(input, ctx, run, { context = "", quiet = false, s
     };
     let stop = false;
     try {
-      if (step.type === "say") record(done, step.text);
+      if (step.type === "say") record(step.loop ? later : done, step.text);
       else if (step.type === "memory") queries.push(step.query);
       else if (step.type === "private") {
         const r = await run(step);
+        if (typeof r === "string") seen.push(stripTags(r));
         hidden.add(r);
         record(later, r);
         shown.add(step.label);
@@ -306,6 +331,7 @@ export async function converse(input, ctx, run, { context = "", quiet = false, s
       } else if (step.type === "run") {
         const r = await run(step);
         if (step.read) shown.add(step.command);
+        if (step.read && typeof r === "string") seen.push(stripTags(r));
         if (r && typeof r === "object") { record(later, r); shown.add(step.command); elsewhere.push(step.command); }
         else if (step.verbatim) { record(later, r); hidden.add(r); elsewhere.push(step.command); }
         else if (step.read) { record(reads, r); ran = true; }
@@ -318,7 +344,10 @@ export async function converse(input, ctx, run, { context = "", quiet = false, s
         if (found.say) record(done, found.say);
         else {
           const { command, args, label, reminder, what } = found.pending;
-          record(later, await askConfirm(ctx, reminder ? { reminder, what, label } : { command, args, label }));
+          const prompt = await askConfirm(ctx, reminder ? { reminder, what, label } : { command, args, label });
+          record(later, prompt);
+          // Döngünün onay sorusu okunan dış metinden gelir: sohbet geçmişine girmez
+          if (step.loop) { hidden.add(prompt); shown.add("onay sorusu"); elsewhere.push("onay sorusu (işlem henüz yapılmadı)"); }
         }
         // Onaylanmamış silmeye bağlı olabilecek bir sonraki işlemi başlatma.
         stop = true;
@@ -338,7 +367,14 @@ export async function converse(input, ctx, run, { context = "", quiet = false, s
       }
       break;
     }
+    if (wanted.length && i === steps.length - 1) {
+      const more = await loopRound();
+      steps.push(...more);
+      for (const _ of more) ordered.push([]);
+    }
   }
+  const onlyReads = steps.every(s => s.loop || (s.type === "run" && s.read && s.command !== "fitness"));
+  const showTasks = steps.length > 1 && !onlyReads;
 
   let spoken = ran && onlyReads && !done.length ? await speakResults(ctx, {
     message, done: done.map(stripTags), data: reads.map(stripTags), elsewhere,

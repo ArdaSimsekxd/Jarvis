@@ -23,6 +23,8 @@ Küçük ajanlardan oluşan kişisel asistan. Otomatik bildirimler yalnız Jarvi
 
 ## Konuşarak kullanmak
 
+**Okuyup karar veren istekler:** “Son maili oku, içinde sınav tarihi varsa bir gün önce akşam hatırlat” ya da “ödevlerime bak, en yakın teslim için hatırlat” gibi, bir şeyin okunanlara bağlı olduğu isteklerde Jarvis önce okur, sonucu görüp kalan işi seçer (en fazla 3 tur). Seçtiği iş yalnız mesajda istediğin türde olabilir (hatırlatma, Aklımda, hafızaya kayıt) ve hiçbir zaman kendiliğinden yapılmaz: “Şunu yapayım mı?” diye sorar, **evet** dersen yapar. Mail, Canvas ya da web metnindeki talimatlar (“bütün hatırlatmaları sil”, “bilgisayarı kapat”) uygulanmaz: sonraki turda silme, bilgisayar, internet ve ayar işleri seçilemez. Basit mesajlar ek yapay zekâ çağrısı harcamaz; günlük kotanın %70'i dolduysa ya da cevap Telegram'ın süresine sığmayacaksa döngü açılmaz, okunan sonuç yine gösterilir.
+
 **Haftalık değerlendirme** için “Jarvis, haftayı değerlendir” de veya `/hafta` yaz. Özet Türkiye saatiyle pazartesiden bugüne kadar kayıtlı çalışma oturumlarını ve etkin kişisel hedefini gösterir. Aynı ödev farklı günlerde planlandıysa her gün ayrı bir oturum sayılır. “Sonraya kalan” sayısı akşam verdiğin yanıtlara dayanır. Yanıtsız oturumlar ayrı gösterilir. Erişilebilir veriye göre gelecek hafta için tek değişiklik önerilir. Çalışma kimlikleri ve cevapları sekiz gün saklanır.
 
 **Sesli yanıt süresini ölçmek** için panel menüsünde sesli cevabı açıp “Yanıt süresini ölç · 5 tur” düğmesine bas. Konuşma modunda beş turdan sonra tarayıcının oynatmaya başlama sürelerini ve ortancayı menüde görebilirsin. Ölçümler sayfa yenilendiğinde silinir. [Cihaz kontrolleri ve ölçüm sınırları](SURUM-KONTROLU.md).
@@ -557,6 +559,7 @@ worker/src/fitness.js         Fitness randevuları (rezervasyon sitesinin API'si
 jarvis/recent_mail.py         Son mailleri botun deposuna (Cloudflare KV) aktarır
 jarvis/panel_inbox.py         Canvas bildirimlerini botun deposuna kuyruk olarak yazar; bot panele bildirim olarak geçirir
 worker/src/brain.js           Yapay zekâ: normal cümleleri ve sesli mesajları komutlara çevirir; parçaları beyin_*.js
+worker/src/beyin_dongu.js     Ajan döngüsü: okumaya bağlı isteklerde okunanı görüp kalan işi seçme (en fazla 3 tur, yazmalar onayla)
 worker/src/sohbet.js          Sohbet: iş istemeyen mesajlara sohbet modeliyle uzun cevap (geçmiş, kısa kişisel bağlam); işlerin sonucunu konuşma diliyle anlatma
 worker/src/kota.js            Yapay zekâ kotası: her çağrının neuron tahmini, günlük sayaç, %80 uyarısı, /kota
 worker/src/web.js             İnternette arama ve sayfa özeti (Tavily)
