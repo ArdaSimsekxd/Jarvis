@@ -927,6 +927,23 @@ export async function handlePanel(request, ctx, src) {
     if (kurus == null || kurus <= 0 || kurus > MAX_KURUS) return json({ error: "Bütçe 0'dan büyük ve 100.000 TL'den küçük bir tutar olmalı." }, 400);
     return json({ ok: true, text: replyText(await cmdButce([tutar], ctx)) });
   }
+  // Menüdeki telefon bildirimi ayarı (akıllı teslim): ayar PcHub'da, sınırları oradaki ayarOf denetler; KV okunmaz.
+  if (path === "/panel/teslim" && (request.method === "GET" || request.method === "POST")) {
+    if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
+    if (!ctx.pc) return json({ error: "kurulu değil" }, 503);
+    let set = null;
+    if (request.method === "POST") {
+      const b = await request.json().catch(() => ({}));
+      set = {};
+      if (typeof b.derste === "boolean") set.derste = b.derste;
+      if (Number.isInteger(b.butce)) set.butce = b.butce;
+      if (!Object.keys(set).length) return json({ error: "ayar" }, 400);
+    }
+    const r = await ctx.pc.call("teslimayar", { gun: dateKey(ctx.now), ...(set ? { set } : {}) }).catch(() => null);
+    if (!r?.ayar) return json({ error: "Ayara ulaşamadım." }, 503);
+    if (set && Object.entries(set).some(([k, v]) => r.ayar[k] !== v)) return json({ error: "ayar" }, 400);
+    return json({ ayar: r.ayar, bugun: r.bugun, bekleyen: r.bekleyen });
+  }
   // Notlar: bir dersin final hesabı yalnız istenince (en fazla 2 Canvas isteği; not grupları 10 dk önbellekte). Kayıt yok.
   if (path === "/panel/final" && request.method === "POST") {
     if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);

@@ -1,0 +1,5 @@
+[{"wait":3500,"js":"document.getElementById('sys').open = true; 1"},
+ {"wait":1200,"shot":"teslim-menu"},
+ {"js":"document.getElementById('teslimDers').click(); document.getElementById('teslimSinir').click(); 1"},
+ {"wait":1000,"js":"document.getElementById('sys').scrollIntoView(); 1"},
+ {"wait":300,"shot":"teslim-degisti"}]

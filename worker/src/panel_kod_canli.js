@@ -32,6 +32,7 @@ export const PANEL_JS_CANLI = String.raw`  // Otobüs ve Tramvay düğmeleri: o 
       isLive = true;
       liveDot();
       refreshState();
+      seen();
       clearInterval(pinger);
       pinger = setInterval(function () { try { sock.send("ping"); } catch (e) {} }, 30000);
     };
@@ -57,6 +58,11 @@ export const PANEL_JS_CANLI = String.raw`  // Otobüs ve Tramvay düğmeleri: o 
       if (!document.hidden || (liveNoticesEnabled() && event?.code !== 4000 && event?.code !== 4001)) setTimeout(live, wait);
       wait = Math.min(wait * 2, 60000);
     };
+  }
+
+  // Görünürlük: panel ekrandayken Jarvis telefona bildirim göndermez, bekleyenleri de boşaltır (akıllı teslim)
+  function seen() {
+    try { if (sock && sock.readyState === 1) sock.send(document.hidden ? "vis:0" : "vis:1"); } catch (e) {}
   }
 
   // Bildirimler (iPhone'da yalnızca Ana Ekrana eklenmiş uygulamada çalışır)
@@ -384,7 +390,7 @@ export const PANEL_JS_CANLI = String.raw`  // Otobüs ve Tramvay düğmeleri: o 
   });
 
   $("refresh").addEventListener("click", load);
-  document.addEventListener("visibilitychange", function () { if (!document.hidden) { load(); live(); } });
+  document.addEventListener("visibilitychange", function () { seen(); if (!document.hidden) { load(); live(); } });
   window.addEventListener("online", function () { retryWait = 2000; load(); live(); });
   try { window.history.replaceState({ v: "chat" }, ""); } catch (e) {}
   // Jarvis'in ortasındaki saat: dakika değişince parçacıklar yeni rakama akar (saniye yayını tuval kendisi çizer)

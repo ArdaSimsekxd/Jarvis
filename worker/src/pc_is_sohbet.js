@@ -9,6 +9,7 @@ const CHAT_TEXT_MAX = 4000;
 // Aynı işlemde kayıt ve okuma imleci. Gecikmiş bir kaynağın mesajını başka bir kaynak tüketemez.
 async function addNotices(hub, op, body) {
   const storage = hub.state.storage;
+  const sources = [];   // inbox: her yeni mesajın kaynağı (akıllı teslimde türü olur)
   const added = await storage.transaction(async tx => {
     let fresh;
     if (op === "inbox") {
@@ -19,6 +20,7 @@ async function addNotices(hub, op, body) {
         if (x.at <= (seen[source] || 0)) continue;
         seen[source] = x.at;
         fresh.push(x.t);
+        sources.push(x.source || "diger");
       }
       if (!fresh.length) return [];
       await tx.put("inboxSources",seen);
@@ -36,7 +38,7 @@ async function addNotices(hub, op, body) {
     return items.map(x=>x.t);
   });
   if (added.length) hub.broadcast({ tip:"yenile" });
-  return {added};
+  return op === "inbox" ? {added, sources: sources.slice(0, added.length)} : {added};
 }
 
 export const SOHBET_OPS = {
