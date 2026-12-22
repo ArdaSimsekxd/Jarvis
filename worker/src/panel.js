@@ -949,7 +949,8 @@ export async function handlePanel(request, ctx, src) {
     if (typeof args !== "string") return json({ error: args.error }, 400);
     if (body.op === "plan_vazgec") return json({ ok: true, text: await dropPlan(ctx.kv, body.id) });
     // Hatırlatma kuran ya da kurulu hatırlatmayı silebilecek işlem: Yaklaşanlar güncel kalsın diye panel önbelleği yenilenir
-    const x = (await loadTasks(ctx.kv)).items.find((t) => t.id === body.id);
+    let x;
+    try { x = (await loadTasks(ctx.kv, true)).items.find((t) => t.id === body.id); } catch { return json({ error: "Görevler okunamadı; hiçbir şey değiştirilmedi." }, 503); }
     const touched = body.op === "hatirlat"
       || (x?.adimlar ?? []).some((a) => a.hat > ctx.now && (["bitti", "sil"].includes(body.op) || (["tamam", "kaydir"].includes(body.op) && a.n === body.n)));
     // Plan önerisinin "Kaydedeyim mi? evet / hayır" satırı sohbet içindir; panelde Kaydet ve Vazgeç düğmeleri var
