@@ -193,6 +193,19 @@ export function budgetView(budget, s, key, nowMs) {
   return out;
 }
 
+// Bu ayın bütçe görünümünde (budgetView) eşiği geçmiş sınır: önce aylık, yoksa verilen kategorinin. { ne, pct, left } | null.
+// Ödeme öncesi uyarılar kullanır (Günüm'ün Dikkat kuralı ve bir gün önceki ödeme hatırlatması); ikisi aynı kuralla konuşur.
+export function budgetPressure(view, cat, pct = 90) {
+  if (!view) return null;
+  if (view.aylik && view.pct >= pct) return { ne: "aylık bütçe", pct: view.pct, left: view.left };
+  const k = cat != null ? view.kat?.[plain(cat)] : null;
+  const kp = k ? Math.floor((k.spent * 100) / k.kurus) : 0;
+  return k && kp >= pct ? { ne: `${k.ad} bütçesi`, pct: kp, left: k.kurus - k.spent } : null;
+}
+
+// Eşik cümlesi: "Bu ay aylık bütçe: %92 harcandı (kalan 80 TL)." Yüzdeye ek getirilmez: "%90'ı", "%95'i" sayıya göre değişir
+export const pressureText = (x) => `Bu ay ${x.ne}: %${x.pct} harcandı (${x.left > 0 ? `kalan ${fmtTl(x.left)}` : `${fmtTl(-x.left)} aşıldı`}).`;
+
 // "Bütçe 3.000 TL · kalan 450 TL · günlük 64,28 TL" ya da "… · 120 TL aşıldı"; aylık bütçe yoksa null
 export function budgetLine(v) {
   if (!v?.aylik) return null;

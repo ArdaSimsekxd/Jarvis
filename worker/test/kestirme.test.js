@@ -3,7 +3,7 @@ import { test } from "node:test";
 import {
   COOLDOWN_S, KESTIRME_KEY, cmdKestirme, cmdSiri, dueText, handleAsk, handleKestirme, homeText, inText, schoolText, wakeText,
 } from "../src/kestirme.js";
-import { WEATHER_KEY, parseForecast } from "../src/hava.js";
+import { WEATHER_DAY_KEY, WEATHER_KEY, parseForecast } from "../src/hava.js";
 import { PERSONA_KEY, toSteps } from "../src/brain.js";
 import { parseSchedule, trToMs } from "../src/logic.js";
 import worker from "../src/index.js";
@@ -157,6 +157,8 @@ test("kestirme: alarm tetikleyicisi Jarvis'e yazar, sesli okunacak yazıyı dön
   assert.doesNotMatch(spoken, /<|☀|\/odevler/);
   assert.equal(kv.opts.get("kestirme:son:uyandim").expirationTtl, COOLDOWN_S);
   assert.equal(kv.values.get(WEATHER_KEY), "2026-12-05:sabah");   // 07:00'deki ayrı hava uyarısı gelmesin
+  // 07:00 tahmini atlandığı için çıkış hesabının yağış özeti burada saklanır (bugün ve yarın)
+  assert.deepEqual(Object.keys(JSON.parse(kv.values.get(WEATHER_DAY_KEY)).gunler), ["2026-12-05", "2026-12-06"]);
 
   const again = await handleKestirme(req("/kestirme/uyandim?k=gizli"), { ...ctx, now: ctx.now + 10 * 60000 }, sources);
   assert.equal(again.status, 200);

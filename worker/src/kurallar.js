@@ -3,8 +3,8 @@
 // tahmin yapılmaz. Sonuçlar şimdilik yalnız Günüm'ün Dikkat bloğunda, inisiyatifin özetinde ve /durum dunya'da görünür.
 // Metinler düz yazıdır; HTML'e koyan çağıran esc() ile kaçırır.
 import { dayHours, standing } from "./devam.js";
-import { fmtTl } from "./harcama.js";
-import { dateKey, lessonsFor, plain, trParts, trToMs } from "./logic.js";
+import { budgetPressure, fmtTl, pressureText } from "./harcama.js";
+import { dateKey, esc, isQuiet, lessonsFor, trParts, trToMs } from "./logic.js";
 
 const MIN = 60 * 1000, HOUR = 60 * MIN;
 export const EVENING = [18, 22];         // sınav hazırlığı için bakılan akşam saatleri
@@ -56,15 +56,8 @@ function paymentBudget(world, nowMs) {
   const { y, m, d } = trParts(nowMs);
   const tomorrow = dateKey(trToMs(y, m, d + 1)), month = dateKey(nowMs).slice(0, 7);
   return (world.kaynak.payments ?? []).filter((p) => p.day === tomorrow && !p.overdue && p.ay === month).flatMap((p) => {
-    const cat = p.kat != null ? budget.kat?.[plain(p.kat)] : null;
-    const limit = budget.aylik && budget.pct >= BUDGET_PCT ? { ne: "aylık bütçe", pct: budget.pct, left: budget.left }
-      : cat && Math.floor((cat.spent * 100) / cat.kurus) >= BUDGET_PCT
-        ? { ne: `${cat.ad} bütçesi`, pct: Math.floor((cat.spent * 100) / cat.kurus), left: cat.kurus - cat.spent } : null;
-    if (!limit) return [];
-    // Yüzdeye ek getirilmez: "%90'ı", "%95'i" sayıya göre değişir
-    const tail = limit.left > 0 ? `kalan ${fmtTl(limit.left)}` : `${fmtTl(-limit.left)} aşıldı`;
-    return [{ tur: "odeme_butce", ref: p.id,
-      metin: `Yarın ödeme: ${p.ad} ${fmtTl(p.kurus)}. Bu ay ${limit.ne}: %${limit.pct} harcandı (${tail}).` }];
+    const limit = budgetPressure(budget, p.kat, BUDGET_PCT);
+    return limit ? [{ tur: "odeme_butce", ref: p.id, metin: `Yarın ödeme: ${p.ad} ${fmtTl(p.kurus)}. ${pressureText(limit)}` }] : [];
   });
 }
 
@@ -73,4 +66,54 @@ export function risks(world, schedule, nowMs) {
   if (!world) return [];
   return [...lastChance(world, schedule ?? {}, nowMs), ...examPrep(world, nowMs), ...paymentBudget(world, nowMs)]
     .sort((a, b) => ORDER[a.tur] - ORDER[b.tur]);
+}
+
+// ---------- proaktif teslim (5. aşama) ----------
+
+export const RISK_PREFIX = "risk:";      // risk:<gün>:<tür> -> o gün bildirilen ref'ler (JSON dizi); kural o gün bir kez bakılır
+const RISK_TTL = 2 * 24 * 3600;
+// Teslim aralıkları (dakika, Türkiye saati) ve okunacak kaynaklar. Ödeme-bütçe ayrı gitmez: checkOdeme'nin bir gün önceki
+// hatırlatmasına eklenir. Hatırlatmalar zamanlayıcıda o turun ortak listesinden gelir (yeni KV list yok).
+export const DELIVERY = {
+  devam_son: { from: 7 * 60, to: 12 * 60, parca: ["devam"], kaynak: ["devamsızlık"] },
+  sinav_hazirlik: { from: 16 * 60 + 30, to: 18 * 60, parca: ["hafiza", "fitness", "hatirlatma", "odev"], kaynak: ["hafıza", "hatırlatmalar", "fitness"] },
+};
+
+export const riskKey = (day, tur) => `${RISK_PREFIX}${day}:${tur}`;
+
+// Bugün bildirilmiş ref'ler (inisiyatif aynı riski yeniden söylemesin diye). Okunamazsa boş.
+export async function notifiedRisks(kv, nowMs, tur) {
+  try { const v = JSON.parse((await kv.get(riskKey(dateKey(nowMs), tur))) ?? "[]"); return Array.isArray(v) ? v.map(String) : []; } catch { return []; }
+}
+
+// Cron: aralığı gelen kuralı günde bir kez değerlendirir; risk varsa tek mesajda gönderir. Aralık dışında KV'ye dokunmaz.
+// Kaynak okunamazsa işaret yazılmaz, sonraki turda yeniden bakılır; gönderim başarısızsa da öyle. remember: rememberOwn.
+export async function checkRisks(ctx, remember = null) {
+  const p = trParts(ctx.now), hm = p.hh * 60 + p.mm, day = dateKey(ctx.now);
+  if (p.mm % 10 === 0) return { skipped: "otobüs taraması turu" };
+  if (isQuiet(ctx.now)) return { skipped: "sessiz saat" };
+  // Devamsızlık uyarısı yalnız bugün henüz başlamamış dersi olan günde
+  const ahead = new Set(lessonsFor(ctx.schedule ?? {}, trToMs(p.y, p.m, p.d)).filter((l) => l.startMs > ctx.now).map((l) => l.code));
+  const due = Object.entries(DELIVERY).filter(([tur, w]) => hm >= w.from && hm < w.to && (tur !== "devam_son" || ahead.size));
+  if (!due.length) return { skipped: "aralık dışı" };
+  const open = [];
+  for (const [tur, w] of due) if ((await ctx.kv.get(riskKey(day, tur))) == null) open.push([tur, w]);
+  if (!open.length) return { skipped: "bugün bakıldı" };
+  const world = ctx.world ?? (await import("./dunya.js")).worldReader(ctx);   // dunya.js bu dosyayı içe aktarır
+  const found = [], checked = [];
+  for (const [tur, w] of open) {
+    const state = await world({ parca: w.parca });
+    if (w.kaynak.some((n) => state.eksik.includes(n))) continue;   // bilinmiyor: susup sonra yeniden bak
+    if (tur === "sinav_hazirlik" && state.bos == null) continue;
+    checked.push(tur);
+    found.push(...risks(state, ctx.schedule, ctx.now).filter((r) => r.tur === tur && (tur !== "devam_son" || ahead.has(r.ref))));
+  }
+  if (found.length) {
+    const text = ["⚠️ <b>Dikkat</b>", ...found.map((r) => "• " + esc(r.metin))].join("\n");
+    if ((await ctx.send(text)) === false) return { skipped: "gönderilemedi" };
+    await Promise.resolve(remember?.(text)).catch(() => {});   // geçmişe yazılamasa da işaret yazılır: ikinci kez gitmesin
+  }
+  await Promise.all(checked.map((tur) => ctx.kv.put(riskKey(day, tur),
+    JSON.stringify(found.filter((r) => r.tur === tur).map((r) => String(r.ref))), { expirationTtl: RISK_TTL })));
+  return found.length ? { sent: found.map((r) => `${r.tur}:${r.ref}`) } : { skipped: "risk yok", checked };
 }

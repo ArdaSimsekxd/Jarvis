@@ -8,7 +8,7 @@ import { askJson, looseJson } from "./ai.js";
 import { loadItems } from "./aklimda.js";
 import { HISTORY_KEY, PERSONA, personaOn } from "./brain.js";
 import { worldReader } from "./dunya.js";
-import { risks } from "./kurallar.js";
+import { notifiedRisks, risks } from "./kurallar.js";
 import { daySummary, fetchForecast, weatherAlerts } from "./hava.js";
 import { DAILY_NEURONS, quotaDay } from "./kota.js";
 import { INISIYATIF_KEY, WEEKDAYS, dateKey, esc, isQuiet, plain, trParts, trToMs } from "./logic.js";
@@ -103,7 +103,7 @@ export function snapshot(d) {
     const alerts = [...weatherAlerts(d.weather, dateKey(now), Math.max(6, p.hh)), ...weatherAlerts(d.weather, dateKey(now + DAY))];
     lines.push(`Hava (Kayseri): bugün kalan ${rest ?? "?"}; yarın ${tomorrow ?? "?"}${alerts.length ? `; uyarılar: ${alerts.map((a) => a.text.replace(/<[^>]+>/g, "")).join(" | ")}` : ""}`);
   }
-  if (d.risks?.length) lines.push(`Riskler (kurallarla bulunan): ${d.risks.map((r) => cut(r.metin, 200)).join("; ")}`);
+  if (d.risks?.length) lines.push(`Riskler (kurallarla bulunan): ${d.risks.map((r) => cut(r.metin, 200) + (r.bildirildi ? " (bugün bildirildi; yeniden söyleme)" : "")).join("; ")}`);
   if (d.history.length) {
     lines.push(`Son konuşma: ${d.history.slice(-2).map((h) => `Kullanıcı: ${cut(h.u, 160)} / Jarvis: ${cut(h.a, 160)}`).join(" || ")}`);
   }
@@ -176,12 +176,16 @@ export async function gather(ctx, log = []) {
     readHistory(ctx.kv),
   ]);
   const k = world?.kaynak;
+  // Risk varsa bugün bildirilmiş mi diye bakılır (yalnız o türün işareti; risk yoksa okuma yok): model aynısını yeniden söylemesin
+  const found = risks(world, ctx.schedule, ctx.now);
+  const told = new Map();
+  for (const tur of new Set(found.map((r) => r.tur))) told.set(tur, new Set(await notifiedRisks(ctx.kv, ctx.now, tur)));
   for (const name of SHARED) if (!world || world.eksik.includes(name)) console.error(`inisiyatif: ${name} okunamadı ya da eksik`);
   return {
     now: ctx.now, schedule: ctx.schedule ?? {}, homework: k?.odev?.items ?? [], reminders: k?.reminders ?? [], notes: k?.notes ?? [],
     aklimda: aklimda ?? [], followups: takip?.items ?? [], weather, history, log,
     // Kurallar yalnız okunan kaynaklarla çalışır: devamsızlık, ödeme ve bütçe burada okunmadığı için yalnız sınav kuralı
-    risks: risks(world, ctx.schedule, ctx.now),
+    risks: found.map((r) => (told.get(r.tur)?.has(String(r.ref)) ? { ...r, bildirildi: true } : r)),
     // siteden elle alınanlar dahil; dünya günün başından okur, burada eskisi gibi şu andan 2 gün
     fitness: (k?.fitness ?? []).filter((s) => s.startMs > ctx.now && s.startMs <= ctx.now + 2 * DAY),
   };
