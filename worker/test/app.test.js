@@ -242,8 +242,9 @@ test("panel: ortak sohbet geçmişi ve hatırlatma silme", async () => {
     { key: "rem:b", at: now + 7200e3, text: "Staj başvurusu", ev: "n1" },
     { key: "rem:a", at: now + 3600e3, text: "Hocaya mail at", ev: null },
     { key: "rem:old", at: now - 3600e3, text: "geçmiş" },
+    { key: "rem:c", at: now + 9000e3, text: "🎯 Proje: Rapor", ev: "gorev:1:2" },   // adım hatırlatması maildeki tarihten değil
   ], now);
-  assert.deepEqual(items.map((r) => [r.key, r.auto]), [["rem:a", false], ["rem:b", true]]);
+  assert.deepEqual(items.map((r) => [r.key, r.auto]), [["rem:a", false], ["rem:b", true], ["rem:c", false]]);
 });
 
 test("panel kapalıyken: sayfa yerine not, veri ve bildirim yok, /panel ve /bul söyler", async () => {

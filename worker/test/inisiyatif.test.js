@@ -313,7 +313,7 @@ test("inisiyatif: kaynaklar dünya modelinden, Canvas yedeği açıkça istenir"
   const asked = [], real = worldReader(c);
   c.world = (opts) => { asked.push(opts ?? {}); return real(opts); };
   const d = await gather(c);
-  assert.deepEqual(asked, [{ canvas: true, parca: ["odev", "hatirlatma", "hafiza", "fitness"] }]);
+  assert.deepEqual(asked, [{ canvas: true, parca: ["odev", "hatirlatma", "hafiza", "fitness", "gorev"] }]);
   assert.deepEqual(d.homework, HOMEWORK);
   assert.deepEqual(d.reminders, [{ at: at(5, 21), text: "annemi ara" }]);
 });

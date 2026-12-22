@@ -30,7 +30,7 @@ import { checkCikis, cikisRequest, cmdCikis } from "./cikis.js";
 import { cmdFinal, finalRequest } from "./final.js";
 import { checkYoklama, cmdDevamsizlik, devamRequest } from "./devam.js";
 import { checkOdeme, cmdOdeme } from "./odeme.js";
-import { cmdGorev } from "./gorev.js";
+import { checkTaskFollowup, cmdGorev } from "./gorev.js";
 import { checkRisks } from "./kurallar.js";
 import { cmdHarcama, harcamaRequest } from "./harcama.js";
 import { MAX_RESTORE_BYTES, cmdYedek, isBackupFile, previewRestore, weeklyBackup } from "./yedek.js";
@@ -1180,7 +1180,10 @@ export default {
       crawlTram(c).catch((err) => console.error("tramvay taraması çalışmadı", err?.message)),
       checkCikis(c).catch((err) => console.error("çıkış uyarısı çalışmadı", err?.message)),
       checkYoklama(c).catch((err) => console.error("ders sonu yoklaması çalışmadı", err?.message)),
-      checkOdeme(c).catch((err) => console.error("düzenli ödeme kontrolü çalışmadı", err?.message)),
+      // Görev takip sorusu ödeme sorusundan sonra: aynı turda bekleyen onay (PENDING_KEY) için yarışmazlar
+      checkOdeme(c).catch((err) => console.error("düzenli ödeme kontrolü çalışmadı", err?.message))
+        .then(() => checkTaskFollowup(c, (text) => rememberOwn(c, text)))
+        .catch((err) => console.error("görev takibi çalışmadı", err?.message)),
       checkRisks(c, (text) => rememberOwn(c, text)).catch((err) => console.error("risk teslimi çalışmadı", err?.message)),
       weeklyBackup({ ...c, reminders: () => listReminders(c.kv) }).catch((err) => console.error("haftalık yedek gitmedi", err?.message)),
       checkNotifications(c).catch(() => console.error("Bildirim iş akışı kontrol edilemedi.")),

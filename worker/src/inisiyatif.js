@@ -195,7 +195,7 @@ export async function gather(ctx, log = []) {
 // kapalıyken sohbetin ödev önbelleği böyle güncel kalır), bu yüzden Canvas yedeğini açıkça ister. Canvas GATHER_MS içinde
 // bitmezse yalnız önbellekle yeniden okunur: yavaş Canvas öteki kaynakları düşürmez.
 const SHARED = ["ödevler", "hatırlatmalar", "hafıza", "fitness"];
-const SHARED_PARTS = ["odev", "hatirlatma", "hafiza", "fitness"];
+const SHARED_PARTS = ["odev", "hatirlatma", "hafiza", "fitness", "gorev"];   // gorev: yalnız gecikme kuralı için (tek KV get)
 async function readShared(ctx) {
   const world = ctx.world ?? worldReader(ctx);
   try {

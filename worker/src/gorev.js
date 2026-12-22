@@ -4,6 +4,7 @@
 // teslim ve takip sonraki aşamalarda. Kayıt tek KV anahtarında (yedeğe girer) ve yalnız bu komutla yazılır.
 import { looseJson } from "./ai.js";
 import { DAILY_NEURONS, quotaDay } from "./kota.js";
+import { muted } from "./rehber.js";
 import { PENDING_KEY, WEEKDAYS, dateKey, esc, parseDay, plain, trParts, trToMs } from "./logic.js";
 
 export const GOREV_KEY = "gorev";      // { next, items: [{ id, hedef, son: "YYYY-AA-GG", bas, adimlar: [{ n, metin, dk?, bitti? }], bitti? }] }
@@ -27,6 +28,7 @@ export const GOREV_HELP = [
   "<code>/gorev adim 1 Literatür tara | 60 | çarşamba</code> 1. göreve adım; süre (dakika) ve gün isteğe bağlı",
   "<code>/gorev planla 1</code> boş vaktine göre adım önerir; onaylarsan kaydederim (yapay zekâ gerekir)",
   "<code>/gorev hatirlat 1 2 16:00</code> 1. görevin 2. adımı için hatırlatma (gün isteğe bağlı: <code>yarın 16:00</code>)",
+  "<code>/gorev kaydir 1 2</code> adımı yarından sonraki ilk boş güne taşır; akşam 19:15'te bugünkü adımları sorarım",
   "<code>/gorev</code> liste · <code>/gorev 1</code> ayrıntı · <code>/gorev tamam 1 2</code> 1. görevin 2. adımı bitti",
   "<code>/gorev bitti 1</code> görevi kapatır · <code>/gorev sil 1</code> kaldırır (onay ister)",
 ].join("\n");
@@ -175,9 +177,10 @@ export async function cmdGorev(args, ctx) {
     if (x.bitti) return "Bu görev zaten kapandı.";
     if (step.bitti) return `${stepLine(step, ctx.now)}\nBu adım zaten bitmiş.`;
     step.bitti = dateKey(ctx.now);
+    const gone = await dropStepReminders(ctx, x, [step]);
     await save(ctx.kv, s);
     const left = x.adimlar.filter((a) => !a.bitti);
-    return `${stepLine(step, ctx.now)}\n` + (left.length ? `Sıradaki: ${esc(left[0].metin)}` : `Bütün adımlar bitti. Görevi kapat: <code>/gorev bitti ${x.id}</code>`);
+    return `${stepLine(step, ctx.now)}\n${gone}` + (left.length ? `Sıradaki: ${esc(left[0].metin)}` : `Bütün adımlar bitti. Görevi kapat: <code>/gorev bitti ${x.id}</code>`);
   }
 
   if (first === "bitti") {
@@ -185,21 +188,31 @@ export async function cmdGorev(args, ctx) {
     if (!x || rest.length !== 1) return "Hangi görev? <code>/gorev bitti 1</code>";
     if (x.bitti) return `<b>${esc(x.hedef)}</b> zaten kapandı.`;
     x.bitti = dateKey(ctx.now);
+    const gone = await dropStepReminders(ctx, x, x.adimlar);
     // Biten görevlerin yalnız son KEEP_DONE tanesi kalır
     const done = s.items.filter((i) => i.bitti).sort((a, b) => b.bitti.localeCompare(a.bitti) || b.id - a.id).slice(KEEP_DONE);
     s.items = s.items.filter((i) => !done.includes(i));
     await save(ctx.kv, s);
     const open = x.adimlar.filter((a) => !a.bitti).length;
-    return `🏁 <b>${esc(x.hedef)}</b> kapandı${open ? ` (${open} adım işaretlenmeden)` : ""}.`;
+    return `🏁 <b>${esc(x.hedef)}</b> kapandı${open ? ` (${open} adım işaretlenmeden)` : ""}.${gone ? `\n${gone}`.trimEnd() : ""}`;
   }
 
   if (first === "sil") {
     const x = find(s, rest[0]);
     if (!x || rest.length > 2 || (rest[1] && plain(rest[1]) !== "onayla")) return "Hangi görev? <code>/gorev sil 1</code>";
     if (!rest[1]) return `${headline(x, ctx.now)}\nAdımlarıyla birlikte silinir, geri alınamaz. Onay: <code>/gorev sil ${x.id} onayla</code>`;
+    const gone = await dropStepReminders(ctx, x, x.adimlar);
     s.items = s.items.filter((i) => i !== x);
     await save(ctx.kv, s);
-    return `🗑 <b>${esc(x.hedef)}</b> görevi silindi.`;
+    return `🗑 <b>${esc(x.hedef)}</b> görevi silindi.${gone ? `\n${gone}`.trimEnd() : ""}`;
+  }
+
+  if (first === "kaydir" || first === "kaydır") {
+    const x = find(s, rest[0]);
+    const step = x?.adimlar.find((a) => a.n === Number(rest[1]));
+    if (!x || !step || rest.length !== 2) return "Hangi adım? <code>/gorev kaydir 1 2</code> (görev, adım)";
+    if (x.bitti || step.bitti) return "Bu adım ya da görev bitmiş; kaydırmadım.";
+    return shiftStep(ctx, s, x, step);
   }
 
   if (first === "hatirlat" || first === "hatırlat") {
@@ -405,11 +418,100 @@ async function remindStep(ctx, s, x, step, words) {
   const exists = list.some((r) => r.at === at && same(r.text) === same(text));
   if (!exists) {
     if (list.length >= (ctx.reminders.max ?? 100)) return "Bekleyen hatırlatma sınırı dolu. Önce /hatirlatmalar ile bakıp birkaçını sil.";
-    await ctx.reminders.add(at, text);
+    await ctx.reminders.add(at, text, stepRef(x, step));
   }
   step.hat = at;
   await save(ctx.kv, s);
   return exists ? `✅ ${when} için bu hatırlatma zaten kurulu:\n${esc(text)}` : `✅ Tamam, ${when} için hatırlatacağım:\n${esc(text)}`;
+}
+
+// ---------- takip, kaydırma ve temizlik (4. aşama) ----------
+
+// Adım hatırlatmasının bağı (hatırlatmanın ev alanı): not numaralarıyla (sayı) karışmaz
+export const stepRef = (x, a) => `gorev:${x.id}:${a.n}`;
+
+// Adımlara kurulmuş, zamanı gelmemiş hatırlatmaları siler (bitti, sil, kaydırma). ev bağıyla, bağı olmayan eski kayıtları
+// adımın hat anı ve metniyle bulur. Yalnız hat'ı olan adım varken tek bir liste okunur. Dönen: yanıta eklenecek satır ya da "".
+export async function dropStepReminders(ctx, x, steps) {
+  const due = steps.filter((a) => a.hat);
+  if (!due.length) return "";
+  const future = due.filter((a) => a.hat > ctx.now).map((a) => ({ a, hat: a.hat }));
+  for (const a of due) delete a.hat;
+  if (!future.length || !ctx.reminders) return "";
+  const same = (t) => plain(t).replace(/\s+/g, " ").trim();
+  let list = [];
+  try { list = await ctx.reminders.pending(ctx.kv); } catch { return "Kurulu hatırlatmaya ulaşamadım; /hatirlatmalar ile bakabilirsin.\n"; }
+  const gone = [];
+  for (const { a, hat } of future) {
+    const text = same(`🎯 ${stepTitle(x, a)}`);
+    for (const r of list.filter((r) => r.ev === stepRef(x, a) || (r.at === hat && same(r.text) === text))) {
+      await ctx.kv.delete(r.key);
+      gone.push(r.at);
+    }
+  }
+  if (!gone.length) return "";
+  return `${[...new Set(gone)].sort((p, q) => p - q).map((t) => hhmm(t)).join(", ")} hatırlatmasını da kaldırdım.\n`;
+}
+
+// Kalan adım süresi (süresiz adım 45 dk)
+export const stepMinutes = (a) => a.dk ?? DEFAULT_STEP_MIN;
+
+// /gorev kaydir N M: adımı yarından (adımın günü ilerideyse o günden sonra) son güne kadar süresinin sığdığı ilk boş güne taşır (o güne verilmiş öteki adımlar
+// boş vakitten düşülür); yer yoksa gün değişmez. Yapay zekâ yok. kayma: kaç kez kaydığı (gecikme kuralı okur).
+async function shiftStep(ctx, s, x, step) {
+  const { freeDays } = await import("./dunya.js");   // dunya.js bu dosyayı içe aktarır
+  const world = ctx.world ? await ctx.world({ parca: ["hafiza", "fitness", "hatirlatma", "odev"] }) : null;
+  const days = world ? freeDays(world, ctx.schedule, ctx.now, x.son, PLAN_DAYS) : null;
+  if (!days) return "Boş vaktini şu an hesaplayamadım; adımın gününü değiştirmedim.";
+  const today = dateKey(ctx.now), need = stepMinutes(step);
+  const taken = (gun) => s.items.filter((t) => !t.bitti).flatMap((t) => t.adimlar)
+    .filter((a) => a !== step && !a.bitti && a.gun === gun).reduce((n, a) => n + stepMinutes(a), 0);
+  const after = step.gun && step.gun > today ? step.gun : today;   // ileri günlü adım kendi gününden sonraya kayar
+  const target = days.find((g) => g.gun > after && g.dk - taken(g.gun) >= need);
+  if (!target) return `${stepLine(step, ctx.now)}\nSon güne (${dayText(x.son, ctx.now)}) kadar bu adıma yetecek boş vakit yok; gününü değiştirmedim.`;
+  step.gun = target.gun;
+  step.kayma = (step.kayma ?? 0) + 1;
+  const gone = await dropStepReminders(ctx, x, [step]);
+  await save(ctx.kv, s);
+  return `↪️ ${stepLine(step, ctx.now)}\n${gone}`.trimEnd();
+}
+
+// ---------- 19:15 takip sorusu ----------
+
+export const FOLLOW_FROM = 19 * 60 + 15;       // checkOdeme ve takip 19:00'da sorar: üst üste gelmesin
+export const ASKED_PREFIX = "gorev:soruldu:";  // + gün: o gün soruldu (adım yoksa da yazılır)
+const FOLLOW_TTL = 4 * 3600;
+const FOLLOW_MAX = 3;
+
+// Cron: 19:15'ten sonra günde bir kez, günü bugün olan bitmemiş adımları sorar (en fazla 3). Sessiz saatte, otobüs
+// turunda ve susturulmuşken hiçbir şey okunmaz; önce işaret, sonra görev kaydı okunur (KV list yok). Bekleyen başka
+// onay yoksa "evet" hepsini bitti işaretler, "hayır" kaydırır; varsa yalnız komut örnekleri yazılır. İşaret gönderim
+// başarılı olunca yazılır. Zamanlayıcıda checkOdeme'den sonra çalışır: aynı turda PENDING_KEY için yarışmaz.
+export async function checkTaskFollowup(ctx, remember = null) {
+  const p = trParts(ctx.now);
+  if (p.mm % 10 === 0) return { skipped: "otobüs taraması turu" };
+  if (p.hh * 60 + p.mm < FOLLOW_FROM) return { skipped: "saat erken" };   // sessiz saatler (00-07) de bunun içinde
+  const day = dateKey(ctx.now), mark = ASKED_PREFIX + day;
+  if ((await ctx.kv.get(mark)) != null) return { skipped: "soruldu" };
+  if (await muted(ctx).catch(() => true)) return { skipped: "susturuldu" };
+  const s = await loadTasks(ctx.kv, true);   // okunamazsa hata: işaret yazılmaz, sonraki tur dener
+  const refs = openTasks(s).flatMap((x) => x.adimlar.filter((a) => !a.bitti && a.gun === day).map((a) => [x, a])).slice(0, FOLLOW_MAX);
+  if (!refs.length) {
+    await ctx.kv.put(mark, "0", { expirationTtl: 2 * 24 * 3600 });
+    return { skipped: "adım yok" };
+  }
+  const asked = (await ctx.kv.get(PENDING_KEY)) == null;
+  const text = [
+    "🎯 <b>Bugünkü görev adımları</b>",
+    ...refs.map(([x, a], i) => `${i + 1}) ${esc(stepTitle(x, a))}`),
+    asked ? "Bitirdin mi? <b>evet</b> hepsini bitti işaretler, <b>hayır</b> boş vaktine kaydırır." : "Bitirdiklerini işaretle, kalanları kaydır:",
+    `Tek tek: <code>/gorev tamam ${refs[0][0].id} ${refs[0][1].n}</code> · <code>/gorev kaydir ${refs[0][0].id} ${refs[0][1].n}</code>`,
+  ].join("\n");
+  if ((await ctx.send(text)) === false) return { skipped: "gönderilemedi" };
+  await Promise.resolve(remember?.(text)).catch(() => {});
+  await ctx.kv.put(mark, String(refs.length), { expirationTtl: 2 * 24 * 3600 });
+  if (asked) await ctx.kv.put(PENDING_KEY, JSON.stringify({ gorev_takip: { day, refs: refs.map(([x, a]) => [x.id, a.n]) } }), { expirationTtl: FOLLOW_TTL });
+  return { sent: refs.length, asked };
 }
 
 // "hayır" cevabı: öneriyi siler (resolvePending)

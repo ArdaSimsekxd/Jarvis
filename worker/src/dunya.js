@@ -11,7 +11,8 @@ import { daysLeft, examAt, examLabel, upcomingExams } from "./sinav.js";
 import { risks } from "./kurallar.js";
 
 const MIN = 60 * 1000, HOUR = 60 * MIN;
-const PAY_DAYS = 7;                      // panelin Yaklaşanlar penceresi; Günüm kendi gününe süzer
+const PAY_DAYS = 7;
+const TASK_RISK_DAYS = 3;                // gecikme kuralı son günü bu kadar gün içindeki görevlere bakar                      // panelin Yaklaşanlar penceresi; Günüm kendi gününe süzer
 export const WINDOW_MS = 48 * HOUR;      // siradaki: bu süre içinde başlayanlar ve şu an sürenler
 const EXAM_DAYS = 3;                      // Günüm'ün çalışma bloğunu sınava verdiği süreyle aynı
 const TIMED = ["ders programı", "hatırlatmalar", "fitness", "hafıza"];   // biri eksikse boş vakit bilinemez
@@ -214,7 +215,7 @@ export async function readWorld(ctx, { canvas = false, parca = PARCALAR } = {}, 
   const odev = Array.isArray(hw?.items) ? hw : null;
   const near = dateKey(trToMs(y, m, d + 2));   // worldState yalnız 48 saati ister
   if (want.has("fitness") && fit.stale) bad.add("fitness");
-  return {
+  const out = {
     ...worldState({
       schedule: ctx.schedule ?? {}, notes: mem.notes, reminders, homework: odev?.items ?? [], odevAt: odev?.at ?? null,
       fitness: fit.list, devam, payments: payments.filter((x) => x.day <= near), budget, school, home, eksik: [...bad],
@@ -224,6 +225,11 @@ export async function readWorld(ctx, { canvas = false, parca = PARCALAR } = {}, 
     kaynak: { notes: mem.notes, reminders, fitness: fit.list, fitState: fitnessState(raw), devam, payments, odev, butce: budget, gorevler },
     maliyet: { ...maliyet },   // paylaşılan okumada o ana kadarki toplam
   };
+  // Son günü 3 gün içindeki açık görevlerin son güne kadarki boş dakikası (gecikme kuralı); boş vakit bilinmiyorsa yok
+  const today = dateKey(now);
+  out.gorevBos = out.bos == null ? {} : Object.fromEntries(gorevler.filter((x) => x.son >= today && daysLeft(x.son, now) <= TASK_RISK_DAYS)
+    .map((x) => [x.id, freeDays(out, ctx.schedule, now, x.son, TASK_RISK_DAYS + 1).reduce((n, g) => n + g.dk, 0)]));
+  return out;
 }
 
 // Çağrı başına tek okuma: aynı seçenekle ikinci çağrı aynı sonucu bekler, farklı seçenekli çağrılar KV anahtarlarını paylaşır.
@@ -242,7 +248,7 @@ export function worldReader(ctx) {
 
 const KINDS = { ders: "ders", sinav: "sınav", teslim: "teslim", fitness: "fitness", hatirlatma: "hatırlatma", odeme: "ödeme" };
 const SIGNALS = { devamsizlik: "devamsızlık", butce: "bütçe", odeme_gecikti: "geciken ödeme", teslim_gecikti: "geciken teslim", sinav_yakin: "yakın sınav" };
-const RISKS = { devam_son: "devamsızlıkta son hak", sinav_hazirlik: "sınava hazırlık", odeme_butce: "ödeme ve bütçe" };
+const RISKS = { devam_son: "devamsızlıkta son hak", sinav_hazirlik: "sınava hazırlık", gorev_gecikme: "görev gecikmesi", odeme_butce: "ödeme ve bütçe" };
 const counts = (list, names) => Object.entries(names).map(([k, ad]) => [list.filter((x) => x.tur === k).length, ad])
   .filter(([n]) => n).map(([n, ad]) => `${n} ${ad}`).join(", ") || "yok";
 
