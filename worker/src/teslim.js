@@ -10,6 +10,7 @@ const MIN = 60000;
 // Hava uyarısı yalnız sert havada geldiği için normal önceliktedir.
 export const TURLER = {
   hatirlatma: { oncelik: "kritik", omur: 120 },
+  odak: { oncelik: "kritik", omur: 60 },   // odak süresi doldu: bekletilenler de bununla bırakılır
   cikis: { oncelik: "kritik", omur: 20 },
   deprem: { oncelik: "kritik", omur: 60 },
   risk: { oncelik: "kritik", omur: 180 },
@@ -108,7 +109,8 @@ export function plan({ items = [], kuyruk = [], durum = {}, ayar: rawAyar, bag =
     say(x.tur, "bayat");
     return false;
   });
-  const holdUntil = !ayar.acik ? 0 : bag.sessiz ? bag.sabah : (ayar.derste && bag.dersBitis) || 0;
+  // Odak oturumu derste bekletme ayarından bağımsızdır: kullanıcı kendisi istedi
+  const holdUntil = !ayar.acik ? 0 : bag.sessiz ? bag.sabah : Math.max((ayar.derste && bag.dersBitis) || 0, bag.odakBitis || 0);
 
   for (const raw of items) {
     const tur = turOf(raw.tur);

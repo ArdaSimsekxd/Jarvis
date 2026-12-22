@@ -50,6 +50,7 @@ import { muted, muteRequest, muteToday } from "./rehber.js";
 import { bagFor, ozet, pushMessage } from "./teslim.js";
 import { cmdTeslim } from "./teslim_komut.js";
 import { cmdVarlik } from "./varlik.js";
+import { checkOdak, cmdOdak, focusEnd, odakRequest, readFocus } from "./odak.js";
 import { cmdInisiyatif, think } from "./inisiyatif.js";
 import { cmdFirsatlar, scanOpportunities } from "./firsat.js";
 import { cmdTakip, sendFollowups } from "./takip.js";
@@ -639,6 +640,7 @@ async function executeCommand(cmd, ctx) {
   if (["gorev", "görev", "gorevler", "görevler"].includes(cmd.command)) return cmdGorev(cmd.args, ctx);
   if (["teslim", "bildirimler"].includes(cmd.command)) return cmdTeslim(cmd.args, ctx);
   if (["varlik", "varlık", "neredeyim"].includes(cmd.command)) return cmdVarlik(cmd.args, ctx);
+  if (["odak", "calismamodu", "çalışmamodu"].includes(cmd.command)) return cmdOdak(cmd.args, ctx);
   if (["harcama", "harcamalar", "masraf"].includes(cmd.command)) return cmdHarcama(cmd.args, ctx);
   if (["dersler", "ders", "program"].includes(cmd.command)) return cmdDersler(cmd.args, ctx);
   if (["fitness", "spor"].includes(cmd.command)) return cmdFitness(cmd.args, ctx);
@@ -839,7 +841,7 @@ async function processMessage(message, ctx) {
     return void await deliver(ctx, [await cmdFitness("öneri", ctx)]);
   }
   // Açık cümleler model ve kota harcamadan komuta gider; komut kendi denetimlerini yapar.
-  for (const [match, run] of [[cikisRequest, cmdCikis], [finalRequest, cmdFinal], [devamRequest, cmdDevamsizlik], [harcamaRequest, cmdHarcama]]) {
+  for (const [match, run] of [[odakRequest, cmdOdak], [cikisRequest, cmdCikis], [finalRequest, cmdFinal], [devamRequest, cmdDevamsizlik], [harcamaRequest, cmdHarcama]]) {
     const args = match(text);
     if (args !== null) return void await deliver(ctx, [await run(args, ctx)]);
   }
@@ -965,7 +967,9 @@ export async function deliverRound(env, c, items) {
     muted(c).catch(() => false),
     ...["okul", "ev"].map((k) => (inLesson ? c.kv.get(LAST_PREFIX + k).then(Number).catch(() => 0) : 0)),
   ]);
-  const bag = bagFor({ now: c.now, schedule: c.schedule, home: home || 0, school: school || 0, muted: mute });
+  // Odak oturumu: bitene kadar kritik olmayanlar bekler (turda checkOdak ile aynı okuma; okunamazsa bekletme yok)
+  const focus = await (c.focus ? c.focus() : readFocus(c.kv)).catch(() => null);
+  const bag = { ...bagFor({ now: c.now, schedule: c.schedule, home: home || 0, school: school || 0, muted: mute }), odakBitis: focusEnd(focus, c.now) };
   try {
     const r = await pcCall(env, "teslim", { items, bag, now: c.now });
     if (!r || r.error) throw new Error(r?.error ?? "boş cevap");   // PcHub içinde çöken iş 500 + {error} döner, fırlatmaz
@@ -1208,6 +1212,9 @@ export default {
     // list sonucunu paylaşır, cron'a yeni list eklenmez. Gönderilip silinen geçmiş kayıtlar dünya modelinde zaten düşer.
     const remKv = onceList(env.KV);
     c.reminders = { ...c.reminders, pending: () => listReminders(remKv) };
+    // Odak kaydı bu turda bir kez: süre bitişi ve akıllı teslim aynı okumayı paylaşır
+    let focusRead;
+    c.focus = () => (focusRead ??= readFocus(env.KV));
     ctx.waitUntil(Promise.allSettled([
       sendDueReminders({ ...tagged(c, "hatirlatma"), kv: remKv }),
       runSchedule(tagged(c, "sistem")),
@@ -1218,6 +1225,7 @@ export default {
       checkCargo(tagged(c, "kargo")).catch((err) => console.error("kargo kontrolü çalışmadı", err?.message)),
       crawlBus(c).catch((err) => console.error("durak taraması çalışmadı", err?.message)),
       crawlTram(c).catch((err) => console.error("tramvay taraması çalışmadı", err?.message)),
+      checkOdak(tagged(c, "odak")).catch((err) => console.error("odak kontrolü çalışmadı", err?.message)),
       checkCikis(tagged(c, "cikis")).catch((err) => console.error("çıkış uyarısı çalışmadı", err?.message)),
       checkYoklama(tagged(c, "yoklama", 2 * 3600)).catch((err) => console.error("ders sonu yoklaması çalışmadı", err?.message)),
       // Görev takip sorusu ödeme sorusundan sonra: aynı turda bekleyen onay (PENDING_KEY) için yarışmazlar

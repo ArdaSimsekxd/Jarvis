@@ -2,6 +2,7 @@ import { MONTH_NAMES, dateKey, esc, plain, trParts, trToMs } from "./logic.js";
 import { readStudyDay } from "./study_review.js";
 import { getGoal } from "./hedef.js";
 import { fmtTl, monthBudgetLine, weekSpending } from "./harcama.js";
+import { readFocus, weekFocus } from "./odak.js";
 
 export function weekRequest(text) {
   return /^(?:jarvis[, ]+)?(?:(?:bu )?haftayi degerlendir(?:elim)?|haftalik (?:ozetimi goster|degerlendirme)|bu hafta nasil gecti)[.!?]*$/
@@ -21,11 +22,12 @@ export async function cmdWeek(ctx) {
   const { y, m, d, wd } = trParts(ctx.now);
   const offset = (wd + 6) % 7;
   const dates = Array.from({ length: offset + 1 }, (_, i) => dateKey(trToMs(y, m, d - offset + i)));
-  const [records, goal, spent, budget] = await Promise.all([
+  const [records, goal, spent, budget, focus] = await Promise.all([
     Promise.allSettled(dates.map(day => readStudyDay(ctx.kv, day))),
     getGoal(ctx).catch(() => undefined),
     weekSpending(ctx.kv, dates).catch(() => undefined),
     monthBudgetLine(ctx.kv, ctx.now).catch(() => null),
+    readFocus(ctx.kv).catch(() => undefined),
   ]);
   let done = 0, left = 0, unknown = 0, missing = 0, empty = 0;
   for (const record of records) {
@@ -43,6 +45,9 @@ export async function cmdWeek(ctx) {
   if (done + left + unknown) {
     lines.push("", "📚 <b>Çalışma oturumları</b>", `Tamamlanan · ${done}`, `Sonraya kalan · ${left}`, `Durumu bilinmeyen · ${unknown}`);
   }
+  const odak = focus && weekFocus(focus, dates);
+  if (odak?.sayi) lines.push("", "⏱ <b>Odak oturumları</b>", `${odak.sayi} oturum · ${odak.dk} dk` + (odak.tamam < odak.sayi ? ` (${odak.sayi - odak.tamam} tanesi erken bitti)` : ""));
+  else if (focus === undefined) lines.push("", "⏱ Odak oturumlarına ulaşamadım.");
   if (empty) lines.push(`${empty} gün için kayıtlı çalışma planı yok.`);
   if (missing) lines.push(`${missing} günün çalışma kayıtlarına ulaşamadım.`);
   let goalDays = 0;
