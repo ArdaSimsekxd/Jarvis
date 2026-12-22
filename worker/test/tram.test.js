@@ -198,3 +198,17 @@ test("tramvay: iki peronlu durakta her peron gittiği yönle başlıklandırıl�
   assert.match(half, /➡️ Bir peron · 500\u00a0m uzakta: şu an yaklaşan tramvay yok\./);
   assert.match(half, /⬅️ Bir peron · 600\u00a0m uzakta: Kayseri Ulaşım bu durak için/);
 });
+
+test("tramvay mesafesi: durağın üstünde «10 m'den yakın», 995 m «1.0 km»; durak seçimi aynı", async () => {
+  const ctx = fakeCtx();
+  const here = { lat: 38.782533, lon: 35.6007001 };   // İldem1'in tam yeri
+  const text = await busLocation({ latitude: here.lat, longitude: here.lon }, ctx);   // durak dizini ilk istekte kurulur
+  assert.match(text, /^🚋 <b>İldem1<\/b> tramvay durağı · 20:55 · 10\u00a0m'den yakın\n➡️/);
+  const index = await loadTramIndex(ctx.kv);
+  assert.equal(nearestTram(index, here)[0].name, "İldem1", "seçilen durak aynı");
+  assert.ok(nearestTram(index, here)[0].km < 0.001, "mesafe hesabı aynı (birkaç milimetre)");
+  const at = (km) => formatTram({ name: "İldem1", km }, parseTramArrivals(ARR_ILDEM1), NOW).split("\n")[0];
+  assert.equal(at(0.996), "🚋 <b>İldem1</b> tramvay durağı · 20:55 · 1.0\u00a0km uzakta");
+  assert.equal(at(0.994), "🚋 <b>İldem1</b> tramvay durağı · 20:55 · 990\u00a0m uzakta");
+  assert.equal(at(0.12), "🚋 <b>İldem1</b> tramvay durağı · 20:55 · 120\u00a0m uzakta");
+});

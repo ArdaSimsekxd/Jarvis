@@ -52,7 +52,7 @@ async function completeTime(message, ctx, run, draft) {
 // Onay bekleyen bir iş varsa ve mesaj "evet"/"hayır" ise sonucu döndürür; yoksa null (mesaj normal işlenir).
 export async function resolvePending(message, ctx, run, moveOnly = false) {
   const pending = await readJson(ctx.kv, PENDING_KEY);
-  if (moveOnly && !pending?.move && !pending?.yoklama && !pending?.odeme && pending?.command !== "yedek") return null;   // AI yokken de: randevu taşıma, yoklama, ödeme ve yedek onayı
+  if (moveOnly && !pending?.move && !pending?.yoklama && !pending?.odeme && !pending?.reminder && pending?.command !== "yedek") return null;   // AI yokken de: randevu taşıma, yoklama, ödeme, tek hatırlatma silme (/sil) ve yedek onayı
   if (!pending) return null;
   if (pending.timeDraft) return completeTime(message, ctx, run, pending.timeDraft);
   await ctx.kv.delete(PENDING_KEY);   // başka bir şey yazıldıysa da bekleyen iş düşer
@@ -195,7 +195,7 @@ export async function findNote(ctx, needle) {
   const hits = matchNotes(mem.notes, needle);
   if (hits.length !== 1) {
     if (!hits.length) return { say: "Hafızada buna uyan bir not bulamadım. Neyi silmemi istediğini biraz daha açık anlatır mısın?" };
-    return { say: `Buna uyan birden çok not var:\n\n${hits.slice(0, 3).map(noteLine).join("\n\n")}\n\nHangisini sileyim?` };
+    return { say: `Buna uyan birden çok not var:\n\n${hits.slice(0, 3).map((n) => noteLine(n, ctx.now)).join("\n\n")}\n\nHangisini sileyim?` };
   }
   const note = hits[0];
   const what = noteData(note).split("\n").slice(1).join(" ").slice(0, 120);

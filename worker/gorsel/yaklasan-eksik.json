@@ -1,0 +1,2 @@
+[{"wait":3500,"js":"document.querySelector('[data-go=s-yakin]').click(); 1"},
+ {"wait":1800,"shot":"yaklasan-eksik"}]

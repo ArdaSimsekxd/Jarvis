@@ -1,7 +1,7 @@
 // Jarvis'in hafızası (ikinci beyin): kullanıcının kaydettiği notlar, bağlantılar ve fotoğraflar.
 // Hepsi tek bir KV kaydında durur; böylece arama için liste işlemi (günde 1.000 sınırlı) harcanmaz.
 // Fotoğrafın kendisi Telegram'da kalır, burada yalnızca Telegram'ın verdiği kimlik ve fotoğrafın yazıya dökülmüş hâli tutulur.
-import { esc, fmtDateTime, plain } from "./logic.js";
+import { esc, fmtDateTime, fmtDateTimeFrom, plain } from "./logic.js";
 
 export const MEMORY_KEY = "mem:notes";
 export const MAX_NOTES = 300;
@@ -161,12 +161,16 @@ function short(note, n = 150) {
   return body.length <= n ? body : `${body.slice(0, n).trimEnd()}…`;
 }
 
-export function noteLine(note) {
-  return `${ICONS[note.kind] ?? "📝"} <b>#${note.id}</b> · ${esc(fmtDateTime(note.at))}\n${esc(short(note))}`;
+// Kayıt tarihi; nowMs verilirse başka yıldaki not yılıyla yazılır ("Pazartesi 22.12.2025 09:00").
+// .map(noteLine) dizini ikinci parametre olarak verir: çağıranlar (n) => noteLine(n, ctx.now) yazmalı.
+const savedAt = (note, nowMs) => esc(nowMs == null ? fmtDateTime(note.at) : fmtDateTimeFrom(note.at, nowMs));
+
+export function noteLine(note, nowMs) {
+  return `${ICONS[note.kind] ?? "📝"} <b>#${note.id}</b> · ${savedAt(note, nowMs)}\n${esc(short(note))}`;
 }
 
-export function noteCaption(note) {
-  return `${ICONS[note.kind] ?? "📝"} <b>#${note.id}</b> · ${esc(fmtDateTime(note.at))}${note.text ? `\n${esc(short(note, 700))}` : ""}`;
+export function noteCaption(note, nowMs) {
+  return `${ICONS[note.kind] ?? "📝"} <b>#${note.id}</b> · ${savedAt(note, nowMs)}${note.text ? `\n${esc(short(note, 700))}` : ""}`;
 }
 
 export const MEMORY_USAGE = [
@@ -218,19 +222,22 @@ export async function cmdHafiza(args, ctx) {
     const note = mem.notes.find((n) => n.id === +one[1]);
     if (!note) return `#${one[1]} numaralı bir not yok. Liste için: /hafiza`;
     if (note.kind === "foto" && note.file && ctx.sendPhoto) {
-      const ok = await ctx.sendPhoto(note.file, noteCaption(note));
+      const ok = await ctx.sendPhoto(note.file, noteCaption(note, ctx.now));
       if (ok !== false) return note.read ? `📄 <b>Fotoğraftaki yazı</b>\n${esc(note.read)}` : "";
     }
-    return [noteCaption(note), note.url && !note.text.includes(note.url) ? esc(note.url) : "", note.desc ? `<i>${esc(note.desc)}</i>` : "",
+    return [noteCaption(note, ctx.now), note.url && !note.text.includes(note.url) ? esc(note.url) : "", note.desc ? `<i>${esc(note.desc)}</i>` : "",
       note.read ? `📄 ${esc(note.read)}` : ""].filter(Boolean).join("\n");
   }
 
   if (!mem.notes.length) return MEMORY_USAGE;
   if (!s) {
     const last = mem.notes.slice(-LIST_COUNT).reverse();
-    return `🧠 <b>Son kaydedilenler</b> (toplam ${mem.notes.length})\n\n${last.map(noteLine).join("\n\n")}\n\nGöster: <code>/hafiza 12</code> · Sil: <code>/hafiza sil 12</code> · Ara: <code>/hafiza kelime</code>`;
+    return `🧠 <b>Son kaydedilenler</b> (toplam ${mem.notes.length})\n\n${last.map((n) => noteLine(n, ctx.now)).join("\n\n")}\n\nGöster: <code>/hafiza 12</code> · Sil: <code>/hafiza sil 12</code> · Ara: <code>/hafiza kelime</code>`;
   }
-  const hits = matchNotes(mem.notes, s).slice(0, LIST_COUNT);
+  const all = matchNotes(mem.notes, s), hits = all.slice(0, LIST_COUNT);
   if (!hits.length) return `🧠 Hafızada "${esc(s)}" ile ilgili bir şey bulamadım.`;
-  return `🧠 <b>"${esc(s)}" ile ilgili</b>\n\n${hits.map(noteLine).join("\n\n")}`;
+  if (all.length <= LIST_COUNT) return `🧠 <b>"${esc(s)}" ile ilgili</b>\n\n${hits.map((n) => noteLine(n, ctx.now)).join("\n\n")}`;
+  // Fazlası: toplam ve gösterilmeyen sayısı (sıra matchNotes'un en uygundan başlayan sırası)
+  return `🧠 <b>"${esc(s)}" ile ilgili</b> (${all.length} not, en uygun ${LIST_COUNT}'u)\n\n${hits.map((n) => noteLine(n, ctx.now)).join("\n\n")}` +
+    `\n\n… ve ${all.length - LIST_COUNT} not daha gösterilmedi. Daraltmak için aramaya bir kelime daha ekle.`;
 }

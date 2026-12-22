@@ -15,6 +15,7 @@ const RESULTS = {
   queued: "⏳ İstek kaydedildi", pending: "⏳ Site onayı bekleniyor", existing: "📋 Zaten vardı",
   cached: "📋 Önceki kayıt", conflict: "⚠️ Seans çakıştı", empty: "➖ Randevu bulunmadı",
   skip: "⏭ Bu gün atlanacak", rejected: "⛔ Uygulanmadı",
+  asked: "❔ Onay istendi",   // silme sorusu soruldu; sonucu "evet" sonrası ayrı satır (sorun sayılmaz)
 };
 const problems = new Set(["failed", "unknown", "conflict", "rejected"]);
 const known = (kind, status) => typeof kind === "string" && typeof status === "string"

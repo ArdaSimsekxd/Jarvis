@@ -1,12 +1,12 @@
 import { pickerIntent, pickerPrompt } from "./fitness_picker.js";
 // Jarvis botu: Telegram'dan gelen komutlara ve normal cümlelere cevap verir, hatırlatmaları zamanında gönderir.
 import {
-  HELP_PARTS, INBOX_KEY, MAIL_KEY, dateKey, dueJobs, esc, firstWord, fmtDateTime, formatGrades, formatMails, formatMenu, formatPending,
+  HELP_PARTS, INBOX_KEY, MAIL_KEY, dateKey, dueJobs, esc, firstWord, fmtDateTime, fmtDateTimeFrom, formatGrades, formatMails, formatMenu, formatPending,
   formatSchedule, fmtDate, isQuiet, parseCommand, parseDay, parseReminder, parseSchedule, plain, sameKey,
 } from "./logic.js";
 import { cmdFitness, moveRequest, previewMove, runFitness } from "./fitness.js";
 import { decisionRequest } from "./karar.js";
-import { advise, PENDING_KEY, resolvePending, MODEL, SPEECH_MODEL, VISION_FALLBACK, VISION_MODEL, cmdKisilik, cmdYeni, converse, parseSeen, personaOn, rememberOwn } from "./brain.js";
+import { advise, askConfirm, PENDING_KEY, resolvePending, MODEL, SPEECH_MODEL, VISION_FALLBACK, VISION_MODEL, cmdKisilik, cmdYeni, converse, parseSeen, personaOn, rememberOwn } from "./brain.js";
 import { aiText } from "./ai.js";
 import { callNeurons, cmdKota, isQuotaError, quotaDay, quotaWarning } from "./kota.js";
 import { MAX_NOTES, addNote, cmdHafiza, cmdNot, makeNote, noteData } from "./memory.js";
@@ -405,7 +405,14 @@ async function cmdYemek(args, ctx) {
   }
   const menu = await ctx.fetchMenu();
   if (!menu) return "Menüye şu an ulaşamadım, birazdan tekrar dener misin?";
-  return formatMenu(menu, day) ?? `🍽 <b>${esc(fmtDate(day))}</b>\n\nBu gün için menü bilgisi yok.`;
+  const shown = formatMenu(menu, day);
+  if (shown) return shown;
+  // Yüklü menünün son gününden sonrası "yemek yok" değil, "henüz gelmedi": okunan menünün anahtarlarından, ek okuma yok
+  const last = Object.keys(menu.days ?? {}).filter((k) => /^\d{4}-\d{2}-\d{2}$/.test(k)).sort().at(-1);
+  const note = last && dateKey(day) > last
+    ? `Menü şimdilik ${last.slice(8)}.${last.slice(5, 7)} tarihine kadar yüklü; bu gün için henüz gelmedi.`
+    : "Bu gün için menü bilgisi yok.";
+  return `🍽 <b>${esc(fmtDate(day))}</b>\n\n${note}`;
 }
 
 async function cmdCanvas(ctx, format) {
@@ -467,7 +474,7 @@ async function cmdDersler(args, ctx) {
   const day = parseDay(args, ctx.now);
   if (day === null) return "Günü anlayamadım. Örnekler: <code>/dersler</code>, <code>/dersler yarın</code>, <code>/dersler salı</code>";
   if (!Object.keys(ctx.schedule ?? {}).length) return "Ders programı henüz girilmemiş.";
-  return formatSchedule(ctx.schedule, day, await courseNames(ctx)) ?? `📚 <b>${esc(fmtDate(day))}</b>\n\nBu gün ders yok.`;
+  return formatSchedule(ctx.schedule, day, await courseNames(ctx), ctx.now) ?? `📚 <b>${esc(fmtDate(day))}</b>\n\nBu gün ders yok.`;
 }
 
 // Son mailler. Bot mail kutusuna bağlanmaz; listeyi mail ajanı 10 dakikada bir günceller.
@@ -483,32 +490,81 @@ async function cmdHatirlat(args, ctx) {
   const r = parseReminder(args, ctx.now);
   if (r.error === "past") return "Bu zaman geçmişte kalıyor. İleri bir zaman yazar mısın?";
   if (r.error) {
-    return "Şöyle yazabilirsin:\n<code>/hatirlat 15:00 kütüphane</code>\n<code>/hatirlat yarın 09:30 hocaya mail</code>\n<code>/hatirlat 30 dk çay</code>\n\nHepsi için: /yardim";
+    // Takvimde olmayan gün (31.02, 29.02.2027) ayrıca söylenir; saat ve diğer biçim hatalarında yalnız örnekler
+    return (r.error === "date" ? `<b>${esc(r.date)}</b> takvimde yok.\n` : "") +
+      "Şöyle yazabilirsin:\n<code>/hatirlat 15:00 kütüphane</code>\n<code>/hatirlat yarın 09:30 hocaya mail</code>\n" +
+      "<code>/hatirlat 20.11 09:00 kayıt yenile</code>\n<code>/hatirlat 30 dk çay</code>\n\nHepsi için: /yardim";
   }
   const existing = await listReminders(ctx.kv);
+  // Aynı saate aynı metin (büyük/küçük harf ve boşluk farkı yok sayılır) ikinci kez kurulmaz: tekrar gönderilen mesaj
+  // ya da komut ve cümle birlikte gelince iki bildirim gitmesin. Liste zaten okundu, ek KV okuması yok.
+  const same = (t) => Array.from(t).slice(0, MAX_TEXT).join("").toLocaleLowerCase("tr").replace(/\s+/g, " ").trim();
+  if (existing.some((x) => x.at === r.at && same(x.text) === same(r.text))) {
+    return `✅ <b>${esc(fmtDateTimeFrom(r.at, ctx.now))}</b> için bu hatırlatma zaten kurulu:\n${esc(r.text)}`;
+  }
   if (existing.length >= MAX_REMINDERS) return `En fazla ${MAX_REMINDERS} bekleyen hatırlatma olabilir. Önce /hatirlatmalar ile bakıp birkaçını sil.`;
   const text = await saveReminder(ctx.kv, r.at, ctx.id(), r.text);
   ctx.record?.("remind", "ok");
-  return `✅ Tamam, <b>${esc(fmtDateTime(r.at))}</b> için hatırlatacağım:\n${esc(text)}`;
+  return `✅ Tamam, <b>${esc(fmtDateTimeFrom(r.at, ctx.now))}</b> için hatırlatacağım:\n${esc(text)}`;
 }
+
+// Son gösterilen listenin sırası: /sil N bu sıradaki kaydı siler. Arada bir kayıt gönderilir ya da yenisi araya
+// girerse numara başka kayda kaymaz. "rem:" önekiyle başlamaz, yoksa listReminders onu hatırlatma sanar.
+export const SHOWN_REMINDERS_KEY = "hatirlatma:liste";
+const SHOWN_TTL_S = 86400;
 
 async function cmdListe(ctx) {
   const items = await listReminders(ctx.kv);
+  let saved = true;
+  try {
+    await ctx.kv.put(SHOWN_REMINDERS_KEY, JSON.stringify(items.map((r) => r.key)), { expirationTtl: SHOWN_TTL_S });
+  } catch {
+    saved = false;
+    // Eski sıra kalırsa /sil onu kullanır; görülmeyen numarayla silinmesin diye silmeyi dener (o da olmazsa kalır)
+    await ctx.kv.delete(SHOWN_REMINDERS_KEY).catch(() => {});
+  }
   if (!items.length) return "Bekleyen hatırlatma yok. Eklemek için: <code>/hatirlat 15:00 kütüphane</code>";
-  const lines = items.map((r, i) => `${i + 1}. <b>${esc(fmtDateTime(r.at))}</b> ${esc(r.text)}`);
+  const when = (r) => `<b>${esc(fmtDateTimeFrom(r.at, ctx.now))}</b> ${esc(r.text)}`;
+  if (!saved) {
+    // Sıra kaydedilmedi: numara gösterilmez, /sil zaten bu listeyle çalışmaz
+    return `⏰ <b>Bekleyen hatırlatmalar</b>\n${items.map((r) => `• ${when(r)}`).join("\n")}\n\n` +
+      "Liste sırasını kaydedemedim. Numarayla silmek için listeyi yeniden aç: /hatirlatmalar";
+  }
+  const lines = items.map((r, i) => `${i + 1}. ${when(r)}`);
   return `⏰ <b>Bekleyen hatırlatmalar</b>\n${lines.join("\n")}\n\nSilmek için: <code>/sil 1</code>`;
 }
 
 async function cmdSil(args, ctx) {
   const n = Number.parseInt(args, 10);
   const items = await listReminders(ctx.kv);
-  if (!Number.isInteger(n) || n < 1 || n > items.length) {
-    return items.length ? `1 ile ${items.length} arasında bir numara yaz. Liste için: /hatirlatmalar` : "Silinecek hatırlatma yok.";
+  if (!items.length) return "Silinecek hatırlatma yok.";
+  let shown = null;
+  try {
+    const v = JSON.parse(await ctx.kv.get(SHOWN_REMINDERS_KEY));
+    if (Array.isArray(v) && v.every((k) => typeof k === "string")) shown = v;
+  } catch { /* okunamadı ya da bozuk: aşağıda liste istenir */ }
+  // Görülen sıra bilinmiyorsa (süresi doldu, bozuk, okunamadı) güncel sıraya göre silmek numarayı kaydırabilir: silme yok
+  if (!shown) return "Hangi listeyi gördüğünü bilemiyorum; hiçbir şeyi silmedim. Önce güncel listeye bak: /hatirlatmalar";
+  const range = shown;
+  if (!Number.isInteger(n) || n < 1 || n > range.length) {
+    return range.length ? `1 ile ${range.length} arasında bir numara yaz. Liste için: /hatirlatmalar` : "Liste değişti. Güncel liste için: /hatirlatmalar";
   }
-  const r = items[n - 1];
-  await ctx.kv.delete(r.key);
-  ctx.record?.("unremind", "ok");
-  return `🗑 Silindi: <b>${esc(fmtDateTime(r.at))}</b> ${esc(r.text)}`;
+  const r = items.find((x) => x.key === range[n - 1]);
+  if (!r) return `${n} numaralı hatırlatma listeyi gördüğünden beri gönderildi ya da silindi; hiçbir şeyi silmedim. Güncel liste için: /hatirlatmalar`;
+  // Silme onayla: "evet" yalnız burada gösterilen kaydı siler (deleteReminders anahtarı, saati ve metni yeniden denetler).
+  // Başka bir soru yanıt bekliyorsa onun üstüne yazılmaz.
+  let waiting = null;
+  try { waiting = JSON.parse(await ctx.kv.get(PENDING_KEY)); } catch { waiting = { unreadable: true }; }
+  if (waiting) {
+    const what = typeof waiting.label === "string" ? `\n<b>${esc(waiting.label)}</b>` : "";
+    return `Yanıtını beklediğim başka bir soru var:${what}\nÖnce ona <b>evet</b> ya da <b>hayır</b> yaz. Hatırlatmayı silmedim.`;
+  }
+  const question = await askConfirm(ctx, {
+    reminder: r.key, what: `${fmtDateTime(r.at)} ${r.text}`,   // deleteReminders bu biçimle karşılaştırır
+    label: `Hatırlatmayı sil: ${fmtDateTimeFrom(r.at, ctx.now)} ${r.text}`,
+  });
+  ctx.record?.("unremind", "asked");   // soru kuruldu; ret yanıtları kayıt bırakmaz ve "Uygulanmadı" olur
+  return question;
 }
 
 // Bir tarih notu silinince ona bağlı hatırlatmalar da silinir.
@@ -750,7 +806,7 @@ async function processMessage(message, ctx) {
   const move = moveRequest(text, cmd);
   if (move !== null) return void await deliver(ctx, [await previewMove(move, ctx, PENDING_KEY)]);
   if (!ctx.ai && !cmd && /^(?:evet|onayla|onayliyorum|hayir|vazgec|vazgectim|iptal|girdim|girmedim|gittim|gitmedim|katildim|katilmadim|sorma|bir daha sorma|artik sorma|odedim|odemedim|odendi|henuz odemedim|daha odemedim)\b/.test(plain(text))) {
-    const reply = await resolvePending(text, ctx, c => runCommand(c, ctx), true);
+    const reply = await resolvePending(text, { ...ctx, reminders: () => listReminders(ctx.kv) }, c => runCommand(c, ctx), true);
     if (reply !== null) return void await deliver(ctx, [reply]);
   }
   const history = cmd ? (cmd.command === "islemler" ? cmd.args : null) : historyQuestion(text);
@@ -780,10 +836,18 @@ async function processMessage(message, ctx) {
 }
 
 // Zamanı gelen hatırlatmaları gönderir. Gönderilemeyen silinmez, sonraki turda yeniden denenir.
+// 10 dakikadan fazla geciken hatırlatma (gönderim hatası, cron kesintisi) kurulduğu saati söyler; gün değiştiyse tarihi de
+const LATE_MS = 10 * 60000;
+function lateNote(at, now) {
+  if (now - at <= LATE_MS) return "";
+  const when = dateKey(at) === dateKey(now) ? fmtDateTime(at).split(" ")[2] : fmtDateTime(at);
+  return ` (${when} içindi, gecikti)`;
+}
+
 export async function sendDueReminders(ctx) {
   let sent = 0;
   for (const r of await listReminders(ctx.kv, ctx.now)) {
-    const ok = await ctx.send(`⏰ <b>Hatırlatma</b>\n${esc(r.text)}`);
+    const ok = await ctx.send(`⏰ <b>Hatırlatma</b>${esc(lateNote(r.at, ctx.now))}\n${esc(r.text)}`);
     if (ok === false) continue;
     await ctx.kv.delete(r.key);
     sent += 1;
@@ -987,7 +1051,6 @@ function context(env, now = Date.now(), origin = null) {
       },
     } : null,
     sendDocument: (name, text, caption, type) => sendDocument(env, name, text, caption, type),
-    tgFile: (fileId, maxBytes) => telegramFile(env, fileId, maxBytes),
     // Panel verileri için kısa süreli depo (Durable Object'te durur)
     cache: env.PC ? {
       get: async (name) => (await pcCall(env, "cget", { name })).value ?? null,

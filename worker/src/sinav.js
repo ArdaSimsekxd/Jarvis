@@ -5,8 +5,10 @@ import { dateKey, plain, trToMs } from "./logic.js";
 const DAY = 24 * 3600 * 1000;
 // Kelime başında olmalı: "revize", "televizyon" vize değildir; "vizesi", "finaller" sınavdır, "finalist" değildir.
 const EXAM_WORD = /(?:^|[^a-z0-9])(?:sinav|vize|quiz|midterm|butunleme|final(?!ist))/;
-// Başvuru, teslim, proje ve yarışma tarihleri sınav değildir ("TEKNOFEST finali son başvuru", "final projesi teslimi")
-const NOT_EXAM = /(basvuru|teslim|proje|yarisma)/;
+// Başvuru, teslim, proje ve yarışma tarihleri sınav değildir ("TEKNOFEST finali son başvuru", "final projesi teslimi").
+// Sınavın kendisine ait olmayan tarihler de: sonuç, not, itiraz ("vize sonuçları", "final notları ilan"). "İlan edildi",
+// "açıklandı" tek başına eleme sebebi değil: "Vize tarihi açıklandı: 05.01 10:00" gerçek sınav duyurusudur.
+const NOT_EXAM = /(basvuru|teslim|proje|yarisma|sonuc|itiraz|(?:^|[^a-z])not(?:u|lari)(?![a-z]))/;
 const COURSE_CODE = /\b[A-Z]{2,4} ?\d{3}[A-Z]?\b/;
 
 const titleOf = (n) => String(n?.title || n?.text || "").replace(/\. Kaynak: [\s\S]*$/, "").trim();

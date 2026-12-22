@@ -56,9 +56,10 @@ ${WAKE_DETECTOR}
     else if (first) sub("kOdevSub", "En yakın " + short(first.due), first.due - now < 864e5 ? "soon" : "");
     else sub("kOdevSub", data.canvas ? "Bekleyen yok" : "Canvas'a ulaşılamadı");
 
-    var up = (data.upcoming || [])[0];
-    put("kYakin", up ? up.text : "Boş", "big word" + (up ? "" : " dim"));
-    sub("kYakinSub", up ? dayLabel(up.at) + (up.allDay ? "" : " " + fTime.format(new Date(up.at))) + " · " + (KINDS[up.kind] || "Kayıt") : "Tarih ya da randevu yok");
+    var up = (data.upcoming || [])[0], upGone = (data.upcomingMissing || []).length > 0;   // okunamayan kaynak: liste eksik olabilir
+    put("kYakin", up ? up.text : upGone ? "?" : "Boş", "big word" + (up ? "" : " dim"));
+    if (up) sub("kYakinSub", dayLabel(up.at) + (up.allDay ? "" : " " + fTime.format(new Date(up.at))) + " · " + (upGone ? "eksik kaynak" : KINDS[up.kind] || "Kayıt"), upGone ? "soon" : "");
+    else sub("kYakinSub", upGone ? "Kayıtlar okunamadı" : "Tarih ya da randevu yok", upGone ? "soon" : "");
 
     var menu = data.menu || [];
     put("kYemek", menu.length ? menu.slice(0, 2).join(", ") : "Menü yok", "big word" + (menu.length ? "" : " dim"));
@@ -273,7 +274,12 @@ ${WAKE_DETECTOR}
     var box = $("upcoming"), ul = el("ul", "list"), kinds = { tarih: "TARİH", hatirlatma: "HATIRLATMA", fitness: "FİTNESS", odeme: "ÖDEME" };
     box.textContent = "";
     $("cUpcoming").textContent = "";
-    if (!data.upcoming.length) return empty(box, "Yaklaşan bir tarih, hatırlatma ya da randevu yok.");
+    var gone = data.upcomingMissing || [];   // okunamayan kaynak: liste eksik olabilir, okunabilenler yine gösterilir
+    function goneNote() { if (gone.length) box.appendChild(el("div", "empty", "Okunamadı: " + gone.join(", ") + ". Bu kayıtlar listede olmayabilir.")); }
+    if (!data.upcoming.length) {
+      empty(box, gone.length ? "Okunabilen kayıtlarda yaklaşan bir şey yok." : "Yaklaşan bir tarih, hatırlatma ya da randevu yok.");
+      return goneNote();
+    }
     data.upcoming.forEach(function (u) {
       var t = el("span"), w = el("span", "rem");
       if (kinds[u.kind]) t.appendChild(el("span", "kind", kinds[u.kind]));
@@ -288,6 +294,7 @@ ${WAKE_DETECTOR}
       ul.appendChild(li);
     });
     box.appendChild(ul);
+    goneNote();
     $("cUpcoming").textContent = data.upcoming.length + " kayıt";
   }
 

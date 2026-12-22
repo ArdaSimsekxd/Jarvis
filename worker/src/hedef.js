@@ -5,9 +5,10 @@ const KEY = "weeklyGoal";
 const usage = "Örnek · /hedef kaydet Cüzdan yap | Kalıbı çiz\nAlışkanlık için /hedef günlük 70 sayfa oku | 10 sayfa oku";
 const unavailable = "Hedef kaydını doğrulayamadım. /hedef ile tekrar kontrol et.";
 
-function week(now) {
+// Haftanın pazartesisi; back: kaç hafta önce
+function week(now, back = 0) {
   const { y, m, d, wd } = trParts(now);
-  return dateKey(trToMs(y, m, d - (wd + 6) % 7));
+  return dateKey(trToMs(y, m, d - (wd + 6) % 7 - 7 * back));
 }
 
 export async function changeGoal(storage, body) {
@@ -18,7 +19,12 @@ export async function changeGoal(storage, body) {
     const item = await tx.get(KEY);
     return item?.week === start ? item : null;
   };
-  if (action === "get") return { item: await current(storage) };
+  if (action === "get") {
+    // Kayıt tek: hafta dönünce yalnız bir önceki haftanınki "previous" olarak okunur (kapatılan silinmiştir, daha eskisi yok
+    // sayılır). Yeni hafta için hiçbir şey kendiliğinden kurulmaz.
+    const raw = await storage.get(KEY);
+    return { item: raw?.week === start ? raw : null, previous: raw?.week === week(now, 1) ? raw : null };
+  }
   return storage.transaction(async tx => {
     const item = await current(tx);
     if ((item?.id ?? null) !== expected) return { error: "Hedef değişti. /hedef ile son halini kontrol et." };
@@ -59,10 +65,19 @@ export function goalRequest(text) {
   return (m[3] === "her gun" ? "günlük " : "kaydet ") + raw.slice(m[1].length, m[1].length + m[2].length) + " | " + raw.slice(-m[4].length);
 }
 
-export async function getGoal(ctx) {
+async function readGoal(ctx) {
   const result = await ctx.pc.call("goal", { action: "get", now: ctx.now });
   if (!result || result.error || !Object.hasOwn(result, "item")) throw new Error(unavailable);
-  return result.item;
+  return result;
+}
+
+export const getGoal = async (ctx) => (await readGoal(ctx)).item;
+
+// Bu hafta hedef yokken geçen haftanınki: ilerlemesi ve aynı hedefle devam etmenin açık komutu
+function previousLines(p) {
+  const progress = p.daily ? `${p.days.length} gün tamamlandı` : p.days.length ? "ilk adım tamamlandı" : "ilk adım tamamlanmadı";
+  return [`Geçen haftanın hedefi · ${esc(p.title)} · ${p.daily ? "her gün" : "ilk adım"} ${esc(p.step)} (${progress}).`,
+    `Aynı hedefle devam: <code>/hedef ${p.daily ? "günlük" : "kaydet"} ${esc(p.title)} | ${esc(p.step)}</code>`];
 }
 
 export async function cmdGoal(args, ctx) {
@@ -73,7 +88,8 @@ export async function cmdGoal(args, ctx) {
   const fields = raw.slice(raw.indexOf(" ") + 1).split("|").map(s => s.trim());
   if (save && (fields.length !== 2 || fields.some(s => !s))) return usage;
   try {
-    let item = await getGoal(ctx);
+    const read = await readGoal(ctx);
+    let item = read.item;
     if (q) {
       const action = save ? "save" : q === "bitti" ? "done" : "close";
       const result = await ctx.pc.call("goal", {
@@ -85,7 +101,7 @@ export async function cmdGoal(args, ctx) {
       item = result?.item;
       if (!item || (action === "done" && !goalDone(item, ctx.now))) return unavailable;
     }
-    if (!item) return "Bu hafta seçilmiş bir hedef yok.\n" + usage;
+    if (!item) return ["Bu hafta seçilmiş bir hedef yok.", ...(read.previous && !q ? previousLines(read.previous) : [usage])].join("\n");
     const done = goalDone(item, ctx.now);
     const status = done ? (item.daily ? "✅ Bugünkü adım tamamlandı." : "✅ İlk adım tamamlandı.") : "Tamamlayınca /hedef bitti yaz.";
     return ["🎯 Bu hafta · " + esc(item.title), (item.daily ? "Her gün" : "İlk adım") + " · " + esc(item.step),

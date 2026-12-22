@@ -38,17 +38,20 @@ export async function addItem(kv, text, nowMs, id) {
   return { item };
 }
 
-// Numara (listedeki sıra), kimlik ya da metindeki bir sözcükle bulur
-export function findItem(items, word) {
+// Numara (listedeki sıra), kimlik ya da metindeki bir sözcükle arar: { item } tek eşleşme, { many: [[sıra, madde]] }
+// birden fazla, { range: true } liste dışı numara, {} hiç yok
+export function lookupItem(items, word) {
   const w = plain(word).replace(/^#/, "");
-  if (!w) return null;
+  if (!w) return {};
   const n = listNumber(w);   // "2", "2.", "ikinci", "2. madde"
-  if (n) return items[n - 1] ?? null;
+  if (n) return items[n - 1] ? { item: items[n - 1] } : { range: true };
   const byId = items.find((i) => i.id === w);
-  if (byId) return byId;
-  const hits = items.filter((i) => plain(i.text).includes(w));
-  return hits.length === 1 ? hits[0] : null;
+  if (byId) return { item: byId };
+  const hits = items.map((i, k) => [k + 1, i]).filter(([, i]) => plain(i.text).includes(w));
+  return hits.length === 1 ? { item: hits[0][1] } : hits.length ? { many: hits } : {};
 }
+
+export const findItem = (items, word) => lookupItem(items, word).item ?? null;
 
 export async function doneItem(kv, word) {
   const items = await loadItems(kv);
@@ -71,6 +74,26 @@ export function formatItems(items) {
   return [`📝 <b>Aklımda</b> · ${items.length}`, ...items.map((i, n) => `${n + 1}. ${esc(i.text)}`), "", "Bitince: <code>/aklimda bitti 1</code>"].join("\n");
 }
 
+// Birden fazla eşleşme: maddeler listedeki numaralarıyla. Telegram 4000 karakterde keser; seçim satırı kesilmesin diye
+// maddeler sınıra kadar eklenir (kaçışlı uzunlukla), sığmayanların sayısı söylenir, seçim satırı hep en sonda kalır.
+const REPLY_MAX = 3500;
+function manyReply(target, many) {
+  const head = `"${esc(Array.from(target).slice(0, 60).join(""))}" ${many.length} maddeyle eşleşiyor:`;
+  const ask = `Hangisi? Örnek: <code>/aklimda bitti ${many[0][0]}</code>`;
+  const lines = [head];
+  let size = head.length + ask.length + 80;   // 80: "… ve N eşleşme daha" satırına yer
+  for (const [i, [n, item]] of many.entries()) {
+    const line = `${n}. ${esc(item.text)}`;
+    if (size + line.length + 1 > REPLY_MAX) {
+      lines.push(`… ve ${many.length - i} eşleşme daha. Tamamı için: <code>/aklimda</code>`);
+      break;
+    }
+    lines.push(line);
+    size += line.length + 1;
+  }
+  return [...lines, ask].join("\n");
+}
+
 // "/aklimda" komutu
 export async function cmdAklimda(args, ctx) {
   const raw = cleanText(args);
@@ -81,10 +104,18 @@ export async function cmdAklimda(args, ctx) {
   if (["bitti", "yaptim", "tamam", "sil", "cikar", "kaldir"].includes(verb)) {
     const target = rest.join(" ");
     if (!target) return "Hangisi? Örnek: <code>/aklimda bitti 2</code>";
-    const item = await doneItem(ctx.kv, target);
+    const items = await loadItems(ctx.kv);
+    const { item, many, range } = lookupItem(items, target);
+    // Belirsizse hiçbir şey silinmez: eşleşenler listedeki numaralarıyla gösterilir, seçim istenir
+    if (many) return manyReply(target, many);
+    if (range) {
+      return items.length ? `Listede ${items.length} madde var; 1–${items.length} arası bir numara yaz. Liste için: <code>/aklimda</code>`
+        : "📝 Aklımda listesi boş.";
+    }
     if (!item) return `"${esc(target)}" ile eşleşen tek bir madde bulamadım. Liste için: <code>/aklimda</code>`;
+    await saveItems(ctx.kv, items.filter((i) => i !== item));
     ctx.record?.("done", "ok");
-    const left = (await loadItems(ctx.kv)).length;
+    const left = items.length - 1;
     return `✅ <s>${esc(item.text)}</s>\n${left ? `Listede ${left} madde kaldı.` : "Liste bitti, tebrikler."}`;
   }
   const text = verb === "ekle" ? rest.join(" ") : raw;

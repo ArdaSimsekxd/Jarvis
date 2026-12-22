@@ -31,7 +31,9 @@ export function fmtTl(kurus) {
   return `${String(lira).replace(/\B(?=(\d{3})+(?!\d))/g, ".")}${k ? "," + String(k).padStart(2, "0") : ""} TL`;
 }
 
-export async function loadMonth(kv, key) {
+// strict: okuma hatası ya da bozuk kayıt boş ay sayılmaz, hata fırlatılır (ödeme cron'u "harcamada yok" sanıp bildirmesin).
+// Kayıt hiç yoksa (null) her iki modda da boş aydır.
+export async function loadMonth(kv, key, strict = false) {
   try {
     const s = JSON.parse((await kv.get(key)) ?? "null");
     if (s && Array.isArray(s.items)) {
@@ -39,7 +41,10 @@ export async function loadMonth(kv, key) {
       if (s.uyari && typeof s.uyari === "object") out.uyari = s.uyari;
       return out;
     }
-  } catch { /* bozuk: boş ay */ }
+    if (strict && s !== null) throw new Error("harcama kaydı bozuk");
+  } catch (err) {
+    if (strict) throw err;   // bozuk ya da okunamadı
+  }
   return { next: 1, items: [] };
 }
 const saveMonth = (kv, key, s) => kv.put(key, JSON.stringify(s), { expirationTtl: TTL });
@@ -173,13 +178,16 @@ function settle(s, budget, cat) {
 const daysLeft = (nowMs) => { const { y, m, d } = trParts(nowMs); return new Date(Date.UTC(y, m, 0)).getUTCDate() - d + 1; };
 
 // Özet, panel ve /hafta için bütçe durumu; bütçe yoksa null. daily yalnız bu ay ve kalan varken.
+// Yalnız bu ay: bütçe tek kayıt ve geçmişi tutulmaz, başka aya bugünkü bütçe uygulanırsa (sonradan değişmiş olabilir)
+// "aşıldı" ya da kategori limiti yanlış olur. Geçmiş ayın toplamları bütçesiz gösterilir.
 export function budgetView(budget, s, key, nowMs) {
+  if (key !== monthKey(nowMs)) return null;
   if (!budget.aylik && !Object.keys(budget.kat).length) return null;
   const out = { kat: {} };
   if (budget.aylik) {
     const total = sum(s.items);
     Object.assign(out, { aylik: budget.aylik, left: budget.aylik - total, pct: Math.floor((total * 100) / budget.aylik) });
-    if (key === monthKey(nowMs) && out.left > 0) out.daily = Math.floor(out.left / daysLeft(nowMs));
+    if (out.left > 0) out.daily = Math.floor(out.left / daysLeft(nowMs));
   }
   for (const [k, v] of Object.entries(budget.kat)) out.kat[k] = { ad: v.ad, kurus: v.kurus, spent: sum(s.items.filter((x) => plain(x.cat) === k)) };
   return out;
@@ -275,7 +283,7 @@ export function panelMonths(nowMs) {
 }
 
 // Panelin Harcama bölümü: ayın toplamı, bütçe, kategori payları ve son 10 kayıt (iki KV get).
-// ym verilirse o ay (panelMonths içinde olmalı); geçmiş ay salt okunur, günlük tutar yok (budgetView yalnız bu ay verir).
+// ym verilirse o ay (panelMonths içinde olmalı); geçmiş ay salt okunur, bütçe çubuğu ve kategori limiti yok (budgetView yalnız bu ay).
 export async function monthSummary(kv, nowMs, ym = null) {
   const months = panelMonths(nowMs), i = ym ? months.indexOf(ym) : 0;
   if (i < 0) return null;

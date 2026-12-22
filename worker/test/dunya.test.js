@@ -161,6 +161,7 @@ test("/durum dunya: yalnız sayılar, kişisel içerik yok", async () => {
   const { ctx } = world({ "kestirme:son:okul": String(at(5, 8)) });
   const text = await cmdDurum("dünya", ctx);
   assert.equal(text, await worldSummary(ctx));
+  assert.equal(text.split("\n")[0], "🌍 <b>Dünya modeli</b> · Günüm, panel, inisiyatif, çıkış uyarısı ve yoklama bu ortak okumayı kullanır");
   assert.match(text, /3 ders, 2 sınav, 1 teslim, 1 fitness, 2 hatırlatma, 1 ödeme/);
   assert.match(text, /Okuma: 8 KV get · 1 KV list · 2 önbellek · dış istek yok/);
   assert.match(text, /Konum: biliniyor \(kestirme\)/);

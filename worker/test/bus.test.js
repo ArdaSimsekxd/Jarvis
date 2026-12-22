@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  BASE, BUS_KEY, INDEX_KEY, PASS_KEY, busLocation, crawlBus, cmdOtobus, formatPasses, formatStop, formatTimetable, groupByLine, parseTimetable, learnLines, measure, mentionedLine, mentionedStop,
+  BASE, BUS_HELP, BUS_KEY, INDEX_KEY, PASS_KEY, busLocation, crawlBus, cmdOtobus, formatPasses, formatStop, formatTimetable, groupByLine, parseTimetable, learnLines, measure, mentionedLine, mentionedStop,
   nearestStops, parseArrivals, parseMapStops, parseStops, routeGuess, splitLine, stopCode, titleTr,
 } from "../src/bus.js";
 import { toSteps } from "../src/brain.js";
 import { handleMessage } from "../src/index.js";
-import { trToMs } from "../src/logic.js";
+import { distanceText, trToMs } from "../src/logic.js";
 
 const NOW = trToMs(2026, 11, 22, 13, 12);
 const ARRIVE = `${BASE}/OtobusTramvayHatlari/DurakDetay?DurakID=`;
@@ -90,7 +90,7 @@ test("otobüs: geliş süreleri okunur, aynı hat tek satır olur", () => {
   assert.deepEqual(lines.find((l) => l.code === "485").mins, [13, 23]);
   const text = formatStop({ id: "7548", label: "okul" }, parseArrivals(ARRIVALS), NOW);
   assert.match(text, /^🚌 <b>okul durağı<\/b> \(7548\) · 13:12/);
-  assert.match(text, /<b>485<\/b> Şehir Merkezi - Ertuğrul Gazi Mah\. - Camikebir · 13 dk, 23 dk/);
+  assert.match(text, /<b>485<\/b> Şehir Merkezi - Ertuğrul Gazi Mah\. - Camikebir · 13 dk \(13:25\), 23 dk/);
   assert.match(formatStop({ id: "1", name: "X", km: 0.123 }, [], NOW), /X<\/b> \(1\) · 13:12 · 120\u00a0m uzakta\nŞu an bu durağa yaklaşan otobüs görünmüyor/);
 });
 
@@ -293,7 +293,7 @@ test("otobüs: cümledeki hat yakalanır, planlayıcı unutsa ya da durak sansa 
 
 test("otobüs: kaydet, adla sor, sil", async () => {
   const ctx = fakeCtx();
-  assert.match(await cmdOtobus("ekle 7548 okul", ctx), /okul durağını kaydettim: 7548 \(Erkilet Bulv\. AGÜ 1\)\.\nSormak için: <code>\/otobus okul<\/code>/);
+  assert.match(await cmdOtobus("ekle 7548 okul", ctx), /okul durağını kaydettim: 7548 \(Erkilet Bulv\. AGÜ 1\)\.\nSormak için: <code>\/otobus 7548<\/code>/);
   assert.deepEqual(JSON.parse(ctx.kv.values.get(BUS_KEY)).stops, [{ id: "7548", label: "okul", name: "Erkilet Bulv. AGÜ 1" }]);
   assert.match(await cmdOtobus("okul", ctx), /^🚌 <b>okul durağı<\/b> \(7548\)/);
   assert.match(await cmdOtobus("okula", ctx), /^🚌 <b>okul durağı<\/b> \(7548\)/, "ekle yazılmış ad");
@@ -570,4 +570,134 @@ test("durak kartında geç gelen liste yeni seçimi ezmez, hat tarifesi ve geri 
   await settle();
   assert.ok(find("5 dk · 13:17"));
   assert.ok(reveals.includes(true));
+});
+
+test("otobüs durak listesi: her hattın ilk dakika tahmini saatli; geliyor saatsiz; saat başı ve gece yarısı; tek hat aynı", () => {
+  const stop = { id: "7548", label: "Cumhuriyet" };
+  const a = (code, min) => ({ code, name: "Hat", type: "bus", min });
+  const rows = (now, list) => formatStop(stop, [...list].sort((x, y) => x.min - y.min), now).split("\n").slice(1);   // parseArrivals sıralı verir
+  // Saat başı geçişi: 13:58 + 5 dk = 14:03
+  assert.deepEqual(rows(trToMs(2026, 12, 22, 13, 58), [a("15", 5), a("250", 2), a("15", 17), a("15", 30), a("15", 45)]), [
+    "<b>250</b> Hat · 2 dk (14:00)",
+    "<b>15</b> Hat · 5 dk (14:03), 17 dk, 30 dk",     // en fazla 3 geliş, yalnız ilki saatli
+  ]);
+  // Gece yarısı: 23:55 + 10 dk = 00:05; "geliyor" saatsiz, saat ilk dakika tahmininde
+  assert.deepEqual(rows(trToMs(2026, 12, 31, 23, 55), [a("62", 0), a("62", 10), a("448", 0)]), [
+    "<b>62</b> Hat · geliyor, 10 dk (00:05)",
+    "<b>448</b> Hat · geliyor",
+  ]);
+  // Tek hat yanıtı değişmez
+  assert.equal(formatStop(stop, [a("15", 5), a("15", 17)], trToMs(2026, 12, 22, 13, 58), "15"),
+    "🚌 <b>Cumhuriyet durağı</b> (7548) · 13:58\n<b>15</b> Hat · 5 dk (14:03), 17 dk (14:15)");
+  // En fazla 8 hat
+  assert.equal(rows(trToMs(2026, 12, 22, 10, 0), Array.from({ length: 10 }, (_, i) => a(String(100 + i), i + 1))).length, 8);
+});
+
+test("durak mesafesi: önce yuvarlanır, sonra birim seçilir; sıfıra düşen mesafe «10 m'den yakın»; konumla durak seçimi aynı", async () => {
+  const NB = "\u00a0";
+  const cases = [[0, `10${NB}m'den yakın`], [0.004, `10${NB}m'den yakın`], [0.005, `10${NB}m uzakta`], [0.123, `120${NB}m uzakta`],
+    [0.994, `990${NB}m uzakta`], [0.995, `1.0${NB}km uzakta`], [0.996, `1.0${NB}km uzakta`], [1.04, `1.0${NB}km uzakta`], [3.66, `3.7${NB}km uzakta`]];
+  for (const [km, want] of cases) {
+    assert.equal(distanceText(km), want, String(km));
+    assert.match(formatStop({ id: "1", name: "X", km }, [], NOW), new RegExp(`^🚌 <b>X</b> \\(1\\) · 13:12 · ${want}\n`), String(km));
+  }
+  // Sahte konum tam durağın üstünde: aynı durak seçilir, mesafe sıfır yazılmaz
+  const index = { stops: { 7548: ["Erkilet Blv 5 AGÜ", AGU.lat, AGU.lon], 449: ["Erkilet Blv 7", 38.74278, 35.47519] }, lines: {} };
+  const near = nearestStops(index, AGU);
+  assert.equal(near[0].id, "7548", "seçilen durak aynı");
+  assert.equal(near[0].km, 0, "mesafe hesabı aynı");
+  const kv = fakeKv({ [BUS_KEY]: JSON.stringify({ stops: [{ id: "7548", label: "okul" }] }) });
+  const text = await busLocation({ latitude: AGU.lat, longitude: AGU.lon }, fakeCtx({ kv }));
+  assert.match(text, /^🚌 <b>Erkilet Blv 5 AGÜ<\/b> \(7548\) · 13:12 · 10\u00a0m'den yakın\n/);
+  assert.doesNotMatch(text, /0\u00a0m uzakta/);
+});
+
+test("/otobus: ilk 3 kayıtlı durak canlı sorulur, kalanların sayısı ve liste yolu yazılır; /otobus liste istek atmaz", async () => {
+  const saved = [["7548", "okul"], ["449", "ev"], ["14", "spor"], ["467", "kütüphane <2>"]].map(([id, label]) => ({ id, label }));
+  const run = async (count, args = "") => {
+    const ctx = fakeCtx({ kv: fakeKv({ [BUS_KEY]: JSON.stringify({ stops: saved.slice(0, count) }) }) });
+    const text = await cmdOtobus(args, ctx);
+    return { text, live: ctx.calls.filter((c) => c.url.startsWith(ARRIVE)).map((c) => c.url.slice(ARRIVE.length)), calls: ctx.calls.length };
+  };
+  // Üç kayıt: üçü sorulur, ek satır yok
+  const three = await run(3);
+  assert.deepEqual(three.live, ["7548", "449", "14"]);
+  assert.doesNotMatch(three.text, /durak daha|otobus liste/);
+  // Dört kayıt: yine yalnız ilk üçü sorulur; kalan sayısı ve liste yolu
+  const four = await run(4);
+  assert.deepEqual(four.live, ["7548", "449", "14"], "canlı istek artmaz");
+  assert.ok(four.text.endsWith("\n\nKayıtlı 1 durak daha var. Hepsi için: <code>/otobus liste</code>"));
+  assert.doesNotMatch(four.text, /kütüphane/);
+  // Liste: hepsi, siteye istek yok
+  const list = await run(4, "liste");
+  assert.equal(list.calls, 0);
+  assert.equal(list.text, "🚏 <b>Kayıtlı duraklar</b> (4)\n<code>7548</code> okul\n<code>449</code> ev\n<code>14</code> spor\n<code>467</code> kütüphane &lt;2&gt;\n\nSormak için durak numarasıyla: <code>/otobus 7548</code>");
+  assert.match((await run(0, "liste")).text, /^Henüz kayıtlı durak yok\./);
+  // "liste" adlı kayıtlı durak: /otobus liste yine tüm listeyi açar (ipucu hep çalışır), o durak numarasıyla sorulur
+  const withListe = [...saved, { id: "88", label: "liste" }];
+  const named = () => fakeCtx({ kv: fakeKv({ [BUS_KEY]: JSON.stringify({ stops: withListe }) }) });
+  const all = named();
+  const footer = await cmdOtobus("", all);
+  assert.ok(footer.endsWith("Kayıtlı 2 durak daha var. Hepsi için: <code>/otobus liste</code>"));
+  assert.deepEqual(all.calls.filter((c) => c.url.startsWith(ARRIVE)).map((c) => c.url.slice(ARRIVE.length)), ["7548", "449", "14"]);
+  for (const word of ["liste", "Liste", "kayıtlı", "kayıtlılar"]) {
+    const ctx = named();
+    const text = await cmdOtobus(word, ctx);
+    assert.equal(ctx.calls.length, 0, word);
+    assert.match(text, /^🚏 <b>Kayıtlı duraklar<\/b> \(5\)\n[\s\S]*\n<code>88<\/code> liste\n\nSormak için durak numarasıyla: <code>\/otobus 7548<\/code>$/, word);
+  }
+  const byNumber = named();
+  assert.match(await cmdOtobus("88", byNumber), /liste durağı<\/b> \(88\)/);
+  assert.deepEqual(byNumber.calls.filter((c) => c.url.startsWith(ARRIVE)).map((c) => c.url.slice(ARRIVE.length)), ["88"]);
+  // Listedeki örnek komut gerçekten o durağı sorar
+  const first = fakeCtx({ kv: fakeKv({ [BUS_KEY]: JSON.stringify({ stops: [{ id: "88", label: "liste" }] }) }) });
+  const example = /<code>\/otobus (\d+)<\/code>$/.exec(await cmdOtobus("liste", first))[1];
+  assert.equal(example, "88");
+  await cmdOtobus(example, first);
+  assert.deepEqual(first.calls.filter((c) => c.url.startsWith(ARRIVE)).map((c) => c.url.slice(ARRIVE.length)), ["88"]);
+  assert.match(BUS_HELP, /<code>\/otobus liste<\/code> kayıtlı durakların hepsi/);
+});
+
+test("canlı liste boşken hat sorma yolu durak numarasıyla, yer tutucuyla; dolu liste, tek hat ve site hatası aynı", async () => {
+  const hint = (id) => `\nBelli bir hattın bugünkü geliş saatleri için durak numarasından sonra hat kodunu yaz: <code>/otobus ${id} HAT</code> (HAT yerine hattın numarası)`;
+  const kv = () => fakeKv({ [BUS_KEY]: JSON.stringify({ stops: [{ id: "7548", label: "okul" }] }) });
+  const empty = { [ARRIVE]: { status: 200, body: [] } };
+  // Kayıtlı ad ve yalnız numara: örnek hep numarayla
+  const saved = await cmdOtobus("okul", fakeCtx({ kv: kv(), routes: empty }));
+  assert.equal(saved, "🚌 <b>okul durağı</b> (7548) · 13:12\nŞu an bu durağa yaklaşan otobüs görünmüyor." + hint("7548"));
+  assert.ok(formatStop({ id: "449", name: "Erkilet Blv 7" }, [], NOW).endsWith(hint("449")));
+  // Örnek gerçek bir hat kodu taşımaz: o duraktan geçen bir sefer gibi okunmaz
+  assert.equal(splitLine("7548 HAT"), null);
+  assert.doesNotMatch(saved, /\/otobus 7548 [a-z]?\d/i);
+  // Konumdan gelen boş durak da aynı ipucunu alır (bilinen durak dizini sahte)
+  const located = fakeKv({ [INDEX_KEY]: JSON.stringify({ stops: { 7548: ["Erkilet Blv 5 AGÜ", AGU.lat, AGU.lon] }, lines: {} }) });
+  const near = await busLocation({ latitude: AGU.lat, longitude: AGU.lon }, fakeCtx({ kv: located, routes: empty }), { only: "bus" });
+  assert.equal(near, "🚌 <b>Erkilet Blv 5 AGÜ</b> (7548) · 13:12 · 10\u00a0m'den yakın\nŞu an bu durağa yaklaşan otobüs görünmüyor." + hint("7548"));
+  // Dolu liste değişmez
+  const full = await cmdOtobus("okul", fakeCtx({ kv: kv() }));
+  assert.doesNotMatch(full, /HAT|görünmüyor/);
+  assert.match(full, /<b>448<\/b>/);
+  // Tek hat sorusu boş listede ipucu almaz
+  assert.doesNotMatch(formatStop({ id: "7548", label: "okul" }, [], NOW, "250"), /HAT/);
+  // Site hatası aynı
+  const down = await cmdOtobus("okul", fakeCtx({ kv: kv(), routes: { [ARRIVE]: { status: 500, body: null } } }));
+  assert.equal(down, "🚌 <b>okul</b>: Kayseri Ulaşım'ın sitesi şu an cevap vermiyor, birazdan yeniden dener misin?");
+});
+
+test("durak kaydetme onayı: örnek durak numarasıyla, çok kelimeli ve alt komutla çakışan adda da yeni durağı sorar", async () => {
+  const live = (ctx) => ctx.calls.filter((c) => c.url.startsWith(ARRIVE)).map((c) => c.url.slice(ARRIVE.length));
+  for (const [saved, args, id] of [
+    [[{ id: "7548", label: "okul arka" }], "ekle 449 okul ön", "449"],   // ilk kelimesi başka kayıtla aynı
+    [[], "ekle 88 liste", "88"],                                          // alt komut adı
+    [[], "ekle 14 sil", "14"],
+    [[], "ekle 467 merkez kütüphane önü", "467"],
+  ]) {
+    const ctx = fakeCtx({ kv: fakeKv({ [BUS_KEY]: JSON.stringify({ stops: saved }) }) });
+    const reply = await cmdOtobus(args, ctx);
+    const example = /Sormak için: <code>\/otobus (.+)<\/code>$/.exec(reply)?.[1];
+    assert.equal(example, id, args);
+    ctx.calls.length = 0;
+    await cmdOtobus(example, ctx);
+    assert.deepEqual(live(ctx), [id], `${args}: örnek yalnız yeni durağı sorar`);
+  }
 });

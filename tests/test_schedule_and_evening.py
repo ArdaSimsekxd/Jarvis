@@ -71,7 +71,7 @@ class EveningPreviewTest(unittest.TestCase):
             a("Geçti", "2026-11-15T17:00:00Z"),                   # 20:00, geçmiş
             a("Yarın <1>", "2026-11-16T14:00:00Z"),               # Pazartesi 17:00
             a("Yarın teslim edildi", "2026-11-16T15:00:00Z", submission={"submitted_at": "2026-11-14T10:00:00Z"}),
-            a("Gece yarısından sonra", "2026-11-15T21:30:00Z"),   # Pazartesi 00:30 -> yarın
+            a("Gece yarısından sonra", "2026-11-15T21:30:00Z"),   # Pazartesi 00:30 -> bu gece, tarihiyle
             a("Öbür gün", "2026-11-17T10:00:00Z"),
             a("Taslak", "2026-11-16T10:00:00Z", published=False),
         ]}
@@ -79,13 +79,35 @@ class EveningPreviewTest(unittest.TestCase):
         text = ep.build(COURSES, assignments, self.NOW, menu, schedule.parse(PROGRAM))
 
         self.assertTrue(text.startswith("🌙 <b>Yarın:</b> Pazartesi, 16.11.2026"))
-        self.assertIn('🚨 <b>Bu gece teslim</b>\n• <b>23:59</b> EE452: <a href="https://c/Bu gece">Bu gece</a>', text)
+        self.assertIn('🚨 <b>Bu gece teslim</b>\n• <b>23:59</b> EE452: <a href="https://c/Bu gece">Bu gece</a>\n'
+                      '• <b>Pazartesi 16.11 00:30</b> EE452: <a href="https://c/Gece yarısından sonra">Gece yarısından sonra</a>\n\n', text)
         self.assertIn("📚 <b>Yarının dersleri</b>\n• <b>09:00–09:45</b> MATH101", text)
-        self.assertIn("🔴 <b>Yarın teslim</b>\n• <b>00:30</b> EE452: ", text)
+        self.assertIn("🔴 <b>Yarın teslim</b>\n• <b>17:00</b> EE452: ", text)
         self.assertIn("Yarın &lt;1&gt;", text)
         self.assertIn("🍽 <b>Yarının menüsü</b>\n• <b>Çorba:</b> Mercimek", text)
         for hidden in ("Geçti", "teslim edildi", "Öbür gün", "Taslak", "bugün"):
             self.assertNotIn(hidden, text)
+
+    def test_early_morning_deadline_is_tonight(self):
+        assignments = {1: [
+            a("Altı elli dokuz", "2026-11-16T03:59:00Z"),   # Pazartesi 06:59 -> bu gece
+            a("Yedi", "2026-11-16T04:00:00Z"),              # Pazartesi 07:00 -> yarın
+            a("Gece yarısı", "2026-11-15T21:00:00Z"),       # Pazartesi 00:00 -> bu gece
+        ]}
+        menu = {"days": {"2026-11-16": {"Çorba": "Mercimek"}, "2026-11-15": ["bugün"]}}
+        text = ep.build(COURSES, assignments, self.NOW, menu, schedule.parse(PROGRAM))
+        self.assertEqual(text, "\n\n".join([
+            "🌙 <b>Yarın:</b> Pazartesi, 16.11.2026",
+            "🚨 <b>Bu gece teslim</b>\n"
+            '• <b>Pazartesi 16.11 00:00</b> EE452: <a href="https://c/Gece yarısı">Gece yarısı</a>\n'
+            '• <b>Pazartesi 16.11 06:59</b> EE452: <a href="https://c/Altı elli dokuz">Altı elli dokuz</a>',
+            "📚 <b>Yarının dersleri</b>\n• <b>09:00–09:45</b> MATH101\n• <b>10:00–11:45</b> EE452 · F0C04",
+            '🔴 <b>Yarın teslim</b>\n• <b>07:00</b> EE452: <a href="https://c/Yedi">Yedi</a>',
+            "🍽 <b>Yarının menüsü</b>\n• <b>Çorba:</b> Mercimek",
+        ]))
+        # Yalnız gece teslimi varken de mesaj gider, başlık yine yarının tarihi
+        only = ep.build(COURSES, {1: [a("Gece yarısı", "2026-11-15T21:00:00Z")]}, self.NOW, {"days": {}}, {})
+        self.assertTrue(only.startswith("🌙 <b>Yarın:</b> Pazartesi, 16.11.2026\n\n🚨 <b>Bu gece teslim</b>\n• <b>Pazartesi 16.11 00:00</b>"))
 
     def test_nothing_to_say_sends_nothing(self):
         saturday = datetime(2026, 11, 14, 18, 0, tzinfo=timezone.utc)   # yarın Pazar: ders, teslim, menü yok

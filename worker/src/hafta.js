@@ -1,4 +1,4 @@
-import { dateKey, esc, plain, trParts, trToMs } from "./logic.js";
+import { MONTH_NAMES, dateKey, esc, plain, trParts, trToMs } from "./logic.js";
 import { readStudyDay } from "./study_review.js";
 import { getGoal } from "./hedef.js";
 import { fmtTl, monthBudgetLine, weekSpending } from "./harcama.js";
@@ -55,9 +55,12 @@ export async function cmdWeek(ctx) {
       `Tamamlandı · ${days.map(short).join(", ")}` : "Tamamlanma durumu bilinmiyor.");
   } else lines.push(goal === null ? "Etkin hedef yok." : "Hedefi doğrulayamadım.");
   // Kayıt yoksa (null) bölüm çıkmaz; okunamazsa (undefined) söylenir.
-  if (spent) lines.push("", "💸 <b>Harcama</b>", `Toplam · ${fmtTl(spent.total)}`, `En çok · ${esc(spent.top.cat)} (${fmtTl(spent.top.kurus)})`);
+  // Hafta iki aya yayılabilir; toplam haftanın tamamı, bütçe yalnız bu ayınki: ikisi de hangi döneme ait olduğunu söyler
+  const months = [...new Set(dates.map(day => MONTH_NAMES[Number(day.slice(5, 7)) - 1]))];
+  const span = months.length > 1 ? ` (${months.join(" ve ")})` : "";
+  if (spent) lines.push("", "💸 <b>Harcama</b>", `Toplam · ${fmtTl(spent.total)}${span}`, `En çok · ${esc(spent.top.cat)} (${fmtTl(spent.top.kurus)})`);
   else if (spent === undefined) lines.push("", "💸 Harcamalara ulaşamadım.");
-  if (budget) lines.push(...(spent ? [] : ["", "💸 <b>Harcama</b>"]), esc(budget));
+  if (budget) lines.push(...(spent ? [] : ["", "💸 <b>Harcama</b>"]), esc(budget.replace(/^Bütçe /, `${months.at(-1)} bütçesi `)));
   const tip = advice(done, left, unknown, dates.length - missing, goalDays, active);
   if (tip) lines.push("", "💡 <b>Gelecek hafta</b>", tip);
   return lines.join("\n");

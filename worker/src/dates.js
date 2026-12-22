@@ -358,8 +358,10 @@ export async function cmdTarihler(args, ctx) {
   const p = trParts(ctx.now);
   const today = `${p.y}-${two(p.m)}-${two(p.d)}`;
   const mem = await loadMemory(ctx.kv);
+  // Gün, sonra saat (eski notlarda saat metinden: noteEvent); saatsiz kayıt o günün saatlilerinden sonra, eşitlikte numara
+  const clock = (n) => { const ev = noteEvent(n); return ev?.timed ? ev.hh * 60 + ev.mm : 24 * 60; };
   const coming = mem.notes.filter((n) => n.kind === "tarih" && n.day && (n.until || n.day) >= today)
-    .sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : a.id - b.id));
+    .sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : clock(a) < clock(b) ? -1 : clock(a) > clock(b) ? 1 : a.id - b.id));
   if (!coming.length) {
     return "📅 Mail ve duyurulardan bulduğum yaklaşan bir tarih yok. Yeni gelen mail ve Canvas duyurularına 10 dakikada bir bakıyorum.";
   }
@@ -369,5 +371,11 @@ export async function cmdTarihler(args, ctx) {
     return ` <i>(${d === 0 ? "bugün" : d === 1 ? "yarın" : `${d} gün kaldı`})</i>`;
   };
   const lines = coming.slice(0, 20).map((n) => `• <b>#${n.id}</b> ${esc(n.text.replace(/\. Kaynak: .*$/, ""))}${left(n)}`);
+  if (coming.length > 20) {
+    // Görünmeyenler: sayısı ve ilkinin günü (başka yıldaysa yılıyla)
+    const [y, m, d] = coming[20].day.split("-");
+    const first = `${d}.${m}${Number(y) === p.y ? "" : `.${y}`}`;
+    lines.push(`… ve ${coming.length - 20} tarih daha; ilki ${first}. Yaklaştıkça bu listeye girer.`);
+  }
   return `📅 <b>Yaklaşan tarihler</b> (mail ve duyurulardan)\n${lines.join("\n")}\n\nHatırlat: <code>/tarihler hatirlat 12</code> · Ayrıntı: <code>/hafiza 12</code> · Yanlışsa sil: <code>/hafiza sil 12</code>`;
 }

@@ -92,3 +92,42 @@ test("sınav: final/sınav kelimesi geçse de başvuru ve teslim tarihleri sına
   for (const t of ["TEKNOFEST Finali son başvuru", "KPSS sınav başvurusu son gün", "Final projesi teslimi", "Yarışma finali"]) assert.equal(isExam(note(1, "2027-01-02", t)), false, t);
   for (const t of ["XX101 Vize", "MAT101 final sınavı", "Quiz 2"]) assert.equal(isExam(note(1, "2027-01-02", t)), true, t);
 });
+
+test("sınav: sonuç, not, ilan ve itiraz tarihleri sınav değildir; gerçek sınav başlıkları (not kağıdı, açık notlar) kalır", async () => {
+  const { isExam, upcomingExams } = await import("../src/sinav.js");
+  const { trToMs } = await import("../src/logic.js");
+  const note = (title) => ({ kind: "tarih", day: "2026-12-25", title });
+  for (const t of ["EE201 vize sonuçları açıklanacak", "Final notları ilan", "Vize notu itiraz son gün", "Bütünleme sonuçları", "FIZ vize notları", "Vize sonucu", "Final itirazları"]) {
+    assert.equal(isExam(note(t)), false, t);
+  }
+  for (const t of ["MAT final", "Quiz 3", "Vize sınavı", "MATH101 bütünleme sınav programı", "Final sınavı (notlar açık)", "Vize: not kağıdı getirmeyin", "EE201 midterm"]) {
+    assert.equal(isExam(note(t)), true, t);
+  }
+  const list = [note("EE201 vize sonuçları"), note("EE201 vize"), note("Final notları ilan")];
+  assert.deepEqual(upcomingExams(list, trToMs(2026, 12, 22, 9)).map((n) => n.title), ["EE201 vize"]);
+});
+
+test("sınav: 'ilan edildi' ve 'açıklandı' tek başına elemez; tarih ve saatli gerçek duyuru sınavdır, sonuç/not/itiraz duyurusu değildir", async () => {
+  const { isExam, upcomingExams, countdownText, examLabel } = await import("../src/sinav.js");
+  const { trToMs } = await import("../src/logic.js");
+  const real = [
+    { kind: "tarih", day: "2027-01-05", time: "10:00", title: "EE201 vize tarihi açıklandı: 05.01 10:00, F0C04" },
+    { kind: "tarih", day: "2027-01-07", time: "14:00", title: "MAT101 final sınavı 07.01 14:00 olarak ilan edildi" },
+    { kind: "tarih", day: "2027-01-08", title: "Bütünleme sınav programı ilan edildi" },
+  ];
+  const notice = [
+    { kind: "tarih", day: "2027-01-05", title: "EE201 vize sonuçları açıklandı" },
+    { kind: "tarih", day: "2027-01-06", title: "MAT101 final notları ilan edildi" },
+    { kind: "tarih", day: "2027-01-06", title: "Vize notu itirazı için son gün ilan edildi" },
+    { kind: "tarih", day: "2027-01-07", title: "Bütünleme sonuçlarına itiraz" },
+  ];
+  for (const n of real) assert.equal(isExam(n), true, n.title);
+  for (const n of notice) assert.equal(isExam(n), false, n.title);
+  const now = trToMs(2027, 1, 3, 9);
+  const shown = upcomingExams([...notice, ...real], now);
+  assert.deepEqual(shown.map((n) => `${examLabel(n)} · ${countdownText(n, now)}`), [
+    "EE201 vize tarihi açıklandı: 05.01 10:00, F0C04 · 2 gün sonra 10:00",
+    "MAT101 final sınavı 07.01 14:00 olarak ilan edildi · 4 gün sonra 14:00",
+    "Bütünleme sınav programı ilan edildi · 5 gün sonra",
+  ]);
+});

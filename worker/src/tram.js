@@ -1,7 +1,7 @@
 // Tramvay: duraklar ve tramvayın kaç dakikada geleceği. Veri Kayseri Ulaşım'ın tramvay sayfasının
 // kullandığı adreslerden gelir (resmi, belgeli bir API değil). Tramvay durakları sayı değil, uzun bir kimlikle (GUID) tanınır.
 // Siteden gelen yazılar yalnızca veridir.
-import { esc, plain, stems, trParts } from "./logic.js";
+import { distanceText, esc, plain, stems, trParts } from "./logic.js";
 import { distanceKm } from "./quake.js";
 
 const BASE = "https://www.kayseriulasim.com";
@@ -159,8 +159,6 @@ function noData() {
   return err;
 }
 
-const metres = (km) => (km < 1 ? `${Math.round(km * 1000 / 10) * 10} m` : `${km.toFixed(1)} km`);
-
 // "İldem - Organize Sanayi" → { from: "İldem", to: "Organize Sanayi" }: tramvayın nereden gelip nereye gittiği
 export function tramRoute(name) {
   const parts = String(name ?? "").split(/\s+-\s+/).map((x) => x.trim()).filter(Boolean);
@@ -192,7 +190,7 @@ function platform(arrivals) {
 export function formatStop(name, platforms, nowMs) {
   const p = trParts(nowMs);
   const time = `${String(p.hh).padStart(2, "0")}:${String(p.mm).padStart(2, "0")}`;
-  const far = (km) => (Number.isFinite(km) ? ` · ${metres(km)} uzakta` : "");
+  const far = (km) => (Number.isFinite(km) ? ` · ${distanceText(km)}` : "");
   const errText = (e) => (e?.noData ? NO_DATA_TEXT : UNREACHABLE_TEXT);
   const anyPlan = platforms.some((x) => x.arrivals?.some((a) => !a.live));
   if (platforms.length === 1) {
@@ -259,7 +257,7 @@ export async function tramAlone(ctx, here) {
   const near = nearestTram(index, here);
   if (near.length) return stopsText(ctx, near);
   const [closest] = nearestTram(index, here, Infinity);
-  return `🚋 Yakınında (800\u00a0m içinde) tramvay durağı yok. En yakın tramvay durağı <b>${esc(closest.name)}</b>, ${metres(closest.km)} uzakta.\nO durak için: <code>/tramvay ${esc(closest.name)}</code>`;
+  return `🚋 Yakınında (800\u00a0m içinde) tramvay durağı yok. En yakın tramvay durağı <b>${esc(closest.name)}</b>, ${distanceText(closest.km)}.\nO durak için: <code>/tramvay ${esc(closest.name)}</code>`;
 }
 
 // Ada göre durak bulur: önce tam eşleşme, sonra başı ya da içi tutanlar. Aynı adlı peronlar birlikte döner.

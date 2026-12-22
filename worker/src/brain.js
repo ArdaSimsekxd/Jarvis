@@ -20,7 +20,7 @@ import { readJson, stripTags, remember, rememberOwn } from "./beyin_gecmis.js";
 import { cancelQuestion, cancelHelp, fitnessCancellation, resolvePending, askConfirm, confirmReminders, findReminder, findNote, findRule } from "./beyin_onay.js";
 
 // Parçalara taşınan dışa aktarımlar burada da sürer (index.js, eval ve testler brain.js'ten alır).
-export { AI_DOWN, HISTORY_KEY, MEMORY_PROMPT, MEMORY_SCHEMA, MODEL, PERSONA, PERSONA_KEY, PLAN_SCHEMA, SPEECH_MODEL, VISION_FALLBACK, VISION_MODEL, cmdKisilik, cmdYeni, leakedAction, mailNumber, parsePlan, parseSeen, personaOn, plannerPrompt, rememberOwn, reminderRequest, rescueAction, resolvePending, stalls, stopRescue, toSteps, withPersona };
+export { AI_DOWN, HISTORY_KEY, askConfirm, MEMORY_PROMPT, MEMORY_SCHEMA, MODEL, PERSONA, PERSONA_KEY, PLAN_SCHEMA, SPEECH_MODEL, VISION_FALLBACK, VISION_MODEL, cmdKisilik, cmdYeni, leakedAction, mailNumber, parsePlan, parseSeen, personaOn, plannerPrompt, rememberOwn, reminderRequest, rescueAction, resolvePending, stalls, stopRescue, toSteps, withPersona };
 
 export { PENDING_KEY };   // onay bekleyen iş (logic.js)
 
@@ -46,12 +46,12 @@ async function answerFromMemory(ctx, message, query, persona = false) {
     if (!answer) throw new Error("boş cevap");
     const ids = new Set((Array.isArray(data?.fotograflar) ? data.fotograflar : []).map((x) => Number.parseInt(String(x).replace("#", ""), 10)));
     const photos = picked.filter((n) => ids.has(n.id) && n.kind === "foto" && n.file).slice(0, MAX_PHOTOS);
-    return [esc(answer), ...photos.map((n) => ({ photo: n.file, caption: noteCaption(n) }))];
+    return [esc(answer), ...photos.map((n) => ({ photo: n.file, caption: noteCaption(n, ctx.now) }))];
   } catch (err) {
     console.error("hafızadan cevap yazılamadı", err?.message);
     const hits = matchNotes(mem.notes, `${query} ${message}`).slice(0, 5);
     if (!hits.length) return ["🧠 Hafızada bununla ilgili bir şey bulamadım. Bütün kayıtlar için: /hafiza"];
-    return [`🧠 <b>Hafızada bulduklarım</b>\n\n${hits.map(noteLine).join("\n\n")}`];
+    return [`🧠 <b>Hafızada bulduklarım</b>\n\n${hits.map((n) => noteLine(n, ctx.now)).join("\n\n")}`];
   }
 }
 

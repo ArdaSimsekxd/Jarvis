@@ -12,7 +12,10 @@ export async function cmdCalisma(args, ctx) {
   try {
     const ids = JSON.parse(await ctx.kv.get("study:review:" + day));
     if (!validStudyIds(ids)) {
-      return "Bugüne ait akşam çalışma listesi yok. Liste geldikten sonra yanıtlayabilirsin.";
+      // Dünkü listeye gece yarısından sonra gelen yanıt kaydedilmez (soru "gece yarısından önce" der); bunu açıkça söyle
+      const late = validStudyIds(JSON.parse(await ctx.kv.get("study:review:" + dateKey(ctx.now - 86400000))));
+      return late ? "Dünkü çalışma listesinin yanıt süresi gece yarısı doldu, yanıtını kaydetmedim. Kalanları bugünkü planda değerlendireceğim."
+        : "Bugüne ait akşam çalışma listesi yok. Liste geldikten sonra yanıtlayabilirsin.";
     }
     let selected = [];
     if (answer === "hepsi") selected = ids;

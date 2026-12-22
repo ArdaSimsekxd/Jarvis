@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 
 from jarvis import menu as menu_mod
 from jarvis import schedule as schedule_mod
-from jarvis.agents.canvas_notifier import LOCAL_TZ, Canvas, esc, is_submitted
+from jarvis.agents.canvas_notifier import LOCAL_TZ, QUIET_UNTIL, Canvas, esc, is_submitted
 from jarvis.agents.canvas_notifier import parse_time as parse
 from jarvis.agents.morning_summary import DAYS
 from jarvis import panel_inbox
@@ -31,7 +31,8 @@ def build(courses, course_assignments, now, menu=None, schedule=None):
                 continue
             local = due.astimezone(LOCAL_TZ)
             item = (due, local, courses.get(cid, ""), a.get("name"), a.get("html_url"))
-            if local.date() == today:
+            # Yarın sabah sessiz saat bitmeden (07:00) dolan teslim bu gecenin işi: "Yarın" altında gözden kaçmasın
+            if local.date() == today or (local.date() == tomorrow and local.hour < QUIET_UNTIL):
                 tonight.append(item)
             elif local.date() == tomorrow:
                 due_tomorrow.append(item)
@@ -40,7 +41,9 @@ def build(courses, course_assignments, now, menu=None, schedule=None):
         out = []
         for _, local, course, name, url in sorted(items, key=lambda i: i[0]):
             title = f'<a href="{esc(url)}">{esc(name)}</a>' if url else esc(name)
-            out.append(f"• <b>{local:%H:%M}</b> {esc(course)}: {title}")
+            # Bugünden başka güne düşen (gece yarısından sonraki) teslim tarihiyle yazılır
+            when = f"{local:%H:%M}" if local.date() != tomorrow or local.hour >= QUIET_UNTIL else f"{DAYS[local.weekday()]} {local:%d.%m %H:%M}"
+            out.append(f"• <b>{when}</b> {esc(course)}: {title}")
         return "\n".join(out)
 
     parts = []

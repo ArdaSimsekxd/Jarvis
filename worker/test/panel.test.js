@@ -212,6 +212,22 @@ function runPage({ stored = null, fetch, extra = {}, profileMenu = null }) {
   const store = new Map(stored ? [["jarvis-panel-key", stored]] : []);
   const storage = (m) => ({ getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) });
   const timers = [], docOn = [];
+  // Sayfanın zamanlayıcıları sahte; tek gerçek bekleme sahte fetch zinciri. Süren istekler (gövde okuması dahil) sayılır,
+  // idle() hepsi bitip bir tur boyunca yenisi başlamayınca döner: sabit süre beklemek yükte kararsızdı.
+  let busy = 0;
+  const track = (p) => { busy += 1; return Promise.resolve(p).finally(() => { busy -= 1; }); };
+  const BODY = new Set(["json", "text", "arrayBuffer", "blob"]);
+  const tracked = (...args) => track(fetch(...args)).then((r) => (r && typeof r.json === "function"
+    ? new Proxy(r, { get: (t, k) => { const v = t[k]; return BODY.has(k) ? (...x) => track(v.apply(t, x)) : typeof v === "function" ? v.bind(t) : v; } })
+    : r));
+  const turn = () => new Promise((r) => setImmediate(r));
+  const idle = async (ms = 2000) => {
+    for (const end = Date.now() + ms; Date.now() < end;) {
+      await turn();
+      if (busy === 0) { await turn(); if (busy === 0) return; }
+    }
+    throw new Error(`sayfa ${ms} ms içinde boşa çıkmadı (${busy} istek sürüyor)`);
+  };
   const sandbox = {
     document: new Proxy({
       getElementById: el, body: el("body"), hidden: false, title: "Jarvis",
@@ -221,7 +237,7 @@ function runPage({ stored = null, fetch, extra = {}, profileMenu = null }) {
     location: { hash: "", search: "", protocol: "https:", host: "jarvis.x.workers.dev", reload() {} },
     history: { replaceState() {}, pushState() {} },
     navigator: anything, DOMParser: anything, requestAnimationFrame: () => 0,
-    fetch,
+    fetch: tracked,
     setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; },
     clearTimeout() {}, setInterval: () => 0, clearInterval() {}, addEventListener() {},
     Intl, Date, Math, JSON, Promise, console, Array, Object, String, Number, RegExp, Error, encodeURIComponent,
@@ -229,7 +245,7 @@ function runPage({ stored = null, fetch, extra = {}, profileMenu = null }) {
   };
   sandbox.window = sandbox;
   vm.runInNewContext(/<script>([\s\S]*?)<\/script>/.exec(PANEL_HTML)[1], sandbox);
-  return { el, store, timers, docOn, doc: sandbox.document };
+  return { el, store, timers, docOn, doc: sandbox.document, idle };
 }
 const settle = () => new Promise((r) => setTimeout(r, 20));
 
@@ -279,7 +295,7 @@ test("panel: sayfanın hafızası silinse de giriş çerezinden geri gelir, kod 
   const page = runPage({
     fetch: async (url, opts = {}) => handlePanel(new Request(`https://jarvis.x.workers.dev${url}`, { ...opts, headers: { ...(opts.headers ?? {}), Cookie: "jarvis_giris=dogru-anahtar" } }), ctx, SRC),
   });
-  await settle();
+  await page.idle();
   assert.ok(page.el("gate").classList.contains("hidden"), "kod kutusu çıkmaz");
   assert.ok(!page.el("app").classList.contains("hidden"), "panel açılır");
   assert.equal(page.store.get("jarvis-panel-key"), "dogru-anahtar", "anahtar yeniden kaydedilir");
@@ -558,8 +574,8 @@ test("panel: Jarvis kendiliğinden yazınca zil çalar, arka plandaysa sekmede s
     },
   });
   const rings = () => audios.filter((a) => a.src === "blob:zil").reduce((n, a) => n + a.plays, 0);
-  const refresh = async () => { page.el("refresh").listeners.click.forEach((fn) => fn({})); await settle(); };
-  await settle();
+  const refresh = async () => { page.el("refresh").listeners.click.forEach((fn) => fn({})); await page.idle(); };
+  await page.idle();
   assert.equal(rings(), 0, "açılışta eski konuşma çalmaz");
   assert.equal(page.el("ringBtn").textContent, "Zil sesi: açık");
   log.push({ w: "bot", t: "⏰ <b>Hatırlatma</b>\nKütüphane", at: Date.now() });
@@ -731,15 +747,15 @@ test("panel: Jarvis'te Google sesi varsa cevabı o okur, gelmezse telefonun sesi
     { text: "yarın derslerim ne", replies: ["📚 Yarın 2 ders"], say: "Yarın 2 ders." },
     { text: "hava nasıl", replies: ["🌤 3°C"], say: "Şu an 3 derece." },
   ], { tts: async (text, voice) => { if (broken) throw new Error("x"); said.push({ text, voice }); return "TVAz"; } });
-  await settle();
+  await v.page.idle();
   assert.equal(v.page.el("voicePick").textContent, "Ses: Algieba (Google)", "Google sesi varsayılan");
   const player = v.players[0];
   // Konuşma modu: Jarvis'e dokununca ses öğesi bir sessizlikle açılır (iPhone), cevap Google sesiyle çalınır
   v.fire("core", "click");
-  await settle();
+  await v.page.idle();
   assert.equal(player.played[0], "blob:sessizlik");
   v.sentence();
-  await settle();
+  await v.page.idle();
   assert.deepEqual(v.urls, ["/panel/voice?ses=Algieba"], "seçili ses Jarvis'e söylenir");
   assert.deepEqual(said, [{ text: "Yarın 2 ders.", voice: "Algieba" }], "ses yanıtta gelmediyse ayrıca istenir");
   assert.equal(player.played.at(-1), "data:audio/mpeg;base64,TVAz");
@@ -747,12 +763,12 @@ test("panel: Jarvis'te Google sesi varsa cevabı o okur, gelmezse telefonun sesi
   assert.ok(v.page.el("body").classList.contains("j-talk"));
   player.onended();
   v.runTimer(250);
-  await settle();
+  await v.page.idle();
   assert.equal(v.streams.length, 2, "çalma bitince yeniden dinler");
   // Google sesi gelmezse telefonun sesi okur
   broken = true;
   v.sentence();
-  await settle();
+  await v.page.idle();
   assert.deepEqual(v.spoken.map((x) => x.text), ["Şu an 3 derece."]);
   v.utters.at(-1).onend();
   v.fire("mic", "pointerdown");
@@ -760,7 +776,7 @@ test("panel: Jarvis'te Google sesi varsa cevabı o okur, gelmezse telefonun sesi
   // Ses düğmesi: sıradaki Google sesine geçer ve onunla bir örnek okur
   broken = false;
   v.fire("voicePick", "click");
-  await settle();
+  await v.page.idle();
   assert.equal(v.page.el("voicePick").textContent, "Ses: Sadaltager (Google)");
   assert.equal(v.page.store.get("jarvis-sesi"), "google:Sadaltager");
   assert.deepEqual(said.at(-1), { text: "Merhaba, ben Jarvis. Bu sesle konuşacağım.", voice: "Sadaltager" });
@@ -1172,7 +1188,7 @@ test("hafıza menüsü açılınca okur, silmeyi onaylatır, vazgeçince yazmaz"
     if (url === "/panel/profile") calls.push(opts.method || "GET");
     return handlePanel(new Request("https://example.org" + url, opts), ctx, SRC);
   } });
-  await settle();
+  await page.idle();
   assert.deepEqual(calls, []);
   const buttons = new Map();
   let submit;
@@ -1185,14 +1201,14 @@ test("hafıza menüsü açılınca okur, silmeyi onaylatır, vazgeçince yazmaz"
   });
   page.el("profileRows").querySelectorAll = () => [];
   menu.open();
-  await settle();
+  await page.idle();
   assert.deepEqual(calls, ["GET"]);
   buttons.get("Sil")();
   buttons.get("Vazgeç")();
   assert.deepEqual(calls, ["GET"]);
   buttons.get("Sil")();
   submit();
-  await settle();
+  await page.idle();
   assert.deepEqual(calls, ["GET", "POST"]);
   assert.equal(JSON.parse(await ctx.kv.get("ai:tanima")).text, "");
   assert.equal(page.el("profileStatus").textContent, "Bilgi silindi.");
@@ -2316,7 +2332,7 @@ test("panel harcama silme: ödemenin harcaması silinince ödeme Yaklaşanlar'a 
   assert.deepEqual(JSON.parse(await kv.get("odeme")).items[0].paid, []);
 });
 
-test("panel harcama ayları: ‹ › ile 12 ay geri, gelecek ve bozuk ay reddedilir, geçmiş ayda günlük tutar yok", async () => {
+test("panel harcama ayları: ‹ › ile 12 ay geri, gelecek ve bozuk ay reddedilir, geçmiş ayda bütçe yok", async () => {
   const { ctx, kv } = dersCtx({ butce: JSON.stringify({ aylik: 300000 }),
     "harcama:2026-10": JSON.stringify({ next: 2, items: [{ id: 1, day: "2026-10-05", kurus: 12000, cat: "kitap" }] }) });
   const get = (ay, key = "dogru-anahtar") => handlePanel(req("/panel/harcama" + (ay ? "?ay=" + ay : ""), { key }), ctx, SRC);
@@ -2327,7 +2343,7 @@ test("panel harcama ayları: ‹ › ile 12 ay geri, gelecek ve bozuk ay reddedi
   const past = await (await get("2026-10")).json();
   assert.deepEqual([past.month, past.current, past.prev, past.next, past.totalText], ["2026-10", false, "2026-09", "2026-11", "120 TL"]);
   assert.deepEqual(past.items.map((x) => x.cat), ["kitap"]);
-  assert.doesNotMatch(past.budget.text, /günlük/, "geçmiş ayda günlük tutar yok");
+  assert.equal(past.budget, null, "geçmiş aya bugünkü bütçe uygulanmaz");
   const oldest = await (await get("2025-11")).json();
   assert.deepEqual([oldest.prev, oldest.next], [null, "2025-12"], "12 ay öncesi en eski ay");
   for (const bad of ["2025-10", "2026-12", "2026-13", "abc", "2026-1"]) assert.equal((await get(bad)).status, 400, bad);
@@ -2399,4 +2415,47 @@ test("panel verisi bütçe ve konum okumaz", async () => {
   ctx.kv.get = async (k) => { gets.push(k); return base(k); };
   await buildPanel({ ...ctx, cache: null }, SRC);
   assert.deepEqual(gets.filter((k) => k === "butce" || k.startsWith("kestirme:son:") || k.startsWith("harcama:")), []);
+});
+
+test("panel Yaklaşanlar: okunamayan hafıza ya da ödeme notu gelir, okunabilenler kalır, ek KV okuması yok", async () => {
+  const odeme = JSON.stringify({ next: 2, items: [{ id: 1, ad: "kira", kurus: 500000, kat: "ev", gun: 25, paid: [] }] });
+  const src = { ...SRC, reminders: async () => [{ key: "rem:1", at: Date.UTC(2026, 10, 22, 12), text: "Not" }] };
+  const run = async (broken) => {
+    const { ctx } = dersCtx({ odeme });
+    const gets = [], base = ctx.kv.get.bind(ctx.kv);
+    ctx.kv.get = async (k) => { gets.push(k); return broken(k, () => base(k)); };
+    const data = await buildPanel({ ...ctx, cache: null }, src);
+    return { data, gets, kinds: data.upcoming.map((u) => u.kind) };
+  };
+  const ok = await run((k, read) => read());
+  assert.deepEqual(ok.data.upcomingMissing, []);
+  assert.deepEqual([...new Set(ok.kinds)].sort(), ["hatirlatma", "odeme", "tarih"]);
+  assert.equal(new Set(ok.gets).size, ok.gets.length);
+  const fail = (key, v) => (k, read) => { if (k !== key) return read(); if (v instanceof Error) throw v; return v; };
+  for (const [broken, missing, gone] of [
+    [fail("odeme", new Error("kv")), ["ödemeler"], "odeme"],
+    [fail("mem:notes", "{bozuk"), ["hafıza (tarihler ve sınavlar)"], "tarih"],
+    [fail("harcama:2026-11", new Error("kv")), ["ödemeler"], null],   // ödeme yine görünür, eksik olabileceği söylenir
+  ]) {
+    const r = await run(broken);
+    assert.deepEqual(r.data.upcomingMissing, missing);
+    assert.ok(r.kinds.includes("hatirlatma"), "okunabilen kayıt kalır");
+    if (gone) assert.ok(!r.kinds.includes(gone));
+    // Ek okuma yok: yalnız normal turun anahtarları, her biri bir kez (ödeme okunamazsa harcama ayı hiç okunmaz)
+    assert.deepEqual(r.gets.filter((k) => !ok.gets.includes(k)), []);
+    assert.equal(new Set(r.gets).size, r.gets.length);
+  }
+});
+
+test("panel Yaklaşanlar: okunamayan kaynak notu textContent ile, boş listede de yazılır", () => {
+  assert.match(PANEL_HTML, /var gone = data\.upcomingMissing \|\| \[\]/);
+  assert.match(PANEL_HTML, /el\("div", "empty", "Okunamadı: " \+ gone\.join\(", "\)/);
+  assert.match(PANEL_HTML, /Okunabilen kayıtlarda yaklaşan bir şey yok\./);
+});
+
+test("panel ana ekran: Yaklaşan hücresi okunamayan kaynağı söyler, ilk kaydı korur, boşken 'Boş' demez", () => {
+  assert.match(PANEL_HTML, /upGone = \(data\.upcomingMissing \|\| \[\]\)\.length > 0/);
+  assert.match(PANEL_HTML, /put\("kYakin", up \? up\.text : upGone \? "\?" : "Boş"/, "ilk kayıt yerinde; eksik ve boşken kesin boş yok");
+  assert.match(PANEL_HTML, /upGone \? "eksik kaynak" : KINDS\[up\.kind\]/);
+  assert.match(PANEL_HTML, /upGone \? "Kayıtlar okunamadı" : "Tarih ya da randevu yok"/);
 });

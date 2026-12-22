@@ -63,6 +63,32 @@ class MorningSummaryTest(unittest.TestCase):
         self.assertLess(text.index("Gecikenler"), text.index("Bugün teslim"))
         for hidden in ("Kağıt sınav", "Eksik değil", "Çok eski", "Geç teslim edildi"):
             self.assertNotIn(hidden, text)
+        self.assertIn("⚠️ 14 günden eski 1 gecikmiş ödev listelenmedi · Canvas'ta bak.", text)  # "Çok eski"
+
+    def test_old_overdue_counted(self):
+        from datetime import timedelta
+        ago = lambda days: (NOW - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        note = "⚠️ 14 günden eski {} gecikmiş ödev listelenmedi · Canvas'ta bak."
+        # Tam 14 gün listede kalır, daha eskiler yalnız sayılır
+        text = ms.build(COURSES, {1: [a("Sınır", ago(14), submission={"missing": True}),
+                                      a("Eski 1", ago(15), submission={"missing": True}),
+                                      a("Eski 2", ago(40), submission_types=["online_upload"])]}, [], NOW)
+        self.assertIn("Sınır", text)
+        self.assertNotIn("Eski 1", text)
+        self.assertIn("⚠️ <b>Gecikenler</b> (teslim edilmemiş)\n• <b>Cuma 30.10 08:00</b> MATH101:", text)
+        self.assertLess(text.index("Gecikenler"), text.index(note.format(2)))
+        self.assertLess(text.index(note.format(2)), text.index("Bugün teslim"))
+        # Teslim edilen, notlanan, eksik sayılmayan ve kağıt ödev sayılmaz: çıktı boş günle aynı
+        quiet = {1: [a("Teslim", ago(20), submission={"missing": False, "submitted_at": ago(19)}),
+                     a("Notlandı", ago(30), submission={"workflow_state": "graded", "score": 5}),
+                     a("Eksik değil", ago(20), submission={"missing": False}, submission_types=["online_upload"]),
+                     a("Kağıt", ago(20), submission_types=["on_paper"])]}
+        empty = ms.build(COURSES, {1: [], 2: []}, [], NOW)
+        self.assertEqual(ms.build(COURSES, quiet, [], NOW), empty)
+        self.assertEqual(empty, "☀️ <b>Günaydın!</b> Cuma, 13.11.2026\n\n✅ Bugün teslim edilecek ödev yok.\n\n"
+                                "Önümüzdeki 7 günde başka teslim görünmüyor.")
+        # Yalnız eski gecikme varken de satır gelir
+        self.assertIn(note.format(1), ms.build(COURSES, {1: [a("Eski", ago(20), submission={"missing": True})]}, [], NOW))
 
     def test_menu_section(self):
         menu = {"days": {"2026-11-13": {"Çorba": "Yayla Çorba", "Ana yemek": "Tas <Kebabı>", "Kalori": 942}}}

@@ -96,3 +96,45 @@ test("başarısız kayda başarı yanıtı verilmez", async () => {
   };
   assert.match(await ask("/hedef kaydet Kitap | Oku"), /doğrulayamadım/);
 });
+
+test("hafta dönünce /hedef yalnız geçen haftanın hedefini ve ilerlemesini gösterir; yeni hedef ancak açık komutla", async () => {
+  const { ctx, ask } = setup();
+  ctx.now = trToMs(2026, 12, 19, 21, 0);   // Cumartesi
+  await ask("/hedef günlük 70 sayfa <oku> | 10 sayfa oku");
+  await ask("/hedef bitti");
+  ctx.now = trToMs(2026, 12, 20, 23, 59);   // Pazar, haftanın son dakikası
+  await ask("/hedef bitti");
+  assert.match(await ask("/hedef"), /🎯 Bu hafta · 70 sayfa &lt;oku&gt;[\s\S]*gün sayısı · 2/);
+  ctx.now = trToMs(2026, 12, 21, 0, 0);   // Pazartesi 00:00
+  const monday = [
+    "Bu hafta seçilmiş bir hedef yok.",
+    "Geçen haftanın hedefi · 70 sayfa &lt;oku&gt; · her gün 10 sayfa oku (2 gün tamamlandı).",
+    "Aynı hedefle devam: <code>/hedef günlük 70 sayfa &lt;oku&gt; | 10 sayfa oku</code>",
+  ].join("\n");
+  assert.equal(await ask("/hedef"), monday);
+  assert.equal(await ask("Bu haftaki hedefim ne?"), monday);
+  assert.equal(await getGoal(ctx), null, "yeni hafta kendiliğinden kurulmaz");
+  assert.equal(await ask("/hedef bitti"), "Bu hafta seçilmiş bir hedef yok.", "geçen haftaya işaret yazılmaz");
+  assert.equal(await ask("/hedef"), monday, "kayıt değişmedi");
+  assert.match(await ask("/hedef günlük 70 sayfa oku | 10 sayfa oku"), /🎯 Bu hafta · 70 sayfa oku[\s\S]*gün sayısı · 0/);
+  assert.equal((await getGoal(ctx)).days.length, 0);
+});
+
+test("geçen haftanın proje hedefi, kapatılmış ve daha eski hedef", async () => {
+  const { ctx, ask } = setup();
+  ctx.now = trToMs(2026, 12, 15, 10, 0);
+  await ask("/hedef kaydet Cüzdan | Kalıbı çiz");
+  ctx.now = trToMs(2026, 12, 22, 10, 0);   // bir hafta sonra
+  assert.match(await ask("/hedef"), /Geçen haftanın hedefi · Cüzdan · ilk adım Kalıbı çiz \(ilk adım tamamlanmadı\)\.\nAynı hedefle devam: <code>\/hedef kaydet Cüzdan \| Kalıbı çiz<\/code>$/);
+  ctx.now = trToMs(2026, 12, 29, 10, 0);   // iki hafta sonra: gösterilmez
+  assert.match(await ask("/hedef"), /^Bu hafta seçilmiş bir hedef yok\.\nÖrnek · /);
+  // Kapatılan hedef ertesi hafta gösterilmez
+  const closed = setup();
+  closed.ctx.now = trToMs(2026, 12, 18, 10, 0);
+  await closed.ask("/hedef kaydet A | B");
+  await closed.ask("/hedef bitti");
+  await closed.ask("/hedef kapat");
+  closed.ctx.now = trToMs(2026, 12, 21, 10, 0);
+  assert.match(await closed.ask("/hedef"), /^Bu hafta seçilmiş bir hedef yok\.\nÖrnek · /);
+  assert.doesNotMatch(await closed.ask("/hedef"), /Geçen haftanın/);
+});
