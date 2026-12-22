@@ -25,7 +25,7 @@ from pathlib import Path
 
 # Telegram'dan gelen dosyada Jarvis bir sonraki satırı doldurur (tek kullanımlık eşleştirme kodu).
 PAIRING = ""
-VERSION = 5
+VERSION = 6
 # Cloudflare, Python'un varsayılan tanıtımıyla ("Python-urllib") gelen istekleri engelliyor (HTTP 403, hata 1010).
 USER_AGENT = f"JarvisPC/{VERSION} (Windows)"
 
@@ -282,6 +282,56 @@ def battery():
     return f"Pil: %{s.percent}{', şarj oluyor' if s.ac == 1 else ''}."
 
 
+def idle_seconds():
+    """Son klavye/fare kullanımından bu yana geçen saniye. Yalnız süre: pencere ya da uygulama adı okunmaz."""
+    import ctypes
+
+    class LastInput(ctypes.Structure):
+        _fields_ = [("size", ctypes.c_uint), ("time", ctypes.c_uint)]
+
+    info = LastInput(ctypes.sizeof(LastInput), 0)
+    if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(info)):
+        return None
+    ticks = ctypes.windll.kernel32.GetTickCount() & 0xFFFFFFFF
+    return ((ticks - info.time) & 0xFFFFFFFF) // 1000
+
+
+def toast_parts(arg):
+    """Bildirimin başlığı ve gövdesi (Jarvis'ten gelen JSON); bozuksa None."""
+    try:
+        data = json.loads(arg)
+    except ValueError:
+        return None
+    if not isinstance(data, dict):
+        return None
+    clean = lambda v, n: " ".join(str(v or "").split())[:n]   # noqa: E731
+    title, body = clean(data.get("title"), 80) or "Jarvis", clean(data.get("body"), 300)
+    return (title, body) if body else None
+
+
+# Metin betiğe yazılmaz, ortam değişkeniyle gelir (komut enjeksiyonu olmasın). Windows bildirimleri bu uygulama ya da
+# kullanıcı için kapalıysa "kapali" yazıp hata koduyla çıkar: Jarvis bildirimi telefona gönderir.
+TOAST_PS = r"""
+$null = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
+$app = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
+$notifier = [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($app)
+if ($notifier.Setting -ne 'Enabled') { 'kapali'; exit 3 }
+$xml = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02)
+$t = $xml.GetElementsByTagName('text')
+$null = $t.Item(0).AppendChild($xml.CreateTextNode($env:JARVIS_TITLE))
+$null = $t.Item(1).AppendChild($xml.CreateTextNode($env:JARVIS_BODY))
+$notifier.Show([Windows.UI.Notifications.ToastNotification]::new($xml))
+'ok'
+"""
+
+
+def toast(title, body):
+    env = {**os.environ, "JARVIS_TITLE": title, "JARVIS_BODY": body}
+    r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", TOAST_PS],
+                       capture_output=True, text=True, timeout=10, creationflags=CREATE_NO_WINDOW, env=env)
+    return r.returncode == 0 and r.stdout.strip().endswith("ok")
+
+
 def uptime_text():
     import ctypes
     ctypes.windll.kernel32.GetTickCount64.restype = ctypes.c_ulonglong
@@ -504,6 +554,12 @@ def do_job(job, cfg):
     """Tek bir işi yapar, Telegram'a yazılacak cevabı döndürür ("" = cevap ayrıca gitti)."""
     global last_files
     what, arg = job.get("is", ""), str(job.get("arg", ""))
+    if what == "bosta":   # varlık algısı: yalnız saniye
+        idle = idle_seconds()
+        return "" if idle is None else str(idle)
+    if what == "bildir":   # masa başındayken Jarvis bildirimi; "ok" değilse Jarvis telefona gönderir
+        parts = toast_parts(arg)
+        return "ok" if parts and toast(*parts) else "gosterilemedi"
     if what == "durum":
         return f"🖥 Bilgisayar açık ({uptime_text()}). {battery()}".strip()
     if what == "kilitle":

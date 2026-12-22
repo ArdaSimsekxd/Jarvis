@@ -36,6 +36,7 @@ export const TURLER = {
 };
 
 export const VARSAYILAN = { acik: true, derste: true, butce: 15 };
+export const MASA_SN = 300;               // bilgisayar son bu kadar saniyede kullanıldıysa masa başında sayılır
 export const BUTCE_MAX = 50;
 export const KUYRUK_MAX = 20;
 export const TUR_MAX = 3;                 // bir turda telefona giden en fazla bildirim; fazlası tek özette
@@ -164,7 +165,7 @@ export function plan({ items = [], kuyruk = [], durum = {}, ayar: rawAyar, bag =
   return { gonder: metinler, kuyruk: q, durum: { ...st, sayac } };
 }
 
-const KARAR_AD = { simdi: "hemen", beklet: "bekletildi", birlestir: "özete girdi", sustur: "panel açıktı", tekrar: "tekrar", butce: "bütçe doldu", bayat: "süresi geçti", dusur: "düşürüldü" };
+const KARAR_AD = { masada: "Windows bildirimi oldu", simdi: "hemen", beklet: "bekletildi", birlestir: "özete girdi", sustur: "panel açıktı", tekrar: "tekrar", butce: "bütçe doldu", bayat: "süresi geçti", dusur: "düşürüldü" };
 
 // Son 7 günün sayıları, türlere göre (metin, saat ya da kişisel veri yok).
 export function sayacText(sayac = {}) {

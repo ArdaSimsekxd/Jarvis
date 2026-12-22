@@ -628,6 +628,7 @@ const HELP_LINES = [
   "/ara soru — internette ara (ör. <code>/ara RTX 5070 fiyatı</code>)",
   "/ozetle bağlantı — sayfayı okuyup özetle",
   "/panel — Jarvis paneli: her şey tek ekranda",
+  "/varlik — şu an ne yaptığını nasıl gördüğüm: masada, derste, yolda, dışarıda, evde ya da uyuyor; masa başındayken bildirimler bilgisayara Windows bildirimi olarak gelir",
   "/teslim — telefon bildirimleri: derste ve gece bekletilir, önemsizler özetlenir, panel açıkken gelmez (<code>/teslim derste kapat</code>, <code>/teslim sinir 10</code>, <code>/teslim bugun</code>)",
   "/hava — Kayseri'de hava (ya da: <code>/hava yarın</code>); kar, buzlanma, fırtına gibi önemli bir durum olunca sabah 07:00'de ve akşam 21:00'de kendim yazarım",
   "Bugün önerme · /inisiyatif bugün önerme ile otomatik önerilere gece yarısına kadar ara ver.",

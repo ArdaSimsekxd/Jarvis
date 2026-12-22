@@ -12,6 +12,7 @@ import { TESLIM_OPS } from "./pc_is_teslim.js";
 export { pairCode } from "./pc_is_cihaz.js";
 
 // PcHub.internal'ın işleri; aynı ad iki tabloda olursa modül yüklenirken hata verir.
+const VIS_FRESH_MS = 75 * 1000;   // panel görünür sayılması için son ping/vis bu kadar yeni olmalı (sayfa 30 sn'de bir ping atar)
 const OPS = {};
 for (const table of [SOHBET_OPS, KAYIT_OPS, BILDIRIM_OPS, CIHAZ_OPS, TESLIM_OPS]) {
   for (const [op, run] of Object.entries(table)) {
@@ -270,10 +271,15 @@ export class PcHub {
     return this.state.getWebSockets?.(tag) ?? [];
   }
 
-  // Panel şu an ekranda mı: sayfa görünürlüğünü "vis:1"/"vis:0" ile bildirir, bağlantının ekinde durur.
-  appVisible() {
+  // Panel şu an ekranda mı: sayfa görünürlüğünü "vis:1"/"vis:0" ile bildirir, bağlantının ekinde durur. Arka plana atılan
+  // telefon "vis:0" gönderemeden donabilir; sayfa 30 sn'de bir ping atar, son 75 sn'de ping ya da vis gelmediyse görünmüyor.
+  appVisible(now = Date.now()) {
     return this.sockets("app").some((ws) => {
-      try { return ws.deserializeAttachment?.()?.vis === true; } catch { return false; }
+      let a;
+      try { a = ws.deserializeAttachment?.(); } catch { return false; }
+      if (a?.vis !== true) return false;
+      const ping = this.state.getWebSocketAutoResponseTimestamp?.(ws)?.getTime?.() ?? 0;
+      return now - Math.max(Number(a.at) || 0, ping) < VIS_FRESH_MS;
     });
   }
 
@@ -395,12 +401,14 @@ export class PcHub {
       return;
     }
     if ((message === "vis:1" || message === "vis:0") && (this.state.getTags?.(ws) ?? []).includes("app")) {
-      try { ws.serializeAttachment?.({ vis: message === "vis:1" }); } catch { /* kapandı */ }
+      try { ws.serializeAttachment?.({ vis: message === "vis:1", at: Date.now() }); } catch { /* kapandı */ }
       if (message === "vis:1") await this.internal("gorundu", {}).catch(() => {});
       return;
     }
     if (message === "ping") {
       try { ws.send("pong"); } catch { /* kapandı */ }
+      // Otomatik pong yoksa (eski çalışma ortamı) panelin görünürlüğü ping'le tazelenir
+      try { const a = ws.deserializeAttachment?.(); if (a?.vis) ws.serializeAttachment?.({ ...a, at: Date.now() }); } catch { /* kapandı */ }
       return;
     }
     let data;

@@ -49,6 +49,7 @@ import { cleanTranscript, cloudSpeech, goodbyeReply, isGoodbye, sayText, speechH
 import { muted, muteRequest, muteToday } from "./rehber.js";
 import { bagFor, ozet, pushMessage } from "./teslim.js";
 import { cmdTeslim } from "./teslim_komut.js";
+import { cmdVarlik } from "./varlik.js";
 import { cmdInisiyatif, think } from "./inisiyatif.js";
 import { cmdFirsatlar, scanOpportunities } from "./firsat.js";
 import { cmdTakip, sendFollowups } from "./takip.js";
@@ -637,6 +638,7 @@ async function executeCommand(cmd, ctx) {
   if (["odeme", "ödeme", "odemeler", "ödemeler"].includes(cmd.command)) return cmdOdeme(cmd.args, ctx);
   if (["gorev", "görev", "gorevler", "görevler"].includes(cmd.command)) return cmdGorev(cmd.args, ctx);
   if (["teslim", "bildirimler"].includes(cmd.command)) return cmdTeslim(cmd.args, ctx);
+  if (["varlik", "varlık", "neredeyim"].includes(cmd.command)) return cmdVarlik(cmd.args, ctx);
   if (["harcama", "harcamalar", "masraf"].includes(cmd.command)) return cmdHarcama(cmd.args, ctx);
   if (["dersler", "ders", "program"].includes(cmd.command)) return cmdDersler(cmd.args, ctx);
   if (["fitness", "spor"].includes(cmd.command)) return cmdFitness(cmd.args, ctx);
@@ -965,7 +967,9 @@ export async function deliverRound(env, c, items) {
   ]);
   const bag = bagFor({ now: c.now, schedule: c.schedule, home: home || 0, school: school || 0, muted: mute });
   try {
-    return await pcCall(env, "teslim", { items, bag, now: c.now });
+    const r = await pcCall(env, "teslim", { items, bag, now: c.now });
+    if (!r || r.error) throw new Error(r?.error ?? "boş cevap");   // PcHub içinde çöken iş 500 + {error} döner, fırlatmaz
+    return r;
   } catch (err) {
     // Karar verilemedi: eskisi gibi hemen gönderilir (en fazla 3, fazlası tek özette)
     console.error("akıllı teslim çalışmadı", err?.message);
