@@ -520,6 +520,14 @@ async function dropReminders(kv, noteId) {
 
 // Tek bir komutu çalıştırır, cevap metnini döndürür. Yapay zekâ da işlerini bu komutlarla yapar.
 async function runCommand(cmd, ctx) {
+  try {
+    return await recordedCommand(cmd, ctx);
+  } finally {
+    ctx.world?.reset?.();   // komut bir şey yazmış olabilir: aynı mesajdaki sonraki okuma (Günüm) dünyayı yeniden okur
+  }
+}
+
+async function recordedCommand(cmd, ctx) {
   const { command, args } = cmd;
   let action = null;
   if (command === "hatirlat") action = "remind";

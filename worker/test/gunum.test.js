@@ -143,6 +143,19 @@ test("günüm: dünya modelinden Canvas yedeği açık okunur; /simdi her anahta
   ctx.world = (opts) => { asked.push(opts); return real(opts); };
   await cmdSimdi("", ctx);
   await cmdGunum("", ctx);
-  assert.deepEqual(asked, [{ canvas: true }, { canvas: true }]);
+  assert.deepEqual(asked.map(o => [o.canvas, o.parca.includes("odev"), o.parca.includes("konum")]), [[true, true, false], [true, true, false]]);
   assert.deepEqual(reads.filter((k, i) => reads.indexOf(k) !== i), []);   // aynı ctx: ikinci çağrı yeniden okumaz
+});
+
+test("günüm: komuttan sonra dünya sıfırlanır, aynı ctx'teki sonraki okuma yazılanı görür", async () => {
+  const sent = [], values = new Map();
+  const ctx = { ...make(), send: async t => sent.push(t) };
+  const base = ctx.kv.get;
+  ctx.kv = { get: async k => (values.has(k) ? values.get(k) : k === "odeme" || k.startsWith("harcama:") ? null : base(k)) };
+  ctx.world = worldReader(ctx);
+  await handleMessage({ chat: { id: 4 }, text: "/gunum" }, ctx);
+  values.set("odeme", JSON.stringify({ next: 2, items: [{ id: 1, ad: "kira", kurus: 500000, kat: "ev", gun: 31, paid: [] }] }));   // araya giren yazma
+  await handleMessage({ chat: { id: 4 }, text: "/gunum" }, ctx);
+  assert.doesNotMatch(sent[0], /💳/);
+  assert.match(sent[1], /💳 kira/);
 });
