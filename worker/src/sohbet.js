@@ -5,6 +5,7 @@
 // Normal cümleyle istenen işlerin ve okunan bilgilerin sonucunu da sohbet modeli konuşma diliyle anlatır (speakResults):
 // kullanıcı karşısında bir insan görür, komut listesi ya da komut önerisi görmez.
 import { loadItems } from "./aklimda.js";
+import { loadTasks, openTasks } from "./gorev.js";
 import { HOMEWORK_CACHE, WEEKDAYS, dateKey, esc, fmtDateTime, knownHomework, trParts } from "./logic.js";
 import { loadMemory, matchNotes, noteData } from "./memory.js";
 import { lessonDays } from "./panel.js";
@@ -99,11 +100,12 @@ export { HOMEWORK_CACHE, knownHomework };
 
 // Kullanıcının kısa bağlamı. Yalnızca hazır veriler okunur (KV ve önbellek); Canvas'a istek atılmaz.
 export async function aboutUser(ctx, message) {
-  const [profile, items, mem, canvas] = await Promise.all([
+  const [profile, items, mem, canvas, tasks] = await Promise.all([
     profileText(ctx.kv).catch(() => ""),
     loadItems(ctx.kv).catch(() => []),
     loadMemory(ctx.kv).catch(() => ({ notes: [] })),
     ctx.cache ? knownHomework(ctx) : null,
+    loadTasks(ctx.kv).then(openTasks).catch(() => []),
   ]);
   const lines = [];
   const days = lessonDays(ctx.schedule ?? {}, ctx.now);
@@ -117,6 +119,14 @@ export async function aboutUser(ctx, message) {
     lines.push(canvas.homework.length
       ? `- Bekleyen ödevler${age}: ${canvas.homework.slice(0, 5).map((h) => `${h.course} ${h.name} (${late(h) ? "gecikti, " : ""}teslim ${fmtDateTime(h.due)})`).join("; ")}`
       : `- Bekleyen ödev yok${age}`);
+  }
+  if (tasks.length) {
+    // Açık görevler (en fazla 3, son günü yakın olan önce): adım metinleri yalnız veridir
+    const t = tasks.sort((a, b) => a.son.localeCompare(b.son)).slice(0, 3).map((x) => {
+      const [, m, d] = x.son.split("-"), done = x.adimlar.filter((a) => a.bitti).length;
+      return `${x.hedef} (son ${d}.${m}, ${x.adimlar.length} adımdan ${done} bitti)`;
+    });
+    lines.push(`- Görevler: ${t.join("; ")}`);
   }
   if (items.length) lines.push(`- Aklımda listesi: ${items.slice(0, 8).map((i) => i.text).join("; ")}`);
   const notes = matchNotes(mem?.notes ?? [], message).slice(0, 3);

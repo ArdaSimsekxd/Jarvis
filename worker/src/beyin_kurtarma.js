@@ -69,6 +69,8 @@ const RESCUE = [
     not: /(cikis yap|ciktim|kapat|\bac\b|uyari|okuldan|dersten|sinavdan|isten|toplanti|evden cik(t|ar))/ },
   { ad: "final", topic: /\bfinal(in|i|e|de|den|inde|inden|im|imde|imden)?\b/, ask: /(\bkac\b|ne kadar|lazim|gerek|almaliyim|almam)/,
     not: /(ne zaman|tarih|kacta|finalist|butunleme|\bbut\b|nerede|salon|hangi gun|sonuc|aciklan|\baldim)/ },
+  // Görevler de planlayıcıda yok (istem sınırı); haftalık kişisel hedef /hedef'e kalır
+  { ad: "gorev", topic: /\bgorev(ler|lerim|lerimi|lerimde|im|imi)?\b/, ask: /(goster|listele|\bliste|\bneler\b|\bne var\b|\bvar mi\b|ne durumda|ne kaldi|\bkac\b|nasil gidiyor)/, not: /\bhedef/ },
   { ad: "fitness_liste", topic: /\bfitness|\bspor salon/, ask: ASKS },
   { ad: "aklimda_liste", topic: /\baklimda/, ask: ASKS },
   { ad: "jarvis_durumu", topic: /(sistem durum|jarvis(in)? durum|her sey yolunda mi|bildirimler (neden|niye) gelmiyor)/ },

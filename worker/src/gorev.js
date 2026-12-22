@@ -28,7 +28,7 @@ export const GOREV_HELP = [
   "<code>/gorev adim 1 Literatür tara | 60 | çarşamba</code> 1. göreve adım; süre (dakika) ve gün isteğe bağlı",
   "<code>/gorev planla 1</code> boş vaktine göre adım önerir; onaylarsan kaydederim (yapay zekâ gerekir)",
   "<code>/gorev hatirlat 1 2 16:00</code> 1. görevin 2. adımı için hatırlatma (gün isteğe bağlı: <code>yarın 16:00</code>)",
-  "<code>/gorev kaydir 1 2</code> adımı yarından sonraki ilk boş güne taşır; akşam 19:15'te bugünkü adımları sorarım",
+  "<code>/gorev kaydir 1 2</code> adımı yarından sonraki ilk boş güne taşır (<code>/gorev kaydir 1 2 perşembe</code> o güne); akşam 19:15'te bugünkü adımları sorarım",
   "<code>/gorev</code> liste · <code>/gorev 1</code> ayrıntı · <code>/gorev tamam 1 2</code> 1. görevin 2. adımı bitti",
   "<code>/gorev bitti 1</code> görevi kapatır · <code>/gorev sil 1</code> kaldırır (onay ister)",
 ].join("\n");
@@ -210,8 +210,9 @@ export async function cmdGorev(args, ctx) {
   if (first === "kaydir" || first === "kaydır") {
     const x = find(s, rest[0]);
     const step = x?.adimlar.find((a) => a.n === Number(rest[1]));
-    if (!x || !step || rest.length !== 2) return "Hangi adım? <code>/gorev kaydir 1 2</code> (görev, adım)";
+    if (!x || !step || rest.length < 2 || rest.length > 3) return "Hangi adım? <code>/gorev kaydir 1 2</code> (görev, adım; gün isteğe bağlı: <code>perşembe</code>)";
     if (x.bitti || step.bitti) return "Bu adım ya da görev bitmiş; kaydırmadım.";
+    if (rest[2]) return moveStep(ctx, s, x, step, rest[2]);
     return shiftStep(ctx, s, x, step);
   }
 
@@ -471,6 +472,21 @@ async function shiftStep(ctx, s, x, step) {
   if (!target) return `${stepLine(step, ctx.now)}\nSon güne (${dayText(x.son, ctx.now)}) kadar bu adıma yetecek boş vakit yok; gününü değiştirmedim.`;
   step.gun = target.gun;
   step.kayma = (step.kayma ?? 0) + 1;
+  const gone = await dropStepReminders(ctx, x, [step]);
+  await save(ctx.kv, s);
+  return `↪️ ${stepLine(step, ctx.now)}\n${gone}`.trimEnd();
+}
+
+// /gorev kaydir N M <gün>: adımı söylenen güne alır (bugünden son güne kadar; boş vakit aranmaz, gün kullanıcının).
+// İleri bir güne alındıysa kayma sayılır; öne alınması kayma değildir.
+async function moveStep(ctx, s, x, step, word) {
+  const gun = deadline(word, ctx.now);
+  if (!gun) return "Günü anlayamadım ya da geçmişte. Örnek: yarın, perşembe, 24.12.";
+  if (gun > x.son) return `Adımın günü son günden (${dayText(x.son, ctx.now)}) sonra olamaz.`;
+  if (gun === step.gun) return `${stepLine(step, ctx.now)}\nAdım zaten o günde.`;
+  const later = !step.gun || gun > step.gun;
+  step.gun = gun;
+  if (later) step.kayma = (step.kayma ?? 0) + 1;
   const gone = await dropStepReminders(ctx, x, [step]);
   await save(ctx.kv, s);
   return `↪️ ${stepLine(step, ctx.now)}\n${gone}`.trimEnd();

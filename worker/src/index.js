@@ -31,6 +31,7 @@ import { cmdFinal, finalRequest } from "./final.js";
 import { checkYoklama, cmdDevamsizlik, devamRequest } from "./devam.js";
 import { checkOdeme, cmdOdeme } from "./odeme.js";
 import { checkTaskFollowup, cmdGorev } from "./gorev.js";
+import { taskRequest } from "./gorev_dil.js";
 import { checkRisks } from "./kurallar.js";
 import { cmdHarcama, harcamaRequest } from "./harcama.js";
 import { MAX_RESTORE_BYTES, cmdYedek, isBackupFile, previewRestore, weeklyBackup } from "./yedek.js";
@@ -822,7 +823,7 @@ async function processMessage(message, ctx) {
   if (resume !== null) return void await deliver(ctx, [await cmdResume(resume, ctx)]);
   const move = moveRequest(text, cmd);
   if (move !== null) return void await deliver(ctx, [await previewMove(move, ctx, PENDING_KEY)]);
-  if (!ctx.ai && !cmd && /^(?:evet|onayla|onayliyorum|hayir|vazgec|vazgectim|iptal|girdim|girmedim|gittim|gitmedim|katildim|katilmadim|sorma|bir daha sorma|artik sorma|odedim|odemedim|odendi|henuz odemedim|daha odemedim)\b/.test(plain(text))) {
+  if (!ctx.ai && !cmd && /^(?:evet|onayla|onayliyorum|hayir|vazgec|vazgectim|iptal|girdim|girmedim|gittim|gitmedim|katildim|katilmadim|sorma|bir daha sorma|artik sorma|odedim|odemedim|odendi|henuz odemedim|daha odemedim|sadece|yalniz|\d|ilk|ikinci|ucuncu)\b/.test(plain(text))) {   // rakam ve sıra: akşam görev sorusuna kısmi cevap
     const reply = await resolvePending(text, { ...ctx, reminders: () => listReminders(ctx.kv) }, c => runCommand(c, ctx), true);
     if (reply !== null) return void await deliver(ctx, [reply]);
   }
@@ -837,6 +838,9 @@ async function processMessage(message, ctx) {
     const args = match(text);
     if (args !== null) return void await deliver(ctx, [await run(args, ctx)]);
   }
+  // Görev cümleleri: eşleşmeyen ya da birden çok adaya uyan anahtar kelimesiz cümle null döner, sohbete gider
+  const task = await taskRequest(text, ctx).catch(() => null);
+  if (task) return void await deliver(ctx, [task.reply ?? await runCommand({ command: "gorev", args: task.args }, ctx)]);
   const minutes = nowQuestion(text);
   if (minutes !== null) return void await deliver(ctx, [await cmdSimdi(minutes, ctx)]);
   const agenda = /^(bugun|yarin) (?:programim nasil|planim ne|beni ne bekliyor)[?.!]*$/.exec(plain(text));
