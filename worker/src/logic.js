@@ -600,6 +600,7 @@ const HELP_LINES = [
   "/hafta — pazartesiden bugüne çalışma ve hedef değerlendirmesi",
   "/gunsonu — bugünkü çalışmalarını, kişisel hedefini ve kaldığın yeri gör",
   "/hedef — haftalık hedefini gör veya seç (ör. /hedef günlük Kitap oku | 10 sayfa oku)",
+  "/gorev — son tarihli, adım adım işler (ekle: <code>/gorev ekle EE452 projesi | cuma</code>, adım: <code>/gorev adim 1 Literatür tara | 60</code>; ayrıntı: <code>/gorev yardım</code>)",
   "/karar — seçenekleri birlikte değerlendir (ör. /karar Staj mı, yaz okulu mu?)",
   "/devam — kaldığın yeri gör, /devam kaydet … ile ekle, /devam güncelle … ile değiştir, /devam bitti ile tamamla",
   "/simdi — sıradaki etkinliğe göre öneri al (30 dakikan varsa /simdi 30)",
