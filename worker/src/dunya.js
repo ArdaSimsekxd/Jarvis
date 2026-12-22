@@ -104,66 +104,82 @@ const SHAPES = {
 };
 const MONTH_SHAPE = ["harcama", (x) => Array.isArray(x?.items)];
 
-// Salt okunur KV: her anahtarı bir kez okur, okumaları sayar, okunamayan ya da bozuk kaynağı `bad`e yazar.
-// put/delete yok: bu yoldan KV'ye yazılamaz.
-function countingKv(kv, cost, bad) {
+// Salt okunur, okuma sayan KV: her anahtar bir kez okunur. Paylaşılabilir: worldReader bir çağrıdaki bütün dünya
+// okumalarına aynısını verir, böylece aynı turda iki kontrolün istediği anahtar bir kez okunur. Sonuç bozukluk bilgisiyle
+// saklanır; her okuma (view) bozuk ya da okunamayan kaynağı kendi `bad` kümesine yazar. put/delete yok.
+function sharedKv(kv, cost) {
   const seen = new Map();
   const read = async (key) => {
     const [name, ok] = key.startsWith(HARCAMA_PREFIX) ? MONTH_SHAPE : SHAPES[key] ?? [key.startsWith(LAST_PREFIX) ? "konum" : "hatırlatmalar"];
     cost.get += 1;
     try {
       const value = await kv.get(key);
-      if (value != null && ok && !ok(JSON.parse(value))) bad.add(name);
-      return value;
+      return { value, bad: value != null && ok && !ok(JSON.parse(value)) ? name : null };
     } catch (err) {
-      bad.add(name);
-      if (err instanceof SyntaxError) return null;
-      throw err;
+      return err instanceof SyntaxError ? { value: null, bad: name } : { bad: name, error: err };
     }
   };
   return {
-    get(key) { if (!seen.has(key)) seen.set(key, read(key)); return seen.get(key); },
-    list(options) { cost.list += 1; return kv.list(options); },
+    cost,
+    view(bad) {
+      return {
+        async get(key) {
+          if (!seen.has(key)) seen.set(key, read(key));
+          const r = await seen.get(key);
+          if (r.bad) bad.add(r.bad);
+          if (r.error) throw r.error;
+          return r.value;
+        },
+        list(options) { cost.list += 1; return kv.list(options); },   // yalnız hatırlatmalar; ayrıca saklanmaz
+      };
+    },
   };
 }
 
+// Okunabilen kaynaklar. Cron kontrolleri yalnız gerekeni ister: hatırlatma istenmezse KV list çağrılmaz (günlük 1.000 list
+// bütçesini sendDueReminders kullanıyor), hafıza ve bütçe istenmezse büyük JSON'lar ayrıştırılmaz (10 ms CPU).
+export const PARCALAR = ["hatirlatma", "hafiza", "fitness", "devam", "odeme", "butce", "odev", "konum"];
+
 // Kaynakları okur ve worldState'i kurar; hava bu aşamada yok. Ödev varsayılan olarak yalnız önbellekten (panel ya da son
 // Canvas okuması) gelir: dış ağa çıkılmaz. canvas: true yalnız gerçekten isteyen çağıranlar içindir (Günüm): önbellek
-// yoksa homeworkSnapshot Canvas'a gider. Cron ve panel bunu açmamalı. odev: false ödevi hiç okumaz (panel kendi Canvas
-// bölümünü okur; önbellek okuması Durable Object'e boşuna iki istek olurdu) ve eksik saymaz.
-export async function readWorld(ctx, { canvas = false, odev: withOdev = true } = {}) {
+// yoksa homeworkSnapshot Canvas'a gider. Cron ve panel bunu açmamalı. parca: okunacak kaynaklar (PARCALAR; varsayılan
+// hepsi). İstenmeyen kaynak boş gelir ve eksik sayılmaz; panel ödevi istemez (Canvas'ı kendi bölümünde okur).
+// shared: worldReader'ın paylaşılan KV'si (iç kullanım); verilmezse bu okuma kendi sayacıyla okur.
+export async function readWorld(ctx, { canvas = false, parca = PARCALAR } = {}, shared = null) {
   const now = ctx.now, { y, m, d } = trParts(now), day = trToMs(y, m, d);
-  const maliyet = { get: 0, list: 0, onbellek: 0 }, bad = new Set();
-  const kv = countingKv(ctx.kv, maliyet, bad);
+  const want = new Set(parca), bad = new Set();
+  const store = shared ?? sharedKv(ctx.kv, { get: 0, list: 0, onbellek: 0 });
+  const maliyet = store.cost, kv = store.view(bad);
   const cache = ctx.cache ? { get(name) { maliyet.onbellek += 1; return ctx.cache.get(name); } } : null;
-  const safe = async (name, make, empty) => {
+  const safe = async (part, name, make, empty) => {
+    if (!want.has(part)) return empty;
     try { return await make(); } catch { bad.add(name); return empty; }
   };
   const [reminders, mem, raw, devam, payments, budget, hw, school, home] = await Promise.all([
-    safe("hatırlatmalar", () => ctx.reminders.pending(kv), []),
-    safe("hafıza", () => loadMemory(kv), { notes: [] }),
-    safe("fitness", async () => JSON.parse((await kv.get(STATE_KEY)) ?? "null"), null),
-    safe("devamsızlık", () => loadDevam(kv), { courses: {} }),
-    safe("ödemeler", () => duePayments(kv, now, PAY_DAYS), []),
-    safe("bütçe", async () => {
+    safe("hatirlatma", "hatırlatmalar", () => ctx.reminders.pending(kv), []),
+    safe("hafiza", "hafıza", () => loadMemory(kv), { notes: [] }),
+    safe("fitness", "fitness", async () => JSON.parse((await kv.get(STATE_KEY)) ?? "null"), null),
+    safe("devam", "devamsızlık", () => loadDevam(kv), { courses: {} }),
+    safe("odeme", "ödemeler", () => duePayments(kv, now, PAY_DAYS), []),
+    safe("butce", "bütçe", async () => {
       const b = await loadBudget(kv);
       if (!b.aylik && !Object.keys(b.kat).length) return null;   // bütçe yoksa harcama ayı okunmaz
       return budgetView(b, await loadMonth(kv, monthKey(now)), monthKey(now), now);
     }, null),
-    !withOdev ? null : safe("ödevler", async () => {
+    safe("odev", "ödevler", async () => {
       if (canvas) return ctx.homeworkSnapshot ? ctx.homeworkSnapshot() : { items: await ctx.homework(), missing: 0 };
       const hit = cache ? await knownHomework({ cache }) : null;
       return hit && { items: hit.homework, missing: 0, at: hit.at ?? null };
     }, null),
-    safe("konum", async () => Number(await kv.get(`${LAST_PREFIX}okul`)) || 0, 0),
-    safe("konum", async () => Number(await kv.get(`${LAST_PREFIX}ev`)) || 0, 0),
+    safe("konum", "konum", async () => Number(await kv.get(`${LAST_PREFIX}okul`)) || 0, 0),
+    safe("konum", "konum", async () => Number(await kv.get(`${LAST_PREFIX}ev`)) || 0, 0),
   ]);
   const fit = fitnessPart(raw, ctx.booked, now, day, 3);
   if (!Object.keys(ctx.schedule ?? {}).length) bad.add("ders programı");
-  if (withOdev && (!Array.isArray(hw?.items) || hw.missing)) bad.add("ödevler");
+  if (want.has("odev") && (!Array.isArray(hw?.items) || hw.missing)) bad.add("ödevler");
   const odev = Array.isArray(hw?.items) ? hw : null;
   const near = dateKey(trToMs(y, m, d + 2));   // worldState yalnız 48 saati ister
-  if (fit.stale) bad.add("fitness");
+  if (want.has("fitness") && fit.stale) bad.add("fitness");
   return {
     ...worldState({
       schedule: ctx.schedule ?? {}, notes: mem.notes, reminders, homework: odev?.items ?? [], odevAt: odev?.at ?? null,
@@ -172,18 +188,22 @@ export async function readWorld(ctx, { canvas = false, odev: withOdev = true } =
     // Ham kaynaklar: her okuyucu kendi penceresini bunlardan süzer (Günüm 1 gün ödeme, 7 gün sınav)
     // fitState: düzenli fitness kaydı (loadState ile aynı), kendi penceresini hesaplayan okuyucular için (panel 7 gün)
     kaynak: { notes: mem.notes, reminders, fitness: fit.list, fitState: fitnessState(raw), devam, payments, odev },
-    maliyet,
+    maliyet: { ...maliyet },   // paylaşılan okumada o ana kadarki toplam
   };
 }
 
-// Çağrı başına tek okuma: aynı ctx ve seçenekle ikinci çağrı aynı sonucu bekler. Çağrılar arası saklanmaz (bayat veri yok).
+// Çağrı başına tek okuma: aynı seçenekle ikinci çağrı aynı sonucu bekler, farklı seçenekli çağrılar KV anahtarlarını paylaşır.
+// Çağrılar arası saklanmaz. reset(): bir yazmadan sonra (runCommand her komuttan sonra çağırır) sonraki okuma tazedir.
 export function worldReader(ctx) {
-  const memo = new Map();
-  return ({ canvas = false, odev = true } = {}) => {
-    const key = `${canvas}:${odev}`;
-    if (!memo.has(key)) memo.set(key, readWorld(ctx, { canvas, odev }));
+  let memo, store;
+  const reset = () => { memo = new Map(); store = sharedKv(ctx.kv, { get: 0, list: 0, onbellek: 0 }); };
+  reset();
+  const read = ({ canvas = false, parca = PARCALAR } = {}) => {
+    const key = `${canvas}:${[...new Set(parca)].sort().join(",")}`;
+    if (!memo.has(key)) memo.set(key, readWorld(ctx, { canvas, parca }, store));
     return memo.get(key);
   };
+  return Object.assign(read, { reset });
 }
 
 const KINDS = { ders: "ders", sinav: "sınav", teslim: "teslim", fitness: "fitness", hatirlatma: "hatırlatma", odeme: "ödeme" };

@@ -352,10 +352,10 @@ export async function buildPanel(ctx, src) {
     : Promise.resolve({ ok: false, homework: [], ann: [] });
 
   const dataPart = cached(ctx, "data", DATA_TTL, async () => {
-    // Hafıza, hatırlatma, fitness, devamsızlık ve 7 günlük ödemeler dünya modelinden; Canvas yedeği yok, ödev hiç okunmaz
-    // (Canvas bölümü kendi önbelleğiyle ayrı okunur). Hatırlatmalar src'den: panelin kaynak sözleşmesi bu.
+    // Hafıza, hatırlatma, fitness, devamsızlık ve 7 günlük ödemeler dünya modelinden; ödev (Canvas bölümü kendi önbelleğiyle
+    // ayrı okunur), bütçe ve konum istenmez. Hatırlatmalar src'den: panelin kaynak sözleşmesi bu.
     const [world, mails, names, menu, mute] = await Promise.all([
-      readWorld({ ...ctx, reminders: { pending: () => src.reminders() } }, { odev: false }),
+      readWorld({ ...ctx, reminders: { pending: () => src.reminders() } }, { parca: ["hatirlatma", "hafiza", "fitness", "devam", "odeme"] }),
       readJson(ctx.kv, MAIL_KEY), src.names().catch(() => ({})), src.menu().catch(() => null), loadMute(ctx.kv),
     ]);
     const { notes, reminders, fitState: fit, payments } = world.kaynak;

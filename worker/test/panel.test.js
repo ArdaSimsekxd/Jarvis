@@ -2391,3 +2391,12 @@ test("panel: okunamayan ya da bozuk devamsızlık kaydı hak göstermez, panel a
   ctx.kv.get = async (k) => { if (k === "devam") throw new Error("kv"); return base(k); };
   assert.deepEqual((await buildPanel({ ...ctx, cache: null }, SRC)).devam, {});
 });
+
+test("panel verisi bütçe ve konum okumaz", async () => {
+  const { ctx } = dersCtx();
+  const gets = [];
+  const base = ctx.kv.get.bind(ctx.kv);
+  ctx.kv.get = async (k) => { gets.push(k); return base(k); };
+  await buildPanel({ ...ctx, cache: null }, SRC);
+  assert.deepEqual(gets.filter((k) => k === "butce" || k.startsWith("kestirme:son:") || k.startsWith("harcama:")), []);
+});

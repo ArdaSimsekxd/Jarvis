@@ -183,7 +183,7 @@ test("dünya: Canvas yedeği yalnız canvas: true ile, okuma çağrı başına b
   assert.deepEqual(live.kaynak.odev.items, [HOMEWORK[1]]);
   assert.equal(await read({ canvas: true }), live);
   assert.equal(calls.length, 1);
-  assert.equal(reads.length, n * 2);   // iki ayrı seçenek, her biri bir kez
+  assert.equal(reads.length, n);   // iki ayrı seçenek KV anahtarlarını paylaşır
   // Canvas okunamazsa ya da eksik döndüyse ödev eksik yazılır
   const broken = world({}, { homeworkSnapshot: async () => { throw new Error("ağ"); } }).ctx;
   assert.ok((await readWorld(broken, { canvas: true })).eksik.includes("ödevler"));
@@ -200,19 +200,46 @@ test("dünya: kaynak ham ve geniş pencerede, worldState 48 saate süzer", async
   assert.equal(w.kaynak.reminders.length, 3);
 });
 
-test("dünya: fitState loadState ile aynı, odev: false ödevi okumaz ve eksik saymaz", async () => {
+test("dünya: fitState loadState ile aynı, ödev istenmezse okunmaz ve eksik sayılmaz", async () => {
   const raws = [null, "{bozuk", "[]", JSON.stringify({ site: { at: NOW, list: FITNESS } }), JSON.stringify({ rules: [{ day: 1 }], slots: { a: { ref: 1 } }, site: { at: NOW, list: "x" } }),
     JSON.stringify({ rules: [], site: { at: NOW, list: FITNESS }, accessoryId: 3, syncNext: 9 })];
   for (const raw of raws) {
     const kv = { get: async (k) => (k === STATE_KEY ? raw : null), list: async () => ({ keys: [], list_complete: true }) };
-    const w = await readWorld({ now: NOW, kv, schedule: SCHEDULE, reminders: { pending: async () => [] } }, { odev: false });
+    const w = await readWorld({ now: NOW, kv, schedule: SCHEDULE, reminders: { pending: async () => [] } }, { parca: ["fitness"] });
     assert.deepEqual(w.kaynak.fitState, await loadState(kv), String(raw));
     assert.equal(w.kaynak.odev, null);
     assert.ok(!w.eksik.includes("ödevler"));
   }
   const { ctx, cached } = world();
   const read = worldReader(ctx);
-  await read({ odev: false });
+  await read({ parca: ["hatirlatma", "fitness"] });
   assert.deepEqual(cached, []);
-  assert.notEqual(await read({ odev: false }), await read());
+  assert.notEqual(await read({ parca: ["fitness", "hatirlatma"] }), await read());
+  assert.equal(await read({ parca: ["fitness", "hatirlatma"] }), await read({ parca: ["hatirlatma", "fitness"] }), "sıra fark etmez");
+});
+
+test("dünya: parca yalnız istenen anahtarları okur; hatırlatma istenmezse list yok", async () => {
+  const { ctx, reads, cached } = world();
+  let lists = 0;
+  const pending = ctx.reminders.pending;
+  ctx.reminders.pending = async (k) => { lists += 1; return pending(k); };
+  const w = await readWorld(ctx, { parca: ["devam"] });
+  assert.deepEqual(reads, [DEVAM_KEY]);
+  assert.deepEqual([lists, cached.length], [0, 0]);
+  assert.deepEqual(w.maliyet, { get: 1, list: 0, onbellek: 0 });
+  assert.deepEqual(w.eksik, [], "istenmeyen kaynak eksik sayılmaz (fitness eski olsa bile)");
+  assert.deepEqual(w.kaynak.reminders, []);
+  assert.ok(w.sinyaller.some((x) => x.tur === "devamsizlik"));
+});
+
+test("dünya: aynı çağrıda farklı parçalar anahtarı paylaşır, bozukluk her okumaya yazılır, reset tazeler", async () => {
+  const { ctx, reads } = world({ [DEVAM_KEY]: { courses: [] } });
+  const read = worldReader(ctx);
+  const [a, b] = await Promise.all([read({ parca: ["devam", "fitness"] }), read({ parca: ["devam", "odeme"] })]);
+  assert.equal(reads.filter((k) => k === DEVAM_KEY).length, 1);
+  assert.ok(a.eksik.includes("devamsızlık") && b.eksik.includes("devamsızlık"));
+  assert.equal(b.maliyet.get, reads.length);
+  read.reset();
+  await read({ parca: ["devam", "fitness"] });
+  assert.equal(reads.filter((k) => k === DEVAM_KEY).length, 2, "reset sonrası yeniden okunur");
 });

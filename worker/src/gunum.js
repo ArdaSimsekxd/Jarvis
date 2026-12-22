@@ -97,11 +97,12 @@ export async function cmdGunum(args, ctx) {
   return formatAgenda(await readAgenda(ctx, arg === "yarin"));
 }
 
+const AGENDA_PARTS = ["hatirlatma", "hafiza", "fitness", "devam", "odeme", "odev"];   // bütçe ve konum gerekmez
 // Günüm ve /simdi dünya modelinden beslenir. Canvas yedeğini yalnız burası açar: panelin önbelleği yoksa ödevler okunur.
 async function readAgenda(ctx, tomorrow = false) {
   const { y, m, d } = trParts(ctx.now);
   const day = trToMs(y, m, d + (tomorrow ? 1 : 0));
-  const { kaynak: k, eksik } = await (ctx.world ?? worldReader(ctx))({ canvas: true });
+  const { kaynak: k, eksik } = await (ctx.world ?? worldReader(ctx))({ canvas: true, parca: AGENDA_PARTS });
   const missing = [];
   if (!Object.keys(ctx.schedule ?? {}).length) missing.push("ders programı");
   if (!ctx.canvas || !k.odev || k.odev.missing) missing.push("Canvas");
