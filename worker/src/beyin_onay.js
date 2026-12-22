@@ -6,6 +6,7 @@ import { readJson, remember } from "./beyin_gecmis.js";
 import { PENDING_KEY, WEEKDAYS, dateKey, esc, fmtDateTime, listNumber, plain, trParts } from "./logic.js";
 import { confirmMove, cancelDays, loadState } from "./fitness.js";
 import { loadMemory, matchNotes, noteData, noteLine } from "./memory.js";
+import { dropPlan } from "./gorev.js";
 
 export const cancelQuestion = /^(?:iptal ettin mi|iptal edildi mi|iptal oldu mu|iptal ettin mi acaba)[.!?]*$/;
 export const cancelHelp = "İptal işlemi başlatmadım. Günleri açıkça yazar mısın? Örneğin “Pazartesi ve salı fitness randevularımı iptal et”.";
@@ -52,7 +53,7 @@ async function completeTime(message, ctx, run, draft) {
 // Onay bekleyen bir iş varsa ve mesaj "evet"/"hayır" ise sonucu döndürür; yoksa null (mesaj normal işlenir).
 export async function resolvePending(message, ctx, run, moveOnly = false) {
   const pending = await readJson(ctx.kv, PENDING_KEY);
-  if (moveOnly && !pending?.move && !pending?.yoklama && !pending?.odeme && !pending?.reminder && pending?.command !== "yedek") return null;   // AI yokken de: randevu taşıma, yoklama, ödeme, tek hatırlatma silme (/sil) ve yedek onayı
+  if (moveOnly && !pending?.move && !pending?.yoklama && !pending?.odeme && !pending?.gorev && !pending?.reminder && pending?.command !== "yedek") return null;   // AI yokken de: randevu taşıma, yoklama, ödeme, görev planı, tek hatırlatma silme (/sil) ve yedek onayı
   if (!pending) return null;
   if (pending.timeDraft) return completeTime(message, ctx, run, pending.timeDraft);
   await ctx.kv.delete(PENDING_KEY);   // başka bir şey yazıldıysa da bekleyen iş düşer
@@ -71,6 +72,14 @@ export async function resolvePending(message, ctx, run, moveOnly = false) {
     const { id, ay } = pending.odeme;
     if (/^(?:odedim|evet|odendi|evet odedim)$/.test(s)) return run({ command: "odeme", args: `odedim ${id} ${ay}` });
     if (/^(?:hayir|odemedim|henuz odemedim|daha odemedim|hayir odemedim)$/.test(s)) return "Tamam, ödenmedi olarak kaldı; ödeyince <b>/odeme odedim</b> yazabilirsin.";
+    return null;
+  }
+  if (pending.gorev) {
+    // Görev planı önerisi: "evet" kaydeder (görev arada değiştiyse komut kaydetmez), "hayır" öneriyi siler
+    const s = plain(message).replace(/[.!?]+$/, "").trim();
+    const id = Number(pending.gorev.id);
+    if (/^(?:evet|onayla|onayliyorum|kaydet|olur|tamam)(?: lutfen)?$/.test(s)) return run({ command: "gorev", args: `planla ${id} onayla` });
+    if (/^(?:hayir|vazgec|vazgectim|iptal|kaydetme)$/.test(s)) return dropPlan(ctx.kv, id);
     return null;
   }
   if (pending.move) {
