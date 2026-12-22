@@ -10,7 +10,8 @@ function make() {
   return {
     now: at(13, 5), chatId: 4, canvas: true, booked: {},
     schedule: { 4: [{ code: "EE<1>", start: "14:00", end: "15:00", room: "A" }] },
-    kv: { get: async () => JSON.stringify({ site: { at: at(13), list: [
+    // Görev kaydı yok (her anahtara aynı fitness kaydı döner; görev kaydında bu biçim bozuk sayılırdı)
+    kv: { get: async (k) => k === "gorev" ? null : JSON.stringify({ site: { at: at(13), list: [
       { ref: "r", startMs: at(13), endMs: at(14, 30) },
     ] } }) },
     homework: async () => [{ due: at(18), course: "EE", name: "Rapor" }],
