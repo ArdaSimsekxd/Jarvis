@@ -1,15 +1,19 @@
 // Türkiye saatine göre tek günlük plan. Öneri takvime yazılmaz.
-import { dateKey, esc, fmtDate, plain, trParts, trToMs } from "./logic.js";
+import { PENDING_KEY, dateKey, esc, fmtDate, plain, trParts, trToMs } from "./logic.js";
 import { lessonsFor } from "./panel.js";
 import { getGoal, goalDone } from "./hedef.js";
 import { loadItems } from "./aklimda.js";
 import { countdownText, daysLeft, examAt, examLabel, upcomingExams } from "./sinav.js";
 import { devamWarnings } from "./devam.js";
-import { worldReader } from "./dunya.js";
+import { freeDays, worldReader } from "./dunya.js";
+import { daySteps, placeSteps, stepTitle } from "./gorev.js";
 import { fmtTl } from "./harcama.js";
 import { risks } from "./kurallar.js";
 
 const DIKKAT_MAX = 3;   // Dikkat bloğu en fazla bu kadar satır
+const TASK_MAX = 3;     // Görev adımları bloğu en fazla bu kadar satır
+const OFFER_LEAD = 10;  // hatırlatma teklifi için adıma en az bu kadar dakika olmalı
+const OFFER_TTL = 2 * 3600;
 
 const MIN = 60000;
 const two = n => String(n).padStart(2, "0");
@@ -52,6 +56,27 @@ export function agendaEvents({ day, now, lessons, fitness, reminders, homework, 
   return events.sort((a, b) => a.at - b.at);
 }
 
+// Çalışma önerisi (💡): 3 gün içindeki sınav, ondan önce teslimi olan bir ödev yoksa bloğu alır; blok sınav saatini
+// geçmez. Kaynak eksikse öneri yok (at null).
+function studyPick(data, events) {
+  const { day, now, homework, missing = [], exams = [] } = data;
+  const next = homework.filter(h => h.due > Math.max(now, day)).sort((a, b) => a.due - b.due)[0];
+  const exam = exams.find(x => daysLeft(x.day, now) <= 3);
+  const forExam = exam && (!next || next.due > examAt(exam));
+  const limit = forExam ? (exam.time ? examAt(exam) : Infinity) : next?.due ?? Infinity;
+  const at = missing.length ? null : studyWindow(events, Math.max(now, day + 8 * 60 * MIN), Math.min(day + 22 * 60 * MIN, limit));
+  return { at, next, exam, forExam };
+}
+
+// O günün görev adımları ve boş bloklara yerleşimi (çalışma önerisinin 45 dakikasıyla çakışmaz). Görev kaynağı yoksa boş.
+export function agendaTasks(data, events = agendaEvents(data)) {
+  if (!data.tasks) return [];
+  const items = daySteps(data.tasks, dateKey(data.day), dateKey(data.now)).slice(0, TASK_MAX);
+  if (!data.taskBlocks) return items.map(it => ({ ...it, at: null }));
+  const { at } = studyPick(data, events);
+  return placeSteps(items, data.taskBlocks, at === null ? [] : [{ at, end: at + 45 * MIN }]);
+}
+
 export function formatAgenda(data) {
   const { day, now, homework, missing = [], partial = [], exams = [], absences = [], payments = [], risks = [] } = data;
   const today = dateKey(day) === dateKey(now);
@@ -83,18 +108,18 @@ export function formatAgenda(data) {
     lines.push(row);
   }
   if (missing.length || partial.length) lines.push("", "Eksik kaynaklar · " + [...missing, ...partial].join(", "));
-  const next = homework.filter(h => h.due > Math.max(now, day)).sort((a, b) => a.due - b.due)[0];
-  // 3 gün içindeki sınav, ondan önce teslimi olan bir ödev yoksa çalışma bloğunu alır; blok sınav saatini geçmez.
-  const exam = exams.find(x => daysLeft(x.day, now) <= 3);
-  const forExam = exam && (!next || next.due > examAt(exam));
-  const limit = forExam ? (exam.time ? examAt(exam) : Infinity) : next?.due ?? Infinity;
-  const at = studyWindow(events, Math.max(now, day + 8 * 60 * MIN), Math.min(day + 22 * 60 * MIN, limit));
-  if (at !== null && !missing.length) {
+  const { at, next, exam, forExam } = studyPick(data, events);
+  if (at !== null) {
     const slot = `${time(at)}–${time(at + 45 * MIN)}`;
     // Hedef yoksa blok yalnız boş: neden öneri hedefsiz, açıkça söylenir (sınav ancak 3 gün içindeyse hedef olur)
     lines.push("", forExam ? `💡 ${slot} · ${label(examLabel(exam))} için çalışabilirsin.`
       : next ? `💡 ${slot} · ${label(next.course + " " + next.name)} için çalışabilirsin.`
       : `💡 ${slot} boş · bekleyen teslim ya da 3 gün içinde sınav görünmüyor.`);
+  }
+  const steps = agendaTasks(data, events);
+  if (steps.length) {
+    lines.push("", "🎯 <b>Görev adımları</b>", ...steps.map(it => `🎯 ${it.at === null ? "" : `${time(it.at)}–${time(it.end)} · `}`
+      + `${label(stepTitle(it.task, it.step))}${it.late ? " (ertelendi)" : ""} · <code>/gorev tamam ${it.task.id} ${it.step.n}</code>`));
   }
   return lines.join("\n");
 }
@@ -102,12 +127,25 @@ export function formatAgenda(data) {
 export async function cmdGunum(args, ctx) {
   const arg = plain(args);
   if (!["", "bugun", "yarin"].includes(arg)) return "Bugün için /gunum, yarın için /gunum yarın yaz.";
-  return formatAgenda(await readAgenda(ctx, arg === "yarin"));
+  const data = await readAgenda(ctx, arg === "yarin");
+  const text = formatAgenda(data);
+  if (arg === "yarin") return text;
+  // Bugünün yerleşen ilk adımı için hatırlatma teklifi: adıma 10 dakikadan fazla varsa, adımda kurulu hatırlatma yoksa ve
+  // başka bir onay beklemiyorsa. "evet" /gorev hatirlat'ı çalıştırır (yapay zekâsız da).
+  const first = agendaTasks(data).find(it => it.at !== null);
+  if (!first || first.step.hat || first.at < ctx.now + OFFER_LEAD * MIN) return text;
+  try {
+    if ((await ctx.kv.get(PENDING_KEY)) != null) return text;
+    await ctx.kv.put(PENDING_KEY, JSON.stringify({ command: "gorev", args: `hatirlat ${first.task.id} ${first.step.n} ${time(first.at)}` }), { expirationTtl: OFFER_TTL });
+  } catch {
+    return text;
+  }
+  return `${text}\n⏰ «${label(stepTitle(first.task, first.step))}» · ${time(first.at)} için hatırlatayım mı? (<b>evet</b> / <b>hayır</b>)`;
 }
 
 // Dünya modelinin eksik adları → Günüm'deki ad. Ödeme satırı harcama ayı okunamazsa da eksik olabilir.
-const PARTIAL = [[["hafıza"], "hafıza (sınavlar)"], [["devamsızlık"], "devamsızlık"], [["ödemeler", "harcama"], "ödemeler"]];
-const AGENDA_PARTS = ["hatirlatma", "hafiza", "fitness", "devam", "odeme", "butce", "odev"];   // bütçe ödeme kuralı için; konum gerekmez
+const PARTIAL = [[["hafıza"], "hafıza (sınavlar)"], [["devamsızlık"], "devamsızlık"], [["ödemeler", "harcama"], "ödemeler"], [["görevler"], "görevler"]];
+const AGENDA_PARTS = ["hatirlatma", "hafiza", "fitness", "devam", "odeme", "butce", "odev", "gorev"];   // bütçe ödeme kuralı için; konum gerekmez
 // Günüm ve /simdi dünya modelinden beslenir. Canvas yedeğini yalnız burası açar: panelin önbelleği yoksa ödevler okunur.
 async function readAgenda(ctx, tomorrow = false) {
   const { y, m, d } = trParts(ctx.now);
@@ -134,7 +172,10 @@ async function readAgenda(ctx, tomorrow = false) {
     payments: k.payments.filter(x => x.day <= lastDay),
     // O gün dersi olup devamsızlık sınırına yaklaşan dersler
     absences: devamWarnings(k.devam, ctx.schedule, lessonsFor(ctx.schedule, day).map(l => l.code).filter(c => !lastCall.has(c))),
-    risks: dikkat };
+    risks: dikkat,
+    // Görev adımları: kaynak okunamazsa blok yazılmaz (partial söyler); boş vakit bilinmiyorsa adımlar saatsiz
+    tasks: eksik.includes("görevler") ? null : k.gorevler,
+    taskBlocks: freeDays(world, ctx.schedule, ctx.now, dateKey(day), tomorrow ? 2 : 1)?.find(g => g.gun === dateKey(day))?.bloklar ?? null };
 }
 
 // Yalnızca açık, tek amaçlı sorular. İşlem isteklerini genel sohbetten devralma.
@@ -185,9 +226,16 @@ export async function cmdSimdi(args, ctx) {
   const done = goal && goalDone(goal, now);
   const available = text => text && !(done && plain(text) === plain(goal.step));
   const exam = data.exams.find(x => daysLeft(x.day, now) <= 3);
+  // Bugünün görev adımı: son günü (gün sonu) en yakın teslimden önceyse teslimden önce gelir; sınav yine önce
+  const todo = data.tasks ? daySteps(data.tasks, dateKey(now), dateKey(now))[0] : null;
+  const todoEnd = todo ? (([y, m, d]) => trToMs(y, m, d + 1) - 1)(todo.task.son.split("-").map(Number)) : Infinity;
   if (exam && (!due || due.due > examAt(exam))) {
     if (next?.exam === exam) info.pop();
     info.push(`🎓 ${label(examLabel(exam))} · ${countdownText(exam, now)}`, `💡 ${slot} arası bu sınava çalışabilirsin.`);
+  } else if (todo && (!due || todoEnd < due.due)) {
+    const mins = Math.min(minutes, todo.step.dk ?? minutes);
+    info.push(`💡 <b>${time(start)}–${time(start + mins * MIN)}</b> arası 🎯 ${label(stepTitle(todo.task, todo.step))}${todo.late ? " (ertelendi)" : ""}`,
+      `Bitirince <code>/gorev tamam ${todo.task.id} ${todo.step.n}</code> yaz.`);
   } else if (due) {
     const when = dateKey(due.due) === dateKey(now) ? "bugün" : fmtDate(due.due);
     if (next?.homework === due) info.pop();

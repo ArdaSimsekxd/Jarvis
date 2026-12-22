@@ -6,6 +6,7 @@ import { BUTCE_KEY, HARCAMA_PREFIX, budgetView, loadBudget, loadMonth, monthKey 
 import { CAMPUS_HOURS, LAST_PREFIX, dateKey, knownHomework, lessonsFor, onCampus, trParts, trToMs } from "./logic.js";
 import { MEMORY_KEY, loadMemory } from "./memory.js";
 import { ODEME_KEY, duePayments } from "./odeme.js";
+import { daySteps, loadTasks, openTasks } from "./gorev.js";
 import { daysLeft, examAt, examLabel, upcomingExams } from "./sinav.js";
 import { risks } from "./kurallar.js";
 
@@ -170,7 +171,7 @@ function sharedKv(kv, cost) {
 
 // Okunabilen kaynaklar. Cron kontrolleri yalnız gerekeni ister: hatırlatma istenmezse KV list çağrılmaz (günlük 1.000 list
 // bütçesini sendDueReminders kullanıyor), hafıza ve bütçe istenmezse büyük JSON'lar ayrıştırılmaz (10 ms CPU).
-export const PARCALAR = ["hatirlatma", "hafiza", "fitness", "devam", "odeme", "butce", "odev", "konum"];
+export const PARCALAR = ["hatirlatma", "hafiza", "fitness", "devam", "odeme", "butce", "odev", "konum", "gorev"];
 
 // Kaynakları okur ve worldState'i kurar; hava bu aşamada yok. Ödev varsayılan olarak yalnız önbellekten (panel ya da son
 // Canvas okuması) gelir: dış ağa çıkılmaz. canvas: true yalnız gerçekten isteyen çağıranlar içindir (Günüm): önbellek
@@ -187,7 +188,7 @@ export async function readWorld(ctx, { canvas = false, parca = PARCALAR } = {}, 
     if (!want.has(part)) return empty;
     try { return await make(); } catch { bad.add(name); return empty; }
   };
-  const [reminders, mem, raw, devam, payments, budget, hw, school, home] = await Promise.all([
+  const [reminders, mem, raw, devam, payments, budget, hw, school, home, gorevler] = await Promise.all([
     safe("hatirlatma", "hatırlatmalar", () => ctx.reminders.pending(kv), []),
     safe("hafiza", "hafıza", () => loadMemory(kv), { notes: [] }),
     safe("fitness", "fitness", async () => JSON.parse((await kv.get(STATE_KEY)) ?? "null"), null),
@@ -205,6 +206,7 @@ export async function readWorld(ctx, { canvas = false, parca = PARCALAR } = {}, 
     }, null),
     safe("konum", "konum", async () => Number(await kv.get(`${LAST_PREFIX}okul`)) || 0, 0),
     safe("konum", "konum", async () => Number(await kv.get(`${LAST_PREFIX}ev`)) || 0, 0),
+    safe("gorev", "görevler", async () => openTasks(await loadTasks(kv, true)), []),
   ]);
   const fit = fitnessPart(raw, ctx.booked, now, day, 3);
   if (!Object.keys(ctx.schedule ?? {}).length) bad.add("ders programı");
@@ -219,7 +221,7 @@ export async function readWorld(ctx, { canvas = false, parca = PARCALAR } = {}, 
     }, now),
     // Ham kaynaklar: her okuyucu kendi penceresini bunlardan süzer (Günüm 1 gün ödeme, 7 gün sınav)
     // fitState: düzenli fitness kaydı (loadState ile aynı), kendi penceresini hesaplayan okuyucular için (panel 7 gün)
-    kaynak: { notes: mem.notes, reminders, fitness: fit.list, fitState: fitnessState(raw), devam, payments, odev, butce: budget },
+    kaynak: { notes: mem.notes, reminders, fitness: fit.list, fitState: fitnessState(raw), devam, payments, odev, butce: budget, gorevler },
     maliyet: { ...maliyet },   // paylaşılan okumada o ana kadarki toplam
   };
 }
@@ -254,6 +256,7 @@ export async function worldSummary(ctx) {
     `Bugün boş blok: ${w.bos ? w.bos.length : "hesaplanamadı"}`,
     `Sinyaller: ${counts(w.sinyaller, SIGNALS)}`,
     `Riskler: ${counts(risks(w, ctx.schedule, ctx.now), RISKS)}`,
+    `Görevler: ${w.kaynak.gorevler.length} açık · bugün ${daySteps(w.kaynak.gorevler, dateKey(ctx.now), dateKey(ctx.now)).length} adım`,
     `Eksik kaynak: ${w.eksik.join(", ") || "yok"}`,
     `Okuma: ${c.get} KV get · ${c.list} KV list · ${c.onbellek} önbellek · dış istek yok`,
   ].join("\n");

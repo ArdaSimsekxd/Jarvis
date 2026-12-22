@@ -154,7 +154,7 @@ test("dünya: dış istek ve yazma yok, her anahtar bir kez okunur", async (t) =
   assert.deepEqual(writes, []);
   assert.equal(new Set(reads).size, reads.length);
   assert.deepEqual(w.maliyet, { get: reads.length, list: 1, onbellek: cached.length });
-  assert.equal(reads.length, 8);
+  assert.equal(reads.length, 9);   // görev anahtarı da (gorev parçası)
 });
 
 test("/durum dunya: yalnız sayılar, kişisel içerik yok", async () => {
@@ -163,7 +163,7 @@ test("/durum dunya: yalnız sayılar, kişisel içerik yok", async () => {
   assert.equal(text, await worldSummary(ctx));
   assert.equal(text.split("\n")[0], "🌍 <b>Dünya modeli</b> · Günüm, panel, inisiyatif, çıkış uyarısı ve yoklama bu ortak okumayı kullanır");
   assert.match(text, /3 ders, 2 sınav, 1 teslim, 1 fitness, 2 hatırlatma, 1 ödeme/);
-  assert.match(text, /Okuma: 8 KV get · 1 KV list · 2 önbellek · dış istek yok/);
+  assert.match(text, /Okuma: 9 KV get · 1 KV list · 2 önbellek · dış istek yok/);
   assert.match(text, /Konum: biliniyor \(kestirme\)/);
   assert.doesNotMatch(text, /Gizli|XX101|YY202|Rapor|okul|TL|90/);
 });

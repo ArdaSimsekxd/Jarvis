@@ -3,7 +3,6 @@
 // vardır. Adımlar elle eklenir (yapay zekâ gerekmez) ya da /gorev planla ile önerilen plandan onayla kaydedilir; günlük
 // teslim ve takip sonraki aşamalarda. Kayıt tek KV anahtarında (yedeğe girer) ve yalnız bu komutla yazılır.
 import { looseJson } from "./ai.js";
-import { freeDays } from "./dunya.js";
 import { DAILY_NEURONS, quotaDay } from "./kota.js";
 import { PENDING_KEY, WEEKDAYS, dateKey, esc, parseDay, plain, trParts, trToMs } from "./logic.js";
 
@@ -27,6 +26,7 @@ export const GOREV_HELP = [
   "<code>/gorev ekle EE452 projesi | cuma</code> görev ve son gün (yarın, cuma, 05.01)",
   "<code>/gorev adim 1 Literatür tara | 60 | çarşamba</code> 1. göreve adım; süre (dakika) ve gün isteğe bağlı",
   "<code>/gorev planla 1</code> boş vaktine göre adım önerir; onaylarsan kaydederim (yapay zekâ gerekir)",
+  "<code>/gorev hatirlat 1 2 16:00</code> 1. görevin 2. adımı için hatırlatma (gün isteğe bağlı: <code>yarın 16:00</code>)",
   "<code>/gorev</code> liste · <code>/gorev 1</code> ayrıntı · <code>/gorev tamam 1 2</code> 1. görevin 2. adımı bitti",
   "<code>/gorev bitti 1</code> görevi kapatır · <code>/gorev sil 1</code> kaldırır (onay ister)",
 ].join("\n");
@@ -34,7 +34,8 @@ export const GOREV_HELP = [
 const clean = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
 const tooLong = (s) => Array.from(s).length > MAX_TEXT;
 
-export async function loadTasks(kv) {
+// strict: okunamaz ya da bozuksa hata fırlatır (dünya modeli bunu "eksik" sayar); komut boş başlar
+export async function loadTasks(kv, strict = false) {
   try {
     const s = JSON.parse((await kv.get(GOREV_KEY)) ?? "null");
     if (s && Array.isArray(s.items)) {
@@ -42,7 +43,10 @@ export async function loadTasks(kv) {
         .map((x) => ({ ...x, adimlar: Array.isArray(x.adimlar) ? x.adimlar.filter((a) => a && Number.isInteger(a.n) && typeof a.metin === "string") : [] }));
       return { next: Number(s.next) || Math.max(0, ...items.map((x) => x.id)) + 1, items };
     }
-  } catch { /* bozuk: boş başla */ }
+    if (s !== null && strict) throw new Error("görev kaydı bozuk");
+  } catch (err) {
+    if (strict) throw err;
+  }
   return { next: 1, items: [] };
 }
 const save = (kv, s) => kv.put(GOREV_KEY, JSON.stringify(s));
@@ -198,6 +202,14 @@ export async function cmdGorev(args, ctx) {
     return `🗑 <b>${esc(x.hedef)}</b> görevi silindi.`;
   }
 
+  if (first === "hatirlat" || first === "hatırlat") {
+    const x = find(s, rest[0]);
+    const step = x?.adimlar.find((a) => a.n === Number(rest[1]));
+    if (!x || !step) return "Hangi adım? <code>/gorev hatirlat 1 2 16:00</code> (görev, adım, saat; gün isteğe bağlı: <code>yarın 16:00</code>)";
+    if (x.bitti || step.bitti) return "Bu adım ya da görev bitmiş; hatırlatma kurmadım.";
+    return remindStep(ctx, s, x, step, rest.slice(2));
+  }
+
   if (first === "planla") {
     const x = find(s, rest[0]);
     if (!x || rest.length > 2 || (rest[1] && plain(rest[1]) !== "onayla")) return "Hangi görev? <code>/gorev planla 1</code>";
@@ -288,6 +300,7 @@ async function proposePlan(ctx, s, x) {
   const count = Number(await ctx.kv.get(countKey)) || 0;
   if (count >= MAX_PLANS) return `Bugün ${MAX_PLANS} plan istedin; yarın yeniden deneyebilirsin. ${manual}`;
   const world = ctx.world ? await ctx.world({ parca: ["hafiza", "fitness", "hatirlatma", "odev"] }) : null;
+  const { freeDays } = await import("./dunya.js");   // dunya.js bu dosyayı içe aktarır
   const days = world ? freeDays(world, ctx.schedule, ctx.now, x.son, PLAN_DAYS) : null;
   if (!days) return `Boş vaktini şu an hesaplayamadım (takvim kaynaklarından biri okunamadı). ${manual}`;
   if (!days.some((g) => g.dk)) return `Son güne kadar boş vakit bulamadım. ${manual}`;
@@ -329,6 +342,74 @@ async function acceptPlan(ctx, s, x) {
   try { pending = JSON.parse((await ctx.kv.get(PENDING_KEY)) ?? "null"); } catch { /* okunamadı: dokunulmaz */ }
   if (pending?.gorev?.id === x.id) await ctx.kv.delete(PENDING_KEY);   // komutla onaylandıysa "evet" artık bir şey beklemesin
   return `✅ ${p.adimlar.length} adım kaydedildi.\n${detailText(x, ctx.now)}`;
+}
+
+// ---------- günlük teslim (3. aşama) ----------
+
+const DAY_MS = 24 * 3600 * 1000;
+const nextDay = (key) => { const [y, m, d] = key.split("-").map(Number); return dateKey(trToMs(y, m, d) + DAY_MS); };
+export const DEFAULT_STEP_MIN = 45;   // süresiz adım bu kadar yer tutar
+export const stepTitle = (x, a) => `${x.hedef}: ${a.metin}`;
+
+// Bir günün görev adımları (Günüm, /simdi): o güne düşen bitmemiş adımlar; gün bugünse günü geçmiş olanlar da (late);
+// günü olmayan sıradaki adım yalnız görevin son günü o gün ya da ertesi günse. Görev başına sıra korunur, son güne göre sıralı.
+export function daySteps(tasks, day, today) {
+  const out = [];
+  for (const x of [...(tasks ?? [])].sort((a, b) => a.son.localeCompare(b.son) || a.id - b.id)) {
+    if (x.bitti) continue;
+    const open = x.adimlar.filter((a) => !a.bitti);
+    for (const a of open) {
+      if (a.gun === day) out.push({ task: x, step: a });
+      else if (a.gun && day === today && a.gun < today) out.push({ task: x, step: a, late: true });
+    }
+    const undated = open.find((a) => !a.gun);
+    if (undated && (x.son === day || x.son === nextDay(day))) out.push({ task: x, step: undated });
+  }
+  return out;
+}
+
+// Adımları boş bloklara sırayla yerleştirir (adım süresi, yoksa 45 dk sığan ilk blok); reserved: ayrılmış aralıklar
+// (Günüm'ün çalışma önerisi). Sığmayanın at'i null. Saf hesap.
+export function placeSteps(items, blocks, reserved = []) {
+  let free = (blocks ?? []).map((b) => ({ ...b }));
+  for (const r of reserved) {
+    free = free.flatMap((b) => (r.end <= b.at || r.at >= b.end ? [b]
+      : [{ at: b.at, end: r.at }, { at: r.end, end: b.end }].filter((x) => x.end > x.at)));
+  }
+  return items.map((it) => {
+    const need = (it.step.dk ?? DEFAULT_STEP_MIN) * 60000;
+    const b = free.find((x) => x.end - x.at >= need);
+    if (!b) return { ...it, at: null };
+    const at = b.at;
+    b.at += need;
+    return { ...it, at, end: at + need };
+  });
+}
+
+// /gorev hatirlat N M [gün] SS:DD: adım için mevcut hatırlatma kaydıyla hatırlatma kurar; aynı saat ve metin varsa
+// ikinci kez kurmaz. Adıma kurulan an (hat) yazılır: Günüm aynı adım için yeniden sormaz.
+async function remindStep(ctx, s, x, step, words) {
+  const usage = `Saat yaz: <code>/gorev hatirlat ${x.id} ${step.n} 16:00</code> (gün isteğe bağlı: <code>yarın 16:00</code>)`;
+  const clock = /^(\d{1,2})[:.](\d{2})$/.exec(words.at(-1) ?? "");
+  if (!clock || words.length > 2 || +clock[1] > 23 || +clock[2] > 59) return usage;
+  const dayKey = words.length === 2 ? deadline(words[0], ctx.now) : dateKey(ctx.now);
+  if (!dayKey) return "Günü anlayamadım ya da geçmişte. Örnek: yarın 16:00, cuma 10:00.";
+  const [y, m, d] = dayKey.split("-").map(Number);
+  const at = trToMs(y, m, d, +clock[1], +clock[2]);
+  if (at <= ctx.now) return "Bu saat geçti. İleri bir saat yazar mısın?";
+  if (!ctx.reminders) return "Hatırlatma kaydına şu an ulaşamıyorum.";
+  const text = `🎯 ${stepTitle(x, step)}`;
+  const when = `<b>${dayText(dayKey, ctx.now)} ${clock[1].padStart(2, "0")}:${clock[2]}</b>`;
+  const list = await ctx.reminders.pending(ctx.kv);
+  const same = (t) => plain(t).replace(/\s+/g, " ").trim();
+  const exists = list.some((r) => r.at === at && same(r.text) === same(text));
+  if (!exists) {
+    if (list.length >= (ctx.reminders.max ?? 100)) return "Bekleyen hatırlatma sınırı dolu. Önce /hatirlatmalar ile bakıp birkaçını sil.";
+    await ctx.reminders.add(at, text);
+  }
+  step.hat = at;
+  await save(ctx.kv, s);
+  return exists ? `✅ ${when} için bu hatırlatma zaten kurulu:\n${esc(text)}` : `✅ Tamam, ${when} için hatırlatacağım:\n${esc(text)}`;
 }
 
 // "hayır" cevabı: öneriyi siler (resolvePending)

@@ -1049,6 +1049,7 @@ function context(env, now = Date.now(), origin = null) {
       add: (at, text, ev) => saveReminder(env.KV, at, crypto.randomUUID().slice(0, 8), text, ev),
       room: async () => MAX_REMINDERS - (await listReminders(env.KV)).length,
       pending: (kv = env.KV) => listReminders(kv),   // kv: dünya modelinin okuma sayan sarmalayıcısı
+      max: MAX_REMINDERS,
     },
     dropReminders: (noteId) => dropReminders(env.KV, noteId),
     // İnternette arama (Tavily). Anahtar yalnızca Cloudflare'deki gizli alanda durur.
