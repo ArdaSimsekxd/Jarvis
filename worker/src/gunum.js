@@ -7,6 +7,9 @@ import { countdownText, daysLeft, examAt, examLabel, upcomingExams } from "./sin
 import { devamWarnings } from "./devam.js";
 import { worldReader } from "./dunya.js";
 import { fmtTl } from "./harcama.js";
+import { risks } from "./kurallar.js";
+
+const DIKKAT_MAX = 3;   // Dikkat bloğu en fazla bu kadar satır
 
 const MIN = 60000;
 const two = n => String(n).padStart(2, "0");
@@ -50,10 +53,11 @@ export function agendaEvents({ day, now, lessons, fitness, reminders, homework, 
 }
 
 export function formatAgenda(data) {
-  const { day, now, homework, missing = [], partial = [], exams = [], absences = [], payments = [] } = data;
+  const { day, now, homework, missing = [], partial = [], exams = [], absences = [], payments = [], risks = [] } = data;
   const today = dateKey(day) === dateKey(now);
   const events = agendaEvents(data);
   const lines = [`<b>${today ? "Günün kalanı" : "Yarın"} · ${esc(fmtDate(day))}</b>`];
+  if (risks.length) lines.push("⚠️ <b>Dikkat</b>", ...risks.slice(0, DIKKAT_MAX).map(r => "• " + esc(r.metin)));
   const overdue = homework.filter(h => h.due < now && h.overdue).length;
   if (overdue) lines.push(`⚠️ Geciken ödev sayısı ${overdue} · /odevler`);
   // Günün saatli akışında satırı olan sınav üstte tekrar yazılmaz; saatsiz ya da başka güne ait olanın geri sayımı kalır
@@ -103,12 +107,16 @@ export async function cmdGunum(args, ctx) {
 
 // Dünya modelinin eksik adları → Günüm'deki ad. Ödeme satırı harcama ayı okunamazsa da eksik olabilir.
 const PARTIAL = [[["hafıza"], "hafıza (sınavlar)"], [["devamsızlık"], "devamsızlık"], [["ödemeler", "harcama"], "ödemeler"]];
-const AGENDA_PARTS = ["hatirlatma", "hafiza", "fitness", "devam", "odeme", "odev"];   // bütçe ve konum gerekmez
+const AGENDA_PARTS = ["hatirlatma", "hafiza", "fitness", "devam", "odeme", "butce", "odev"];   // bütçe ödeme kuralı için; konum gerekmez
 // Günüm ve /simdi dünya modelinden beslenir. Canvas yedeğini yalnız burası açar: panelin önbelleği yoksa ödevler okunur.
 async function readAgenda(ctx, tomorrow = false) {
   const { y, m, d } = trParts(ctx.now);
   const day = trToMs(y, m, d + (tomorrow ? 1 : 0));
-  const { kaynak: k, eksik } = await (ctx.world ?? worldReader(ctx))({ canvas: true, parca: AGENDA_PARTS });
+  const world = await (ctx.world ?? worldReader(ctx))({ canvas: true, parca: AGENDA_PARTS });
+  const { kaynak: k, eksik } = world;
+  // Çakışma ve risk kuralları yalnız bugünün Günüm'ünde; kuralın söylediği ders devamsızlık satırında ikinci kez çıkmaz
+  const dikkat = tomorrow ? [] : risks(world, ctx.schedule, ctx.now);
+  const lastCall = new Set(dikkat.filter(r => r.tur === "devam_son").map(r => r.ref));
   const missing = [];
   if (!Object.keys(ctx.schedule ?? {}).length) missing.push("ders programı");
   if (!ctx.canvas || !k.odev || k.odev.missing) missing.push("Canvas");
@@ -125,7 +133,8 @@ async function readAgenda(ctx, tomorrow = false) {
     // bugün, yarın ve bu ay gecikenler (dünya 7 gün okur)
     payments: k.payments.filter(x => x.day <= lastDay),
     // O gün dersi olup devamsızlık sınırına yaklaşan dersler
-    absences: devamWarnings(k.devam, ctx.schedule, lessonsFor(ctx.schedule, day).map(l => l.code)) };
+    absences: devamWarnings(k.devam, ctx.schedule, lessonsFor(ctx.schedule, day).map(l => l.code).filter(c => !lastCall.has(c))),
+    risks: dikkat };
 }
 
 // Yalnızca açık, tek amaçlı sorular. İşlem isteklerini genel sohbetten devralma.

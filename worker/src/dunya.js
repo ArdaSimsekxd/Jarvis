@@ -7,6 +7,7 @@ import { CAMPUS_HOURS, LAST_PREFIX, dateKey, knownHomework, lessonsFor, onCampus
 import { MEMORY_KEY, loadMemory } from "./memory.js";
 import { ODEME_KEY, duePayments } from "./odeme.js";
 import { daysLeft, examAt, examLabel, upcomingExams } from "./sinav.js";
+import { risks } from "./kurallar.js";
 
 const MIN = 60 * 1000, HOUR = 60 * MIN;
 const PAY_DAYS = 7;                      // panelin Yaklaşanlar penceresi; Günüm kendi gününe süzer
@@ -187,7 +188,7 @@ export async function readWorld(ctx, { canvas = false, parca = PARCALAR } = {}, 
     }, now),
     // Ham kaynaklar: her okuyucu kendi penceresini bunlardan süzer (Günüm 1 gün ödeme, 7 gün sınav)
     // fitState: düzenli fitness kaydı (loadState ile aynı), kendi penceresini hesaplayan okuyucular için (panel 7 gün)
-    kaynak: { notes: mem.notes, reminders, fitness: fit.list, fitState: fitnessState(raw), devam, payments, odev },
+    kaynak: { notes: mem.notes, reminders, fitness: fit.list, fitState: fitnessState(raw), devam, payments, odev, butce: budget },
     maliyet: { ...maliyet },   // paylaşılan okumada o ana kadarki toplam
   };
 }
@@ -208,6 +209,7 @@ export function worldReader(ctx) {
 
 const KINDS = { ders: "ders", sinav: "sınav", teslim: "teslim", fitness: "fitness", hatirlatma: "hatırlatma", odeme: "ödeme" };
 const SIGNALS = { devamsizlik: "devamsızlık", butce: "bütçe", odeme_gecikti: "geciken ödeme", teslim_gecikti: "geciken teslim", sinav_yakin: "yakın sınav" };
+const RISKS = { devam_son: "devamsızlıkta son hak", sinav_hazirlik: "sınava hazırlık", odeme_butce: "ödeme ve bütçe" };
 const counts = (list, names) => Object.entries(names).map(([k, ad]) => [list.filter((x) => x.tur === k).length, ad])
   .filter(([n]) => n).map(([n, ad]) => `${n} ${ad}`).join(", ") || "yok";
 
@@ -220,6 +222,7 @@ export async function worldSummary(ctx) {
     `Sıradaki 48 saat: ${counts(w.siradaki, KINDS)}`,
     `Bugün boş blok: ${w.bos ? w.bos.length : "hesaplanamadı"}`,
     `Sinyaller: ${counts(w.sinyaller, SIGNALS)}`,
+    `Riskler: ${counts(risks(w, ctx.schedule, ctx.now), RISKS)}`,
     `Eksik kaynak: ${w.eksik.join(", ") || "yok"}`,
     `Okuma: ${c.get} KV get · ${c.list} KV list · ${c.onbellek} önbellek · dış istek yok`,
   ].join("\n");
