@@ -65,7 +65,7 @@ echo "6/6 Komut menüsü ayarlanıyor"
 curl -sS "$TG/setMyCommands" -H "Content-Type: application/json" -d '{"commands":[
   {"command":"odevler","description":"Bekleyen ve geciken ödevler"},
   {"command":"calisma","description":"Akşam çalışma listesini yanıtla: /calisma 1 3"},
-  {"command":"notlar","description":"Son girilen notlar"},{"command":"final","description":"Finalden kaç almalıyım"},{"command":"devamsizlik","description":"Devamsızlık hakkım ne kadar kaldı"},{"command":"harcama","description":"Harcama kaydet: /harcama 85 yemek"},{"command":"odeme","description":"Düzenli ödemeler: kira, fatura, abonelik"},{"command":"yedek","description":"Kayıtlarımın yedeğini gönder"},
+  {"command":"notlar","description":"Son girilen notlar"},{"command":"final","description":"Finalden kaç almalıyım"},{"command":"devamsizlik","description":"Devamsızlık hakkım ne kadar kaldı"},{"command":"harcama","description":"Harcama kaydet: /harcama 85 yemek"},{"command":"odeme","description":"Düzenli ödemeler: kira, fatura, abonelik"},{"command":"gorev","description":"Son tarihli, adım adım görevler"},{"command":"yedek","description":"Kayıtlarımın yedeğini gönder"},
   {"command":"dersler","description":"Bugünün dersleri"},
   {"command":"fitness","description":"Fitness randevusu: /fitness salı 13:00-14:30"},
   {"command":"hafiza","description":"Hafızana kaydettiklerin"},

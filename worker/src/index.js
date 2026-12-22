@@ -30,6 +30,7 @@ import { checkCikis, cikisRequest, cmdCikis } from "./cikis.js";
 import { cmdFinal, finalRequest } from "./final.js";
 import { checkYoklama, cmdDevamsizlik, devamRequest } from "./devam.js";
 import { checkOdeme, cmdOdeme } from "./odeme.js";
+import { cmdGorev } from "./gorev.js";
 import { checkRisks } from "./kurallar.js";
 import { cmdHarcama, harcamaRequest } from "./harcama.js";
 import { MAX_RESTORE_BYTES, cmdYedek, isBackupFile, previewRestore, weeklyBackup } from "./yedek.js";
@@ -631,6 +632,7 @@ async function executeCommand(cmd, ctx) {
   if (cmd.command === "yedek") return cmdYedek(cmd.args, yedekCtx(ctx));
   if (["devamsizlik", "devamsızlık", "devam"].includes(cmd.command)) return cmdDevamsizlik(cmd.args, ctx);
   if (["odeme", "ödeme", "odemeler", "ödemeler"].includes(cmd.command)) return cmdOdeme(cmd.args, ctx);
+  if (["gorev", "görev", "gorevler", "görevler"].includes(cmd.command)) return cmdGorev(cmd.args, ctx);
   if (["harcama", "harcamalar", "masraf"].includes(cmd.command)) return cmdHarcama(cmd.args, ctx);
   if (["dersler", "ders", "program"].includes(cmd.command)) return cmdDersler(cmd.args, ctx);
   if (["fitness", "spor"].includes(cmd.command)) return cmdFitness(cmd.args, ctx);
