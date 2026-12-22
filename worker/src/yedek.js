@@ -140,7 +140,7 @@ export function parseBackup(text) {
     } else if (name === "gorevler") {
       const day = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d));
       const text = (t) => typeof t === "string" && t.trim() && Array.from(t).length <= 100;
-      const step = (a) => a && Number.isInteger(a.n) && a.n > 0 && text(a.metin) && (a.dk == null || (Number.isInteger(a.dk) && a.dk >= 5 && a.dk <= 600)) && (a.bitti == null || day(a.bitti));
+      const step = (a) => a && Number.isInteger(a.n) && a.n > 0 && text(a.metin) && (a.dk == null || (Number.isInteger(a.dk) && a.dk >= 5 && a.dk <= 600)) && (a.bitti == null || day(a.bitti)) && (a.gun == null || day(a.gun));
       const ok = (x) => x && Number.isInteger(x.id) && x.id > 0 && text(x.hedef) && day(x.son) && (x.bas == null || day(x.bas)) && (x.bitti == null || day(x.bitti))
         && Array.isArray(x.adimlar) && x.adimlar.length <= MAX_STEPS && x.adimlar.every(step);
       const items = value?.items;

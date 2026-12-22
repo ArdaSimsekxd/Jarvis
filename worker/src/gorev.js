@@ -1,8 +1,11 @@
 // Görevler: son tarihi olan, birden çok adımlı işler ("Cuma'ya kadar EE452 projesi"). /hedef'ten ayrıdır: hedef haftada
 // tek, kişisel bir proje ya da alışkanlıktır; görevler aynı anda birkaç tane olabilir, her birinin son günü ve adımları
-// vardır. Bu aşamada adımlar elle eklenir (yapay zekâ yok); plan önerisi, günlük teslim ve takip sonraki aşamalarda.
-// Kayıt tek KV anahtarında (yedeğe girer) ve yalnız bu komutla yazılır.
-import { dateKey, esc, parseDay, plain, trParts, trToMs } from "./logic.js";
+// vardır. Adımlar elle eklenir (yapay zekâ gerekmez) ya da /gorev planla ile önerilen plandan onayla kaydedilir; günlük
+// teslim ve takip sonraki aşamalarda. Kayıt tek KV anahtarında (yedeğe girer) ve yalnız bu komutla yazılır.
+import { looseJson } from "./ai.js";
+import { freeDays } from "./dunya.js";
+import { DAILY_NEURONS, quotaDay } from "./kota.js";
+import { PENDING_KEY, WEEKDAYS, dateKey, esc, parseDay, plain, trParts, trToMs } from "./logic.js";
 
 export const GOREV_KEY = "gorev";      // { next, items: [{ id, hedef, son: "YYYY-AA-GG", bas, adimlar: [{ n, metin, dk?, bitti? }], bitti? }] }
 export const MAX_OPEN = 5;             // açık görev sınırı
@@ -10,12 +13,20 @@ export const MAX_STEPS = 12;           // görev başına adım
 export const KEEP_DONE = 10;           // biten görevlerden saklanan son kayıtlar
 export const MAX_TEXT = 100;
 const MAX_AHEAD_DAYS = 366;
+export const ONERI_PREFIX = "gorev:oneri:";   // + görev id: onay bekleyen plan önerisi (10 dk)
+export const PLAN_COUNT_PREFIX = "gorev:plan:"; // + gün: o gün yapılan plan isteği (model çağrısı) sayısı
+export const MAX_PLANS = 3;                    // günde en fazla bu kadar plan isteği
+export const MAX_PLAN_STEPS = 6;
+export const PLAN_DAYS = 14;                   // plan bu kadar günlük boş vakte bakar
+const PLAN_QUOTA_SHARE = 0.7;                  // günlük kotanın bu kadarı harcandıysa plan istenmez (inisiyatifle aynı eşik)
+const ONERI_TTL = 10 * 60;
 const DAY = 24 * 3600 * 1000;
 
 export const GOREV_HELP = [
   "🎯 <b>Görevler</b> (son tarihli, adım adım işler; haftalık kişisel hedef için <code>/hedef</code>)",
   "<code>/gorev ekle EE452 projesi | cuma</code> görev ve son gün (yarın, cuma, 05.01)",
-  "<code>/gorev adim 1 Literatür tara | 60</code> 1. göreve adım; süre (dakika) isteğe bağlı",
+  "<code>/gorev adim 1 Literatür tara | 60 | çarşamba</code> 1. göreve adım; süre (dakika) ve gün isteğe bağlı",
+  "<code>/gorev planla 1</code> boş vaktine göre adım önerir; onaylarsan kaydederim (yapay zekâ gerekir)",
   "<code>/gorev</code> liste · <code>/gorev 1</code> ayrıntı · <code>/gorev tamam 1 2</code> 1. görevin 2. adımı bitti",
   "<code>/gorev bitti 1</code> görevi kapatır · <code>/gorev sil 1</code> kaldırır (onay ister)",
 ].join("\n");
@@ -40,7 +51,7 @@ export const openTasks = (s) => s.items.filter((x) => !x.bitti);
 const find = (s, word) => (/^\d+$/.test(word ?? "") ? s.items.find((x) => x.id === Number(word)) : null);
 
 // "05.01" ya da "cuma" -> "YYYY-AA-GG"; bugünden önce ya da bir yıldan uzaksa null
-function deadline(word, nowMs) {
+export function deadline(word, nowMs) {
   const p = trParts(nowMs), today = trToMs(p.y, p.m, p.d);
   const ms = parseDay(word, nowMs);
   if (ms == null || ms < today || ms > today + MAX_AHEAD_DAYS * DAY) return null;
@@ -70,7 +81,15 @@ function headline(x, nowMs) {
   return `#${x.id} <b>${esc(x.hedef)}</b> · ${when}${steps}`;
 }
 
-const stepLine = (a) => `${a.bitti ? "✅" : "▫️"} ${a.n}. ${esc(a.metin)}${a.dk ? ` · ${a.dk} dk` : ""}`;
+// Adım günü: bugün, yarın ya da "Çarşamba 24.12"
+function stepDay(key, nowMs) {
+  const left = daysLeft(key, nowMs);
+  if (left === 0 || left === 1) return dayText(key, nowMs);
+  const [y, m, d] = key.split("-").map(Number);
+  return `${WEEKDAYS[trParts(trToMs(y, m, d)).wd]} ${dayText(key, nowMs)}`;
+}
+const stepText = (a, nowMs) => `${esc(a.metin)}${a.dk ? ` · ${a.dk} dk` : ""}${a.gun ? ` · ${stepDay(a.gun, nowMs)}` : ""}`;
+const stepLine = (a, nowMs) => `${a.bitti ? "✅" : "▫️"} ${a.n}. ${stepText(a, nowMs)}`;
 
 function listText(s, nowMs) {
   const open = openTasks(s).sort((a, b) => a.son.localeCompare(b.son) || a.id - b.id);
@@ -85,7 +104,7 @@ function listText(s, nowMs) {
 function detailText(x, nowMs) {
   const lines = [headline(x, nowMs)];
   if (x.bitti) lines.push(`Kapandı: ${dayText(x.bitti, nowMs)}`);
-  lines.push(...x.adimlar.map(stepLine));
+  lines.push(...x.adimlar.map((a) => stepLine(a, nowMs)));
   if (!x.bitti && !x.adimlar.length) lines.push(`Adım ekle: <code>/gorev adim ${x.id} İlk adım | 30</code>`);
   return lines.join("\n");
 }
@@ -115,15 +134,16 @@ export async function cmdGorev(args, ctx) {
     s.items.push(item);
     s.next += 1;
     await save(ctx.kv, s);
-    return `🎯 #${item.id} <b>${esc(hedef)}</b> · son gün ${dayText(son, ctx.now)}.\nAdımları ekle: <code>/gorev adim ${item.id} İlk adım | 30</code>`;
+    return `🎯 #${item.id} <b>${esc(hedef)}</b> · son gün ${dayText(son, ctx.now)}.\nAdımları ekle: <code>/gorev adim ${item.id} İlk adım | 30</code>`
+      + (ctx.ai ? `\nPlan önereyim mi? <code>/gorev planla ${item.id}</code>` : "");
   }
 
   if (first === "adim") {
     const x = find(s, rest[0]);
     if (!x) return "Hangi göreve? <code>/gorev adim 1 Literatür tara | 60</code>";
     if (x.bitti) return "Bu görev kapandı; adım eklenmez.";
-    const [metin, sure, ...extra] = rest.slice(1).join(" ").split("|").map(clean);
-    if (!metin || extra.length) return `Adımı yaz: <code>/gorev adim ${x.id} Literatür tara | 60</code> (süre dakika, isteğe bağlı)`;
+    const [metin, sure, gunWord, ...extra] = rest.slice(1).join(" ").split("|").map(clean);
+    if (!metin || extra.length) return `Adımı yaz: <code>/gorev adim ${x.id} Literatür tara | 60 | çarşamba</code> (süre ve gün isteğe bağlı)`;
     if (tooLong(metin)) return `Adım en fazla ${MAX_TEXT} karakter olabilir.`;
     let dk = null;
     if (sure) {
@@ -131,11 +151,17 @@ export async function cmdGorev(args, ctx) {
       if (!m || +m[1] < 5 || +m[1] > 600) return "Süre 5 ile 600 dakika arasında bir sayı olmalı.";
       dk = +m[1];
     }
+    let gun = null;
+    if (gunWord) {
+      gun = deadline(gunWord, ctx.now);
+      if (!gun) return "Adımın gününü anlayamadım ya da geçmişte. Örnek: yarın, çarşamba, 24.12.";
+      if (gun > x.son) return `Adımın günü son günden (${dayText(x.son, ctx.now)}) sonra olamaz.`;
+    }
     if (x.adimlar.length >= MAX_STEPS) return `Bir görevde en fazla ${MAX_STEPS} adım olabilir.`;
-    const step = { n: Math.max(0, ...x.adimlar.map((a) => a.n)) + 1, metin, ...(dk ? { dk } : {}) };
+    const step = { n: Math.max(0, ...x.adimlar.map((a) => a.n)) + 1, metin, ...(dk ? { dk } : {}), ...(gun ? { gun } : {}) };
     x.adimlar.push(step);
     await save(ctx.kv, s);
-    return `➕ #${x.id} <b>${esc(x.hedef)}</b>\n${stepLine(step)}`;
+    return `➕ #${x.id} <b>${esc(x.hedef)}</b>\n${stepLine(step, ctx.now)}`;
   }
 
   if (first === "tamam") {
@@ -143,11 +169,11 @@ export async function cmdGorev(args, ctx) {
     const step = x?.adimlar.find((a) => a.n === Number(rest[1]));
     if (!x || !step || rest.length !== 2) return "Hangi adım? <code>/gorev tamam 1 2</code> (görev numarası, adım numarası)";
     if (x.bitti) return "Bu görev zaten kapandı.";
-    if (step.bitti) return `${stepLine(step)}\nBu adım zaten bitmiş.`;
+    if (step.bitti) return `${stepLine(step, ctx.now)}\nBu adım zaten bitmiş.`;
     step.bitti = dateKey(ctx.now);
     await save(ctx.kv, s);
     const left = x.adimlar.filter((a) => !a.bitti);
-    return `${stepLine(step)}\n` + (left.length ? `Sıradaki: ${esc(left[0].metin)}` : `Bütün adımlar bitti. Görevi kapat: <code>/gorev bitti ${x.id}</code>`);
+    return `${stepLine(step, ctx.now)}\n` + (left.length ? `Sıradaki: ${esc(left[0].metin)}` : `Bütün adımlar bitti. Görevi kapat: <code>/gorev bitti ${x.id}</code>`);
   }
 
   if (first === "bitti") {
@@ -172,5 +198,141 @@ export async function cmdGorev(args, ctx) {
     return `🗑 <b>${esc(x.hedef)}</b> görevi silindi.`;
   }
 
+  if (first === "planla") {
+    const x = find(s, rest[0]);
+    if (!x || rest.length > 2 || (rest[1] && plain(rest[1]) !== "onayla")) return "Hangi görev? <code>/gorev planla 1</code>";
+    return rest[1] ? acceptPlan(ctx, s, x) : proposePlan(ctx, s, x);
+  }
+
   return `Anlayamadım.\n${GOREV_HELP}`;
+}
+
+// ---------- plan önerisi (2. aşama) ----------
+
+export const PLAN_SCHEMA = {
+  type: "object",
+  properties: {
+    adimlar: {
+      type: "array",
+      items: { type: "object", properties: { metin: { type: "string" }, dk: { type: "integer" }, gun: { type: "string" } }, required: ["metin", "dk", "gun"] },
+    },
+  },
+  required: ["adimlar"],
+};
+
+const hhmm = (ms) => { const p = trParts(ms); return `${String(p.hh).padStart(2, "0")}:${String(p.mm).padStart(2, "0")}`; };
+const LINK_OR_COMMAND = /https?:|www\.|(?:^|\s)\/[a-z]/i;
+
+// Modele giden istem: görev, mevcut adımlar, adı görevle eşleşen önbellekteki ödevler ve günlere göre boş saatler.
+// Mail ve not içeriği gönderilmez.
+export function planPrompt(x, days, homework, nowMs) {
+  const codes = (x.hedef.match(/\b[A-ZÇĞİÖŞÜ]{2,4}\s?\d{3}\b/gu) ?? []).map((c) => c.replace(/\s/g, ""));
+  const related = (homework ?? []).filter((h) => codes.includes(String(h.course ?? "").replace(/\s/g, "")))
+    .slice(0, 5).map((h) => `- ${h.course} ${String(h.name ?? "").slice(0, 80)} (teslim ${dateKey(h.due)} ${hhmm(h.due)})`);
+  const free = days.filter((g) => g.dk).map((g) => `- ${g.gun} (${WEEKDAYS[trParts(g.bloklar[0].at).wd]}): ${g.bloklar.map((b) => `${hhmm(b.at)}-${hhmm(b.end)}`).join(", ")} · toplam ${g.dk} dk`);
+  const system = [
+    "Bir öğrencinin görevini adımlara bölüyorsun. Yalnız JSON yaz: {\"adimlar\": [{\"metin\": \"\", \"dk\": 60, \"gun\": \"YYYY-AA-GG\"}]}.",
+    `En fazla ${MAX_PLAN_STEPS} adım; her adım somut, kısa (en fazla 100 karakter), Türkçe; komut, bağlantı ya da açıklama yazma.`,
+    "dk 15 ile 240 arasında. gun yalnız aşağıdaki boş günlerden biri olabilir ve bir günün adımları o günün boş süresini aşmasın.",
+    "Mevcut adımları tekrar etme; işi son günden önce bitirecek sırayla dağıt.",
+  ].join("\n");
+  const user = [
+    `Görev: ${x.hedef}`,
+    `Son gün: ${x.son}; bugün: ${dateKey(nowMs)}`,
+    x.adimlar.length ? `Mevcut adımlar:\n${x.adimlar.map((a) => `- ${a.metin}${a.bitti ? " (bitti)" : ""}`).join("\n")}` : "Mevcut adım yok.",
+    ...(related.length ? [`İlgili ödevler:\n${related.join("\n")}`] : []),
+    `Boş günler:\n${free.join("\n")}`,
+  ].join("\n");
+  return [{ role: "system", content: system }, { role: "user", content: user }];
+}
+
+// Modelin önerisini doğrular (çıktı güvenilmez sayılır). Geçersiz adım atılır; günü dolu adım boşluğu olan sonraki güne
+// kayar, yer yoksa atılır. Adım günü bugünden son güne kadar (son gün dahil) ve boş günler listesinde olmalı.
+// Dönen: { adimlar: [{ metin, dk, gun }], sigmadi: sığmadığı için atılan adım sayısı }
+export function checkPlan(raw, x, days, nowMs) {
+  const data = looseJson(raw);
+  const list = Array.isArray(data?.adimlar) ? data.adimlar.slice(0, MAX_PLAN_STEPS) : [];
+  const left = new Map(days.map((g) => [g.gun, g.dk]));
+  const order = days.map((g) => g.gun);
+  const seen = new Set(x.adimlar.map((a) => plain(a.metin)));
+  const today = dateKey(nowMs), out = [];
+  let sigmadi = 0;
+  for (const a of list) {
+    if (x.adimlar.length + out.length >= MAX_STEPS) break;
+    const metin = clean(a?.metin);
+    if (!metin || tooLong(metin) || LINK_OR_COMMAND.test(metin) || seen.has(plain(metin))) continue;
+    const n = Number(a?.dk);
+    if (!Number.isFinite(n)) continue;
+    const dk = Math.min(240, Math.max(15, Math.round(n / 5) * 5));
+    const gun = String(a?.gun ?? "");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(gun) || gun < today || gun > x.son || !left.has(gun)) continue;
+    const fit = order.slice(order.indexOf(gun)).find((g) => left.get(g) >= dk);
+    if (!fit) { sigmadi += 1; continue; }
+    left.set(fit, left.get(fit) - dk);
+    seen.add(plain(metin));
+    out.push({ metin, dk, gun: fit });
+  }
+  out.sort((a, b) => a.gun.localeCompare(b.gun));
+  return { adimlar: out, sigmadi };
+}
+
+async function proposePlan(ctx, s, x) {
+  const manual = `Adımları elle ekleyebilirsin: <code>/gorev adim ${x.id} İlk adım | 30</code>`;
+  if (x.bitti) return "Bu görev kapandı; plan çıkarmam.";
+  if (x.son < dateKey(ctx.now)) return `Son günü geçmiş görev için plan çıkarmam. ${manual}`;
+  if (x.adimlar.length >= MAX_STEPS) return `Bu görevde zaten ${MAX_STEPS} adım var.`;
+  if (!ctx.ai) return `Plan için yapay zekâ kurulu değil. ${manual}`;
+  const use = ctx.quota ? await ctx.quota().catch(() => null) : null;
+  if (use?.day === quotaDay(ctx.now) && (use.full || use.n >= DAILY_NEURONS * PLAN_QUOTA_SHARE)) return `Bugünkü yapay zekâ kotası azaldı; plan çıkarmadım. ${manual}`;
+  const countKey = PLAN_COUNT_PREFIX + dateKey(ctx.now);
+  const count = Number(await ctx.kv.get(countKey)) || 0;
+  if (count >= MAX_PLANS) return `Bugün ${MAX_PLANS} plan istedin; yarın yeniden deneyebilirsin. ${manual}`;
+  const world = ctx.world ? await ctx.world({ parca: ["hafiza", "fitness", "hatirlatma", "odev"] }) : null;
+  const days = world ? freeDays(world, ctx.schedule, ctx.now, x.son, PLAN_DAYS) : null;
+  if (!days) return `Boş vaktini şu an hesaplayamadım (takvim kaynaklarından biri okunamadı). ${manual}`;
+  if (!days.some((g) => g.dk)) return `Son güne kadar boş vakit bulamadım. ${manual}`;
+  await ctx.kv.put(countKey, String(count + 1), { expirationTtl: 2 * 24 * 3600 });   // yalnız model çağrılınca sayılır
+  let raw;
+  try {
+    raw = await ctx.ai.chat(planPrompt(x, days, world.kaynak?.odev?.items, ctx.now), { schema: PLAN_SCHEMA, maxTokens: 400 });
+  } catch {
+    return `Plan çıkaramadım (yapay zekâ cevap vermedi). ${manual}`;
+  }
+  const plan = checkPlan(raw, x, days, ctx.now);
+  if (!plan.adimlar.length) return `Plan çıkaramadım. ${manual}`;
+  await ctx.kv.put(ONERI_PREFIX + x.id, JSON.stringify({ id: x.id, n: x.adimlar.length, adimlar: plan.adimlar }), { expirationTtl: ONERI_TTL });
+  // Başka bir onay bekliyorsa ezilmez: o zaman yalnız komutla kaydedilir
+  const asked = (await ctx.kv.get(PENDING_KEY)) == null;
+  if (asked) await ctx.kv.put(PENDING_KEY, JSON.stringify({ gorev: { id: x.id } }), { expirationTtl: ONERI_TTL });
+  const total = plan.adimlar.reduce((t, a) => t + a.dk, 0);
+  return [
+    `🗂 <b>${esc(x.hedef)}</b> için plan önerim (son gün ${dayText(x.son, ctx.now)}, toplam ${total} dk):`,
+    ...plan.adimlar.map((a, i) => `${i + 1}. ${stepText(a, ctx.now)}`),
+    ...(plan.sigmadi ? [`${plan.sigmadi} adım boş vaktine sığmadı; gerekirse elle ekle.`] : []),
+    asked ? `Kaydedeyim mi? <b>evet</b> / <b>hayır</b> (ya da <code>/gorev planla ${x.id} onayla</code>)` : `Kaydetmek için: <code>/gorev planla ${x.id} onayla</code>`,
+  ].join("\n");
+}
+
+async function acceptPlan(ctx, s, x) {
+  const raw = await ctx.kv.get(ONERI_PREFIX + x.id);
+  let p = null;
+  try { p = JSON.parse(raw ?? "null"); } catch { /* bozuk öneri: yok sayılır */ }
+  if (!p || !Array.isArray(p.adimlar)) return `Bekleyen plan önerisi yok ya da süresi doldu. Yeniden iste: <code>/gorev planla ${x.id}</code>`;
+  await ctx.kv.delete(ONERI_PREFIX + x.id);
+  if (x.bitti || x.adimlar.length !== p.n || x.adimlar.length + p.adimlar.length > MAX_STEPS) {
+    return `Görev öneriden sonra değişti; planı kaydetmedim. Yeniden iste: <code>/gorev planla ${x.id}</code>`;
+  }
+  let n = Math.max(0, ...x.adimlar.map((a) => a.n));
+  for (const a of p.adimlar) x.adimlar.push({ n: ++n, metin: a.metin, dk: a.dk, gun: a.gun });
+  await save(ctx.kv, s);
+  let pending = null;
+  try { pending = JSON.parse((await ctx.kv.get(PENDING_KEY)) ?? "null"); } catch { /* okunamadı: dokunulmaz */ }
+  if (pending?.gorev?.id === x.id) await ctx.kv.delete(PENDING_KEY);   // komutla onaylandıysa "evet" artık bir şey beklemesin
+  return `✅ ${p.adimlar.length} adım kaydedildi.\n${detailText(x, ctx.now)}`;
+}
+
+// "hayır" cevabı: öneriyi siler (resolvePending)
+export async function dropPlan(kv, id) {
+  await kv.delete(ONERI_PREFIX + id);
+  return "Tamam, planı kaydetmedim. Adımları elle ekleyebilir ya da yeniden plan isteyebilirsin.";
 }

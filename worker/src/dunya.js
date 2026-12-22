@@ -1,7 +1,7 @@
 // Dünya modeli: Jarvis'in dağınık kaynaklarından tek durum nesnesi. Gölge modda: yalnız /durum dunya okur; Günüm, panel,
 // cron ve inisiyatif henüz kendi okumalarını kullanır. Dış ağ isteği (Canvas, hava), KV yazması ve yapay zekâ yok.
 import { DEVAM_KEY, devamRisks, loadDevam } from "./devam.js";
-import { STATE_KEY, fitnessBookings, fitnessState } from "./fitness.js";
+import { STATE_KEY, fitnessBookings, fitnessState, wantedSlots } from "./fitness.js";
 import { BUTCE_KEY, HARCAMA_PREFIX, budgetView, loadBudget, loadMonth, monthKey } from "./harcama.js";
 import { CAMPUS_HOURS, LAST_PREFIX, dateKey, knownHomework, lessonsFor, onCampus, trParts, trToMs } from "./logic.js";
 import { MEMORY_KEY, loadMemory } from "./memory.js";
@@ -24,6 +24,37 @@ export function freeBlocks(events, start, end) {
     const to = Math.min(e.at, end);
     if (to - from >= 45 * MIN) out.push({ at: from, end: to });
     from = Math.max(from, round(e.end ?? e.at + MIN));
+  }
+  return out;
+}
+
+// Görev planı için çok günlük boş vakit: bugünden son güne kadar (en fazla maxDays gün) her gün 08:00-22:00 arasındaki
+// en az 45 dakikalık bloklar; bugün şimdiden başlar. Dolu sayılanlar: dersler (programdan), fitness (sitedeki randevular
+// ve haftalık kurallardan çıkan saatler: site yalnız birkaç günü gösterir), saatli hatırlatmalar, sınavlar ve teslimler;
+// her birinin önüne ve ardına GAP_MIN ara konur. world readWorld'ün sonucudur (hafıza, fitness, hatırlatma parçalarıyla);
+// zamanlı bir kaynak eksikse null (bilinmiyor). Ödevler yalnız world'de varsa (önbellek) sayılır. [{ gun, bloklar, dk }]
+export const GAP_MIN = 15;
+export function freeDays(world, schedule, nowMs, son, maxDays = 14) {
+  if (world?.bos == null) return null;
+  const { y, m, d } = trParts(nowMs), k = world.kaynak ?? {};
+  const gap = GAP_MIN * MIN, out = [];
+  const fit = [...(k.fitness ?? []), ...wantedSlots(k.fitState?.rules ?? [], nowMs, maxDays)];
+  const points = [
+    ...(k.reminders ?? []).map((r) => r.at),
+    ...upcomingExams(k.notes ?? [], nowMs, maxDays).filter((x) => x.time).map(examAt),
+    ...(k.odev?.items ?? []).map((h) => h.due),
+  ].filter(Number.isFinite);
+  for (let i = 0; i < maxDays; i += 1) {
+    const dayMs = trToMs(y, m, d + i), gun = dateKey(dayMs);
+    if (gun > son) break;
+    const end = dayMs + 22 * HOUR;
+    const busy = [
+      ...lessonsFor(schedule ?? {}, dayMs).map((l) => ({ at: l.startMs, end: l.endMs })),
+      ...fit.map((f) => ({ at: f.startMs, end: f.endMs })),
+      ...points.map((at) => ({ at, end: at + MIN })),
+    ].filter((e) => e.end > dayMs && e.at < end).map((e) => ({ at: e.at - gap, end: e.end + gap })).sort((a, b) => a.at - b.at);
+    const bloklar = freeBlocks(busy, Math.max(nowMs, dayMs + 8 * HOUR), end);
+    out.push({ gun, bloklar, dk: bloklar.reduce((t, b) => t + (b.end - b.at) / MIN, 0) });
   }
   return out;
 }
