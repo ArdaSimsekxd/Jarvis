@@ -7,6 +7,7 @@ import { PENDING_KEY, WEEKDAYS, dateKey, esc, fmtDateTime, listNumber, plain, tr
 import { confirmMove, cancelDays, loadState } from "./fitness.js";
 import { loadMemory, matchNotes, noteData, noteLine } from "./memory.js";
 import { dropPlan } from "./gorev.js";
+import { partialAnswer } from "./gorev_dil.js";
 
 export const cancelQuestion = /^(?:iptal ettin mi|iptal edildi mi|iptal oldu mu|iptal ettin mi acaba)[.!?]*$/;
 export const cancelHelp = "İptal işlemi başlatmadım. Günleri açıkça yazar mısın? Örneğin “Pazartesi ve salı fitness randevularımı iptal et”.";
@@ -85,6 +86,13 @@ export async function resolvePending(message, ctx, run, moveOnly = false) {
     };
     if (/^(?:evet|bitirdim|bitti|hepsi bitti|tamam)$/.test(s)) return each("tamam");
     if (/^(?:hayir|bitirmedim|bitmedi|kaydir|ertele)$/.test(s)) return each("kaydir");
+    // Kısmi cevap: "1 ve 3 bitti", "sadece 2'yi kaydır": yalnız o adımlar; ötekilere dokunulmaz
+    const part = partialAnswer(s, refs.length);
+    if (part) {
+      const out = [];
+      for (const i of part.picks) out.push(await run({ command: "gorev", args: `${part.verb} ${refs[i - 1][0]} ${refs[i - 1][1]}` }));
+      return out.join("\n\n");
+    }
     return null;
   }
   if (pending.gorev) {
