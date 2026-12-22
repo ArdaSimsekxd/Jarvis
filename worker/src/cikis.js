@@ -4,9 +4,8 @@
 // Canlı gelişler Kayseri Ulaşım'dan okunur (fetchArrivals). Yapay zekâ çağrısı yoktur.
 
 import { LINE_CODE, fetchArrivals, findStop, loadStops } from "./bus.js";
-import { fitnessBookings, loadState } from "./fitness.js";
-import { CAMPUS_HOURS, LAST_PREFIX, dateKey, esc, isQuiet, lessonsFor, onCampus, plain, trParts } from "./logic.js";
-import { loadDevam } from "./devam.js";
+import { CAMPUS_HOURS, dateKey, esc, isQuiet, lessonsFor, onCampus, plain, trParts } from "./logic.js";
+import { worldReader } from "./dunya.js";
 
 export const CIKIS_KEY = "cikis";            // { durak, durakAd, hatlar: [kod], yurume, yol, pay, acik }
 export const SENT_PREFIX = "cikis:son:";     // + etkinliğin başlangıç anı; aynı etkinliğe ikinci uyarı gitmez
@@ -91,21 +90,15 @@ export function planText(p, event, nowMs) {
   return `🚌 ${eventText(event)} için en geç ${hhmm(p.latestLeaveMs)}'de çıkmalısın. Yetişen otobüs henüz yola çıkmadı.${next}`;
 }
 
-async function fitnessOf(kv, nowMs) {
-  const state = await loadState(kv).catch(() => null);
-  return state ? fitnessBookings(state, nowMs, 1) : [];
-}
-
-// Bugünün etkinlikleri; bugün için devamsızlık kaydı olan ders ("Girmedim") atlanır: kullanıcı o derse gitmiyor.
-async function eventsToday(ctx) {
-  const [fit, devam] = await Promise.all([fitnessOf(ctx.kv, ctx.now), loadDevam(ctx.kv)]);
+// Bugünün etkinlikleri, dünya modelinden (yalnız fitness ve devamsızlık: list yok, büyük JSON yok). Bugün için
+// devamsızlık kaydı olan ders ("Girmedim") atlanır: kullanıcı o derse gitmiyor. Fitness günün başından gelir, böylece
+// sabah yapılmış randevu da kampüste olduğunu gösterir. eksik: devamsızlık okunamadıysa atlanacak ders bilinmez.
+async function eventsToday(ctx, world) {
+  const w = await world({ parca: ["fitness", "devam"] });
   const day = dateKey(ctx.now);
-  return todayEvents(ctx.schedule, fit, ctx.now).filter((e) => !devam.courses[e.label]?.days?.some((d) => d.day === day));
-}
-
-// Kestirme tetikleyicileri (KV'de 2 saat duran zaman damgası): okula vardıysa uyarı gereksiz; sonra eve döndüyse yine gerekli.
-async function lastTrigger(kv, event) {
-  return Number(await kv.get(`${LAST_PREFIX}${event}`)) || 0;
+  const all = todayEvents(ctx.schedule, w.kaynak.fitness, ctx.now)
+    .filter((e) => !w.kaynak.devam.courses?.[e.label]?.days?.some((d) => d.day === day));
+  return { all, eksik: w.eksik.includes("devamsızlık") };
 }
 
 // Cron: vakti gelmişse bir kez "çık" uyarısı gönderir. Döndürdüğü nesne yalnız testler içindir.
@@ -114,16 +107,21 @@ export async function checkCikis(ctx) {
   if (isQuiet(ctx.now)) return { skipped: "sessiz saat" };
   const cfg = await loadCikis(ctx.kv);
   if (cfg.acik === false || missing(cfg).length) return { skipped: "ayar yok" };
-  const all = await eventsToday(ctx);
+  const world = ctx.world ?? worldReader(ctx);
+  const { all, eksik } = await eventsToday(ctx, world);
+  if (eksik) return { skipped: "devamsızlık okunamadı" };   // girilmeyecek derse uyarı gitmesin
   const event = all.find((e) => e.startMs > ctx.now);
   if (!event) return { skipped: "etkinlik yok" };
   const pay = Number.isFinite(cfg.pay) ? cfg.pay : DEFAULT_PAY;
   if (event.startMs - ctx.now > (cfg.yurume + cfg.yol + pay + WINDOW_EXTRA) * MIN) return { skipped: "erken" };
   const sentKey = `${SENT_PREFIX}${event.startMs}`;
   if (await ctx.kv.get(sentKey)) return { skipped: "gönderildi" };
-  const [school, home] = await Promise.all([lastTrigger(ctx.kv, "okul"), lastTrigger(ctx.kv, "ev")]);
-  if (school > home) return { skipped: "okulda" };
-  if (!home && onCampus(all, ctx.now)) return { skipped: "kampüste" };
+  // Neredesin: kestirme (2 saat duran varış anları) okul diyorsa ya da kestirme yokken bugünkü ders/fitness kampüs
+  // diyorsa uyarı gereksiz; sonra eve döndüyse yine gerekli. Konum yalnız vakit gelince okunur; fitness ve devamsızlık
+  // aynı çağrıda yeniden okunmaz (paylaşılan KV).
+  const w = await world({ parca: ["fitness", "devam", "konum"] });
+  if (w.eksik.includes("konum")) return { skipped: "konum okunamadı" };
+  if (w.yer.nerede === "okul") return { skipped: w.yer.kaynak === "kestirme" ? "okulda" : "kampüste" };
   const p = plan(cfg, event, await fetchArrivals(ctx, cfg.durak), ctx.now);
   if (!p.bus || p.leaveMs - ctx.now > NOTIFY_MIN * MIN) return { skipped: "bekliyor" };
   if ((await ctx.send(planText(p, event, ctx.now))) === false) return { skipped: "gönderilemedi" };
@@ -192,7 +190,7 @@ export async function cmdCikis(args, ctx) {
 
   const lack = missing(cfg);
   if (lack.length) return `🚌 Önce şunları ayarla: ${lack.map((x) => `<code>/cikis ${x}</code>`).join(", ")}.\n\n${CIKIS_HELP}`;
-  const event = (await eventsToday(ctx)).find((e) => e.startMs > ctx.now);
+  const event = (await eventsToday(ctx, ctx.world ?? worldReader(ctx))).all.find((e) => e.startMs > ctx.now);
   if (!event) return "🚌 Bugün başka dersin ya da fitness randevun yok.";
   let arrivals;
   try {
