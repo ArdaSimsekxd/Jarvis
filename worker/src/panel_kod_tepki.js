@@ -114,6 +114,28 @@ export const PANEL_JS_TEPKI = String.raw`  // ---------- Jarvis kutulara tepki v
   });
   ringLabel();
 
+  // Telefon bildirimi ayarı (akıllı teslim): menü açılınca sunucudan okunur, dokununca yazılır
+  var teslim = null, SINIRLAR = [5, 10, 15, 25, 0];
+  function teslimLabel() {
+    if (!teslim) return;
+    $("teslimDers").textContent = "Derste bildirim bekletme: " + (teslim.derste ? "açık" : "kapalı");
+    $("teslimSinir").textContent = "Günlük bildirim sınırı: " + (teslim.butce ? teslim.butce : "yok");
+    $("teslimDers").hidden = $("teslimSinir").hidden = false;
+  }
+  function teslimCall(body) {
+    return fetch("/panel/teslim", body ? { method: "POST", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify(body) } : { headers: { Authorization: "Bearer " + key } })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) { if (d && d.ayar) { teslim = d.ayar; teslimLabel(); } else if (body) note("Bildirim ayarı kaydedilemedi."); })
+      .catch(function () { if (body) note("Bildirim ayarı kaydedilemedi."); });
+  }
+  $("sys").addEventListener("toggle", function () { if ($("sys").open && key) teslimCall(null); });
+  $("teslimDers").addEventListener("click", function () { if (teslim) teslimCall({ derste: !teslim.derste }); });
+  $("teslimSinir").addEventListener("click", function () {
+    if (!teslim) return;
+    var i = SINIRLAR.indexOf(teslim.butce);
+    teslimCall({ butce: SINIRLAR[(i + 1) % SINIRLAR.length] });
+  });
+
   // ---------- sesli komut: kayıt tarayıcıda WAV'a (16 kHz, tek kanal) çevrilir, Jarvis yazıya çevirip cevaplar ----------
   var rec = null, recStart = 0, MAX_REC_MS = 60000, convo = null, voiceBusy = false, dictated = false;
   var QUICK_END_MS = 750, END_SILENCE_MS = 1000, NO_SPEECH_MS = 8000, VAD_MIN = 0.012;

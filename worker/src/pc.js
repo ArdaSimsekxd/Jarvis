@@ -8,11 +8,12 @@ import { SOHBET_OPS } from "./pc_is_sohbet.js";
 import { KAYIT_OPS } from "./pc_is_kayit.js";
 import { BILDIRIM_OPS, PUSH_SUBJECT } from "./pc_is_bildirim.js";
 import { CIHAZ_OPS, cleanCode } from "./pc_is_cihaz.js";
+import { TESLIM_OPS } from "./pc_is_teslim.js";
 export { pairCode } from "./pc_is_cihaz.js";
 
 // PcHub.internal'ın işleri; aynı ad iki tabloda olursa modül yüklenirken hata verir.
 const OPS = {};
-for (const table of [SOHBET_OPS, KAYIT_OPS, BILDIRIM_OPS, CIHAZ_OPS]) {
+for (const table of [SOHBET_OPS, KAYIT_OPS, BILDIRIM_OPS, CIHAZ_OPS, TESLIM_OPS]) {
   for (const [op, run] of Object.entries(table)) {
     if (Object.hasOwn(OPS, op)) throw new Error(`PcHub işi iki kez tanımlı: ${op}`);
     OPS[op] = run;
@@ -269,6 +270,13 @@ export class PcHub {
     return this.state.getWebSockets?.(tag) ?? [];
   }
 
+  // Panel şu an ekranda mı: sayfa görünürlüğünü "vis:1"/"vis:0" ile bildirir, bağlantının ekinde durur.
+  appVisible() {
+    return this.sockets("app").some((ws) => {
+      try { return ws.deserializeAttachment?.()?.vis === true; } catch { return false; }
+    });
+  }
+
   closeAll(code, reason, tag = "pc") {
     for (const ws of this.sockets(tag)) {
       try { ws.close(code, reason); } catch { /* zaten kapalı */ }
@@ -384,6 +392,11 @@ export class PcHub {
   async webSocketMessage(ws, message) {
     if (message === "notice-test" && (this.state.getTags?.(ws) ?? []).includes("app")) {
       try { ws.send("notice-ready"); } catch { /* bağlantı kapandı */ }
+      return;
+    }
+    if ((message === "vis:1" || message === "vis:0") && (this.state.getTags?.(ws) ?? []).includes("app")) {
+      try { ws.serializeAttachment?.({ vis: message === "vis:1" }); } catch { /* kapandı */ }
+      if (message === "vis:1") await this.internal("gorundu", {}).catch(() => {});
       return;
     }
     if (message === "ping") {

@@ -9,6 +9,7 @@ node gorsel/cek.mjs gorsel/ana.json               # bilgisayar boyu (1920×1080)
 W=390 H=844 node gorsel/cek.mjs gorsel/ana.json   # telefon boyu
 FAKE_DEVICES=0 node gorsel/sunucu.mjs             # hiçbir cihaz bildirim almıyorken
 BOZUK=odeme,mem:notes node gorsel/sunucu.mjs      # bu KV anahtarları okunamıyorken (gorsel/yaklasan-eksik.json)
+node gorsel/cek.mjs gorsel/teslim.json            # menüdeki telefon bildirimi ayarı (ayar sunucu açık kaldıkça kalır)
 node gorsel/cek.mjs gorsel/gorevler.json          # Görevler: dolu, hatırlat, plan, hata, boş (siler: her boy için sunucuyu yeniden başlat)
 ```
 

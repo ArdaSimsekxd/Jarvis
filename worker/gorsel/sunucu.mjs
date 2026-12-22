@@ -6,8 +6,10 @@ import { readFileSync } from "node:fs";
 import { handlePanel, PANEL_KEY, WAKE_KEY } from "../src/panel.js";
 import { parseSchedule } from "../src/logic.js";
 import { readWorld } from "../src/dunya.js";
+import { ayarOf } from "../src/teslim.js";
 
 export const PORT = 8799, KEY = "k";
+let teslim = ayarOf({});   // menüdeki telefon bildirimi ayarı
 const H = 3600e3, ago = (h) => new Date(Date.now() - h * H).toISOString();
 const values = new Map([[PANEL_KEY, KEY], [WAKE_KEY, JSON.stringify(JSON.parse(readFileSync(new URL("../test/fixtures/uyandirma.json", import.meta.url), "utf8")).model)], ["mail:recent", JSON.stringify({ mails: [{ uid: 7, from: "Bölüm Sekreterliği", subject: "Ara sınav salonları", at: Date.now() - H, text: "Merhaba" }, { uid: 8, from: "Kariyer Merkezi", addr: "kariyer@agu.edu.tr", subject: "Haftalık bülten", at: Date.now() - 2 * H, text: "Bu hafta" }] })], ["aklimda", JSON.stringify({ items: [{ id: "a1", text: "Kitabı iade et", at: Date.now() - 2 * 86400e3 }, { id: "a2", text: "Bursa başvur", at: Date.now() - 86400e3 }] })], ["mail:mute", JSON.stringify({ from: [{ k: "kulup@agu.edu.tr", label: "Fotoğrafçılık Kulübü" }], subject: [] })]]);
 // Maillerden bulunmuş tarihler: mailden (MAİLİ GÖSTER), duyurudan (DUYURUYU GÖSTER) ve dün başlayıp yarın biten bir fuar
@@ -84,7 +86,7 @@ const ctx = {
   // Görevler: sahte hatırlatma kaydı ve plan öneren sahte model (gerçek yapay zekâ çağrılmaz)
   reminders: { pending: async () => [], add: async () => {}, max: 100 },
   ai: { chat: async () => ({ adimlar: [{ metin: "Bulguları özetle", dk: 45, gun: inDays(0) }, { metin: "Kaynakçayı düzenle", dk: 30, gun: inDays(1) }] }) },
-  pc: { call: async (op) => op === "notify" ? (store.delete("data"), { ok: true }) : op === "status" ? { paired: true, online: true, devices } : op === "notices" ? { items: notices } : { messages: [], items: [], log: [] } },
+  pc: { call: async (op, body) => op === "teslimayar" ? (teslim = body?.set ? ayarOf(body.set, teslim) : teslim, { ayar: teslim, bugun: 4, bekleyen: 1, sayac: "" }) : op === "notify" ? (store.delete("data"), { ok: true }) : op === "status" ? { paired: true, online: true, devices } : op === "notices" ? { items: notices } : { messages: [], items: [], log: [] } },
 };
 ctx.world = (opts) => readWorld(ctx, opts);   // görev planı ve kaydırma boş vakti buradan hesaplar
 const SRC = {

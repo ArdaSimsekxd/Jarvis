@@ -14,7 +14,7 @@ export async function muted(ctx) {
 export async function muteToday(ctx) {
   try {
     await ctx.kv.put(KEY, dateKey(ctx.now), { expirationTtl: 86400 });
-    return "Bugün kendiliğimden öneri göndermeyeceğim. Hatırlatmalar ve işlem sonuçları devam edecek. Türkiye saatiyle gece yarısında bu ara bitecek.";
+    return "Bugün kendiliğimden öneri göndermeyeceğim; telefona da yalnız hatırlatma, çıkış ve deprem gibi önemli bildirimler gelecek, diğerleri sohbette durur. Türkiye saatiyle gece yarısında bu ara bitecek.";
   } catch {
     return "Bugünkü önerileri durduramadım. Biraz sonra tekrar dener misin?";
   }

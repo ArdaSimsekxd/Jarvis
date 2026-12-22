@@ -431,10 +431,11 @@ test("PcHub: sorun kaydı ve okuma", async () => {
   assert.deepEqual((await internal(hub, "sorunlar", { since: items[1].at })).items, []);
 });
 
-test("PcHub işleri bölmeden önceki 33 iş ve chatphoto; bilinmeyen ve prototip adları bilinmeyen iştir", async () => {
+test("PcHub işleri bölmeden önceki 33 iş, chatphoto ve akıllı teslim; bilinmeyen ve prototip adları bilinmeyen iştir", async () => {
   const ops = ["plans", "fitnessPicker", "goal", "resume", "pair", "unpair", "chatget", "chatadd", "inbox", "feed",
     "notices", "chatclear", "chatphoto", "cget", "cput", "aiuse", "aiget", "sorun", "sorunlar", "notify", "lcheck", "lreset",
-    "vapid", "pushsub", "pushclear", "pushunsub", "push", "find", "findstop", "lost", "where", "welcome", "status", "send"];
+    "vapid", "pushsub", "pushclear", "pushunsub", "push", "find", "findstop", "lost", "where", "welcome", "status", "send",
+    "teslim", "gorundu", "teslimayar"];
   assert.deepEqual([...PC_OPS].sort(), [...ops].sort());
   const hub = new PcHub(fakeState(), {});
   for (const op of ["yok", "toString", "constructor", "__proto__", "hasOwnProperty"]) {

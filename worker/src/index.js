@@ -2,7 +2,7 @@ import { pickerIntent, pickerPrompt } from "./fitness_picker.js";
 // Jarvis botu: Telegram'dan gelen komutlara ve normal cümlelere cevap verir, hatırlatmaları zamanında gönderir.
 import {
   HELP_PARTS, INBOX_KEY, MAIL_KEY, dateKey, dueJobs, esc, firstWord, fmtDateTime, fmtDateTimeFrom, formatGrades, formatMails, formatMenu, formatPending,
-  formatSchedule, fmtDate, isQuiet, parseCommand, parseDay, parseReminder, parseSchedule, plain, sameKey,
+  LAST_PREFIX, formatSchedule, fmtDate, isQuiet, parseCommand, parseDay, parseReminder, parseSchedule, plain, sameKey, trParts,
 } from "./logic.js";
 import { cmdFitness, moveRequest, previewMove, runFitness } from "./fitness.js";
 import { decisionRequest } from "./karar.js";
@@ -46,7 +46,9 @@ import { checkWeather, cmdHava } from "./hava.js";
 import { sendNem } from "./nemlendirici.js";
 import { cmdKestirme, cmdSiri, handleAsk, handleKestirme } from "./kestirme.js";
 import { cleanTranscript, cloudSpeech, goodbyeReply, isGoodbye, sayText, speechHint } from "./ses.js";
-import { muteRequest, muteToday } from "./rehber.js";
+import { muted, muteRequest, muteToday } from "./rehber.js";
+import { bagFor, ozet, pushMessage } from "./teslim.js";
+import { cmdTeslim } from "./teslim_komut.js";
 import { cmdInisiyatif, think } from "./inisiyatif.js";
 import { cmdFirsatlar, scanOpportunities } from "./firsat.js";
 import { cmdTakip, sendFollowups } from "./takip.js";
@@ -70,7 +72,7 @@ const MAX_VOICE_SECONDS = 120;
 const MAX_VOICE_BYTES = 2 * 1024 * 1024;
 const MAX_PHOTO_BYTES = 350 * 1024;    // fotoğrafın okunacak boyu; büyüğü ücretsiz plandaki 10 ms işlem süresini zorlar
 const VISION_TIMEOUT_MS = 14000;
-const MAX_APP_PUSHES = 3;              // bir turda uygulamaya giden en fazla bildirim (alt istek sınırı); fazlası gruplanır
+const MAX_APP_PUSHES = 3;              // akıllı teslim çalışmazsa bir turda uygulamaya giden en fazla bildirim; fazlası gruplanır
 const PAGE_TIMEOUT_MS = 5000;
 const PAGE_MAX_BYTES = 64 * 1024;
 
@@ -634,6 +636,7 @@ async function executeCommand(cmd, ctx) {
   if (["devamsizlik", "devamsızlık", "devam"].includes(cmd.command)) return cmdDevamsizlik(cmd.args, ctx);
   if (["odeme", "ödeme", "odemeler", "ödemeler"].includes(cmd.command)) return cmdOdeme(cmd.args, ctx);
   if (["gorev", "görev", "gorevler", "görevler"].includes(cmd.command)) return cmdGorev(cmd.args, ctx);
+  if (["teslim", "bildirimler"].includes(cmd.command)) return cmdTeslim(cmd.args, ctx);
   if (["harcama", "harcamalar", "masraf"].includes(cmd.command)) return cmdHarcama(cmd.args, ctx);
   if (["dersler", "ders", "program"].includes(cmd.command)) return cmdDersler(cmd.args, ctx);
   if (["fitness", "spor"].includes(cmd.command)) return cmdFitness(cmd.args, ctx);
@@ -914,8 +917,8 @@ export async function relayInbox(env, push, now = Date.now()) {
   }));
   const items = batches.flat();
   if (!items.length) return 0;
-  const { added = [] } = await pcCall(env, "inbox", { items });
-  for (const text of added) await push(text.replace(/<a\b[^>]*>[\s\S]*?<\/a>/gi, "").trim() || plainText(text));
+  const { added = [], sources = [] } = await pcCall(env, "inbox", { items });
+  for (const [i, text] of added.entries()) await push(text.replace(/<a\b[^>]*>[\s\S]*?<\/a>/gi, "").trim() || plainText(text), { tur: sources[i] || "diger" });
   return added.length;
 }
 
@@ -927,9 +930,9 @@ export async function appFeed(env, texts) {
 }
 
 export function panelSender(env, push = appPusher(env)) {
-  return async (text, {silent=false}={}) => {
+  return async (text, {silent=false, ...opts}={}) => {
     if (!await appFeed(env,[text])) return false;
-    if (!silent) await push(text).catch(()=>false);
+    if (!silent) await push(text, opts).catch(()=>false);
     return true;
   };
 }
@@ -944,12 +947,38 @@ export function appPusher(env, max = MAX_APP_PUSHES) {
   return async (text) => {
     if (!env.PC || panelClosed(env) || left <= 0) return false;
     left -= 1;
-    const body = plainText(text);
-    const [first, ...rest] = body.split("\n");
-    const title = rest.length && first.length <= 60 ? first : "Jarvis";
-    const r = await pcCall(env, "push", { title, body: title === "Jarvis" ? body : rest.join("\n").trim() || first }).catch(() => null);
+    const r = await pcCall(env, "push", pushMessage(text)).catch(() => null);
     return (r?.sent ?? 0) > 0;
   };
+}
+
+// Akıllı teslim turu (teslim.js): bildirimler panele zaten yazıldı; telefona hangisinin ne zaman gideceğine PcHub
+// karar verir ve gönderir. Bağlam için KV'den yalnız "bugün rahatsız etme" ve ders sırasındaysa konum okunur.
+export async function deliverRound(env, c, items) {
+  if (!env.PC || panelClosed(env)) return null;
+  // Yeni bildirim yoksa yalnız kuyruk bırakılır: gece bırakılacak bir şey yok, tarama dakikasında alt istek harcanmaz
+  if (!items.length && (isQuiet(c.now) || trParts(c.now).mm % 10 === 0)) return null;
+  const inLesson = bagFor({ now: c.now, schedule: c.schedule }).dersBitis > 0;
+  const [mute, school, home] = await Promise.all([
+    muted(c).catch(() => false),
+    ...["okul", "ev"].map((k) => (inLesson ? c.kv.get(LAST_PREFIX + k).then(Number).catch(() => 0) : 0)),
+  ]);
+  const bag = bagFor({ now: c.now, schedule: c.schedule, home: home || 0, school: school || 0, muted: mute });
+  try {
+    return await pcCall(env, "teslim", { items, bag, now: c.now });
+  } catch (err) {
+    // Karar verilemedi: eskisi gibi hemen gönderilir (en fazla 3, fazlası tek özette)
+    console.error("akıllı teslim çalışmadı", err?.message);
+    const push = appPusher(env), list = [...items];
+    if (list.length > MAX_APP_PUSHES) list.push({ t: ozet(list.splice(MAX_APP_PUSHES - 1)) });
+    for (const x of list) await push(x.t);
+    return null;
+  }
+}
+
+// Zamanlayıcıdaki bir işin bildirimleri türüyle etiketlenir; onay: işin kurduğu bekleyen onayın süresi (saniye).
+function tagged(c, tur, onay = 0) {
+  return { ...c, send: (text, opts = {}) => c.send(text, { ...opts, tur, ...(onay ? { onay } : {}) }) };
 }
 
 // Uygulamanın içinden yazılan mesaj: Telegram'daki gibi işlenir, cevaplar uygulamaya döner.
@@ -1139,11 +1168,14 @@ export default {
       c.send = panelSender(env);
       // "Hey Siri, Jarvis": Siri'nin yazıya çevirdiği soru panel sohbeti gibi cevaplanır, cevabı Siri okur
       if (/^\/kestirme\/sor\/?$/.test(url.pathname)) return handleAsk(request, c, (text) => appChat(env, { ...c, voice: true }, text, ctx, null, `🗣 ${text}`));
-      return handleKestirme(request, c, {
+      const res = await handleKestirme(request, c, {
         reminders: () => listReminders(env.KV),
         homework: () => pendingHomework(c),
         menu: () => c.fetchMenu(),
       });
+      // Okula ya da eve varış: derste bekletilen bildirimler bırakılabilir (konum yeni yazıldı)
+      if (res.status === 200) ctx.waitUntil(deliverRound(env, c, []).catch(() => {}));
+      return res;
     }
     if (request.method !== "POST" || url.pathname !== "/telegram") return new Response("Jarvis", { status: 200 });
     // Telegram her isteğe kurulumda verdiğimiz gizli değeri ekler; yoksa istek Telegram'dan değildir.
@@ -1166,49 +1198,44 @@ export default {
   async scheduled(event, env, ctx) {
     const c = context(env, event?.scheduledTime ?? Date.now());
     const alerts = [];
-    const collect = async text => { alerts.push(text); };
+    const collect = async (t, { tur = "diger", onay = 0 } = {}) => { alerts.push({ t, tur, ...(onay ? { onay } : {}) }); };
     c.send = panelSender(env, collect);
     // Hatırlatma listesi bu turda bir kez: zamanı gelenleri gönderen iş ile dünya modeli (inisiyatif, risk teslimi) aynı KV
     // list sonucunu paylaşır, cron'a yeni list eklenmez. Gönderilip silinen geçmiş kayıtlar dünya modelinde zaten düşer.
     const remKv = onceList(env.KV);
     c.reminders = { ...c.reminders, pending: () => listReminders(remKv) };
     ctx.waitUntil(Promise.allSettled([
-      sendDueReminders({ ...c, kv: remKv }),
-      runSchedule(c),
-      runFitness(c).catch((err) => console.error("fitness çalışmadı", err?.message)),
-      scanDates(c).catch((err) => console.error("tarihler okunamadı", err?.message)),
-      scanOpportunities(c).catch((err) => console.error("fırsat taraması çalışmadı", err?.message)),
-      checkQuakes(c).catch((err) => console.error("deprem kontrolü çalışmadı", err?.message)),
-      checkCargo(c).catch((err) => console.error("kargo kontrolü çalışmadı", err?.message)),
+      sendDueReminders({ ...tagged(c, "hatirlatma"), kv: remKv }),
+      runSchedule(tagged(c, "sistem")),
+      runFitness(tagged(c, "fitness")).catch((err) => console.error("fitness çalışmadı", err?.message)),
+      scanDates(tagged(c, "tarih", 12 * 3600)).catch((err) => console.error("tarihler okunamadı", err?.message)),
+      scanOpportunities(tagged(c, "firsat")).catch((err) => console.error("fırsat taraması çalışmadı", err?.message)),
+      checkQuakes(tagged(c, "deprem")).catch((err) => console.error("deprem kontrolü çalışmadı", err?.message)),
+      checkCargo(tagged(c, "kargo")).catch((err) => console.error("kargo kontrolü çalışmadı", err?.message)),
       crawlBus(c).catch((err) => console.error("durak taraması çalışmadı", err?.message)),
       crawlTram(c).catch((err) => console.error("tramvay taraması çalışmadı", err?.message)),
-      checkCikis(c).catch((err) => console.error("çıkış uyarısı çalışmadı", err?.message)),
-      checkYoklama(c).catch((err) => console.error("ders sonu yoklaması çalışmadı", err?.message)),
+      checkCikis(tagged(c, "cikis")).catch((err) => console.error("çıkış uyarısı çalışmadı", err?.message)),
+      checkYoklama(tagged(c, "yoklama", 2 * 3600)).catch((err) => console.error("ders sonu yoklaması çalışmadı", err?.message)),
       // Görev takip sorusu ödeme sorusundan sonra: aynı turda bekleyen onay (PENDING_KEY) için yarışmazlar
-      checkOdeme(c).catch((err) => console.error("düzenli ödeme kontrolü çalışmadı", err?.message))
-        .then(() => checkTaskFollowup(c, (text) => rememberOwn(c, text)))
+      checkOdeme(tagged(c, "odeme", 4 * 3600)).catch((err) => console.error("düzenli ödeme kontrolü çalışmadı", err?.message))
+        .then(() => checkTaskFollowup(tagged(c, "gorev", 4 * 3600), (text) => rememberOwn(c, text)))
         .catch((err) => console.error("görev takibi çalışmadı", err?.message)),
-      checkRisks(c, (text) => rememberOwn(c, text)).catch((err) => console.error("risk teslimi çalışmadı", err?.message)),
-      weeklyBackup({ ...c, reminders: () => listReminders(c.kv) }).catch((err) => console.error("haftalık yedek gitmedi", err?.message)),
-      checkNotifications(c).catch(() => console.error("Bildirim iş akışı kontrol edilemedi.")),
+      checkRisks(tagged(c, "risk"), (text) => rememberOwn(c, text)).catch((err) => console.error("risk teslimi çalışmadı", err?.message)),
+      weeklyBackup({ ...tagged(c, "sistem"), reminders: () => listReminders(c.kv) }).catch((err) => console.error("haftalık yedek gitmedi", err?.message)),
+      checkNotifications(tagged(c, "sistem")).catch(() => console.error("Bildirim iş akışı kontrol edilemedi.")),
       // c.send panele yazar; bu uyarı panele bakmayan kişi için, doğrudan Telegram'a gider
       checkPushDevices({ ...c, send: sender(env) }).catch((err) => console.error("bildirim cihazı kontrol edilemedi", err?.message)),
-      selfCheck(c).catch((err) => console.error("kendini deneme çalışmadı", err?.message)),
-      checkWeather(c).catch((err) => console.error("hava uyarısı çalışmadı", err?.message)),
-      sendNem(c).catch((err) => console.error("nemlendirici hatırlatması gitmedi", err?.message)),
-      aniReminder(c).catch((err) => console.error("anı defteri hatırlatması çalışmadı", err?.message)),
-      think(c, (text) => rememberOwn(c, text)).catch((err) => console.error("inisiyatif çalışmadı", err?.message)),
-      sendFollowups(c, (text) => rememberOwn(c, text)).catch((err) => console.error("takip çalışmadı", err?.message)),
+      selfCheck(tagged(c, "saglik")).catch((err) => console.error("kendini deneme çalışmadı", err?.message)),
+      checkWeather(tagged(c, "hava")).catch((err) => console.error("hava uyarısı çalışmadı", err?.message)),
+      sendNem(tagged(c, "nem")).catch((err) => console.error("nemlendirici hatırlatması gitmedi", err?.message)),
+      aniReminder(tagged(c, "ani")).catch((err) => console.error("anı defteri hatırlatması çalışmadı", err?.message)),
+      think(tagged(c, "inisiyatif"), (text) => rememberOwn(c, text)).catch((err) => console.error("inisiyatif çalışmadı", err?.message)),
+      sendFollowups(tagged(c, "takip"), (text) => rememberOwn(c, text)).catch((err) => console.error("takip çalışmadı", err?.message)),
       learnUser(c).catch((err) => console.error("tanıma notu güncellenemedi", err?.message)),
       relayInbox(env, collect, c.now).catch((err) => console.error("bildirimler panele geçmedi", err?.message)),
     ]).then(async results => {
       if (results.some(r=>r.status==="rejected")) console.error("Bazı zamanlanmış işler tamamlanamadı.");
-      const push = appPusher(env);
-      if (alerts.length>MAX_APP_PUSHES) {
-        const rest = alerts.splice(MAX_APP_PUSHES-1);
-        alerts.push("Jarvis · " + rest.length + " bildirim\n" + rest.map(t=>plainText(t).slice(0,90)).join("\n"));
-      }
-      for (const text of alerts) await push(text);
+      await deliverRound(env, c, alerts);
     }));
   },
 };

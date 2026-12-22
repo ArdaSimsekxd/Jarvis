@@ -40,6 +40,8 @@ export const PANEL_BODY = String.raw`<div id="gate" class="gate hidden">
           <button type="button" id="bargeBtn" class="keep" title="Konuşma modunda Jarvis konuşurken söze girince susar ve seni dinler. iPhone'da kulaklıkla aç: hoparlörde mikrofon açıkken ses kısılır.">Sesle araya gir: açık</button>
           <button type="button" id="wakeBtn" class="keep" hidden title="Bu sekme açıkken &quot;Jarvis&quot; deyince konuşma modu başlar. Mikrofon açık kalır; ses bu tarayıcıdan çıkmaz, yalnızca model sunucudan iner.">Uyandırma sözü: kapalı</button>
           <button type="button" id="ringBtn" class="keep" title="Jarvis kendiliğinden bir şey yazınca (mail, hatırlatma, bulunan tarih) zil çalar">Zil sesi: açık</button>
+          <button type="button" id="teslimDers" class="keep" hidden title="Ders sırasında gelen bildirimler ders bitince telefona gelir; hatırlatma, çıkış uyarısı ve deprem beklemez. Hepsi sohbette hemen durur.">Derste bildirim bekletme: açık</button>
+          <button type="button" id="teslimSinir" class="keep" hidden title="Telefona günde gelen en fazla bildirim; dokununca sıradakine geçer. Hatırlatma, çıkış uyarısı ve deprem sayılmaz.">Günlük bildirim sınırı: 15</button>
           <button type="button" id="findPhone">Telefonumu bul</button>
           <button type="button" id="refresh">Yenile</button>
           <p class="foot" id="foot"></p>
