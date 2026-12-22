@@ -1,4 +1,5 @@
 import importlib.util
+import json
 import os
 import tempfile
 import time
@@ -145,6 +146,24 @@ class HelpersTest(unittest.TestCase):
         self.assertFalse(pc.clear_winner(found))
         self.assertFalse(pc.clear_winner([("x.pdf", 1, 0.7)]))
         self.assertGreater(pc.name_score("derve rapor", "Devre_Raporu_v2.pdf"), 0.8, "yazım hatası tolere edilir")
+
+    def test_presence_jobs(self):
+        with mock.patch.object(pc, "idle_seconds", return_value=42):
+            self.assertEqual(pc.do_job({"is": "bosta"}, {}), "42")
+        with mock.patch.object(pc, "idle_seconds", return_value=None):
+            self.assertEqual(pc.do_job({"is": "bosta"}, {}), "")
+        shown = []
+        with mock.patch.object(pc, "toast", side_effect=lambda t, b: shown.append((t, b)) or True):
+            self.assertEqual(pc.do_job({"is": "bildir", "arg": json.dumps({"title": "⏰ İlaç", "body": "Saat 14:00\n  ilaç"})}, {}), "ok")
+            self.assertEqual(pc.do_job({"is": "bildir", "arg": "bozuk"}, {}), "gosterilemedi")
+            self.assertEqual(pc.do_job({"is": "bildir", "arg": '{"title": "x"}'}, {}), "gosterilemedi")
+        self.assertEqual(shown, [("⏰ İlaç", "Saat 14:00 ilaç")])
+        with mock.patch.object(pc, "toast", return_value=False):
+            self.assertEqual(pc.do_job({"is": "bildir", "arg": '{"body": "x"}'}, {}), "gosterilemedi")
+        self.assertEqual(pc.toast_parts('{"body": "' + "a" * 500 + '"}'), ("Jarvis", "a" * 300))
+        # Metin PowerShell betiğine gömülmez, ortam değişkeniyle gider
+        self.assertIn("$env:JARVIS_BODY", pc.TOAST_PS)
+        self.assertNotIn("{body}", pc.TOAST_PS)
 
     def test_unknown_job(self):
         self.assertIn("bilmiyorum", pc.do_job({"is": "format_c"}, {}))

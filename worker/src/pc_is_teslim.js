@@ -1,8 +1,18 @@
 // PcHub.internal işleri: akıllı teslim kuyruğu, sayaçlar ve ayar (karar kuralları teslim.js'te, saf).
 // Her iş (hub, body) alır; hub PcHub'ın kendisidir (depo hub.state.storage). pc.js bu tabloyu OPS'a ekler; bu dosya pc.js'i içe almaz.
-import { ayarOf, plan, pushMessage, sayacText, turOf } from "./teslim.js";
+import { dateKey } from "./logic.js";
+import { MASA_SN, ayarOf, plan, pushMessage, sayacText, turOf } from "./teslim.js";
 
 const Q = "teslim:kuyruk", ST = "teslim:durum", AYAR = "teslim:ayar";
+const BOSTA_MS = 3000, BILDIR_MS = 6000;
+
+// Bilgisayar bağlıysa son klavye/fare kullanımından bu yana geçen saniye; bağlı değilse, eski ajansa ya da cevap
+// gelmezse null. Ajan yalnız süreyi söyler: pencere ya da uygulama adı hiç istenmez.
+export async function deskIdle(hub) {
+  if (!hub.sockets("pc").length) return null;
+  const a = await hub.ask({ is: "bosta" }, BOSTA_MS).catch(() => null);
+  return /^\d{1,9}$/.test(a?.reply ?? "") ? Number(a.reply) : null;
+}
 
 // Tarayıcıdan gelen yazı güvenilmez: yalnız metin, tür adı ve süre alınır.
 function cleanItems(items) {
@@ -25,9 +35,26 @@ export const TESLIM_OPS = {
       await tx.put(ST, r.durum);
       return r;
     });
-    let sent = 0;
-    for (const t of r.gonder) sent += (await hub.internal("push", pushMessage(t)).catch(() => null))?.sent ?? 0;
-    return { gonder: r.gonder.length, sent, bekleyen: r.kuyruk.length };
+    // Masa başındaysa (bilgisayar son 5 dk'da kullanıldı) bildirim Windows bildirimi olur; gösterilemezse telefona gider
+    const idle = r.gonder.length ? await deskIdle(hub) : null;
+    let sent = 0, masada = 0;
+    for (const t of r.gonder) {
+      const m = pushMessage(t);
+      if (idle !== null && idle < MASA_SN) {
+        const a = await hub.ask({ is: "bildir", arg: JSON.stringify(m) }, BILDIR_MS).catch(() => null);
+        if (a?.reply === "ok") { masada += 1; continue; }
+      }
+      sent += (await hub.internal("push", m).catch(() => null))?.sent ?? 0;
+    }
+    if (masada) {
+      await storage.transaction(async (tx) => {
+        const st = (await tx.get(ST)) ?? {};
+        const g = dateKey(now), day = { ...(st.sayac?.[g] ?? {}) };
+        day.bilgisayar = { ...(day.bilgisayar ?? {}), masada: (day.bilgisayar?.masada ?? 0) + masada };
+        await tx.put(ST, { ...st, sayac: { ...(st.sayac ?? {}), [g]: day } });
+      });
+    }
+    return { gonder: r.gonder.length, sent, masada, bekleyen: r.kuyruk.length };
   },
   // Panel göründü: kullanıcı sohbeti görüyor, bekleyen bildirimler telefona gitmeden boşalır.
   async gorundu(hub) {
@@ -40,6 +67,10 @@ export const TESLIM_OPS = {
       await tx.put(ST, r.durum);
     });
     return { ok: true };
+  },
+  // /varlik: bilgisayar bağlı mı ve ne kadar süredir boşta (yalnız saniye)
+  async bosta(hub) {
+    return { online: hub.sockets("pc").length > 0, idle: await deskIdle(hub) };
   },
   // /teslim ve panel ayarı: set verilirse yalnız bilinen alanlar değişir.
   async teslimayar(hub, body) {
