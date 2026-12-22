@@ -78,6 +78,7 @@ export const PANEL_BODY = String.raw`<div id="gate" class="gate hidden">
           <button class="mini" id="fitnessNow" type="button" aria-haspopup="dialog" aria-controls="fitnessCard">Fitness</button>
           <button class="mini" id="transportNow" type="button" aria-haspopup="dialog" aria-controls="busCard">Ulaşım</button>
           <button class="mini" id="spendNow" type="button">Harcama</button>
+          <button class="mini" id="taskNow" type="button">Görevler</button>
         </div>
       </div>
       <div class="deck" id="deck">
@@ -151,6 +152,20 @@ export const PANEL_BODY = String.raw`<div id="gate" class="gate hidden">
           <div class="spendWarn" id="spendWarn" role="status"></div>
           <h3 class="subhead">Son kayıtlar</h3>
           <div id="spendList"></div>
+        </section>
+        <section class="panel" id="s-gorev">
+          <h2>Görevler <span class="count" id="cGorev"></span></h2>
+          <form class="taskForm" id="taskForm" autocomplete="off">
+            <input type="text" id="taskName" required maxlength="100" placeholder="Görev (ör. EE452 projesi)" aria-label="Görev">
+            <input type="date" id="taskDue" required aria-label="Son gün">
+            <button type="submit">Ekle</button>
+          </form>
+          <div class="toast taskMsg" id="taskState" role="status"></div>
+          <div class="taskPlan" id="taskPlan" hidden>
+            <div class="taskMsg" id="taskPlanText"></div>
+            <div class="taskActs"><button class="mini" type="button" id="taskPlanSave">Kaydet</button><button class="mini" type="button" id="taskPlanDrop">Vazgeç</button></div>
+          </div>
+          <div id="taskList"></div>
         </section>
         <section class="panel" id="s-profile">
           <h2>Hafızam <button type="button" class="mini" id="profileReload">Yenile</button></h2>

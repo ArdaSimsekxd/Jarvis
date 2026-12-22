@@ -5,6 +5,7 @@ import zlib from "node:zlib";
 import { readFileSync } from "node:fs";
 import { handlePanel, PANEL_KEY, WAKE_KEY } from "../src/panel.js";
 import { parseSchedule } from "../src/logic.js";
+import { readWorld } from "../src/dunya.js";
 
 export const PORT = 8799, KEY = "k";
 const H = 3600e3, ago = (h) => new Date(Date.now() - h * H).toISOString();
@@ -38,6 +39,16 @@ values.set("devam", JSON.stringify({ courses: { EE452: { days: [{ day: inDays(-1
     { id: 2, ad: "internet", kurus: 40000, kat: "fatura", gun: Number(inDays(-5).slice(8)), paid: [], bas: inDays(-40) },
   ] }));
 }
+// Görevler bölümü: son günü yarın olan bir proje (biri bitmiş, biri kaymış, biri hatırlatmalı adım) ve uzak bir başvuru
+values.set("gorev", JSON.stringify({ next: 4, items: [
+  { id: 1, hedef: "EE452 projesi", son: inDays(1), bas: inDays(-5), adimlar: [
+    { n: 1, metin: "Literatür tara", dk: 60, gun: inDays(-1), bitti: inDays(-1) },
+    { n: 2, metin: "Raporu yaz", dk: 90, gun: inDays(0), hat: Date.now() + 2 * H },
+    { n: 3, metin: "Sunum hazırla", gun: inDays(1), kayma: 2 },
+  ] },
+  { id: 2, hedef: "Burs başvurusu", son: inDays(12), bas: inDays(-1), adimlar: [{ n: 1, metin: "Formu doldur", dk: 30 }] },
+  { id: 3, hedef: "Eski iş", son: inDays(-3), bas: inDays(-9), adimlar: [], bitti: inDays(-3) },
+] }));
 // BOZUK=odeme,mem:notes: bu anahtarların okunması hata verir (okunamayan kaynak görünümü için)
 const BROKEN = (process.env.BOZUK || "").split(",").filter(Boolean);
 const kv = { async get(k) { if (BROKEN.includes(k)) throw new Error("bozuk"); return values.get(k) ?? null; }, async put(k, v) { values.set(k, v); }, async delete(k) { values.delete(k); }, async list() { return { keys: [] }; } };
@@ -70,8 +81,12 @@ const ctx = {
     : [{ name: "Vize", group_weight: 40, assignments: [{ points_possible: 100, submission: { score: 72 } }] }, { name: "Final", group_weight: 60, assignments: [{ points_possible: 100, submission: null }] }], tgFile: async (f) => { if (f !== SHOT) throw new Error("yok"); return shotPng; },
   schedule: parseSchedule("Pazar 13:00-14:45 EE301\nPazartesi 10:00-11:45 EE452\nSalı 09:00-10:45 EE301"),
   cache: { get: async (n) => store.get(n) ?? null, put: async (n, v) => { store.set(n, v); } },
+  // Görevler: sahte hatırlatma kaydı ve plan öneren sahte model (gerçek yapay zekâ çağrılmaz)
+  reminders: { pending: async () => [], add: async () => {}, max: 100 },
+  ai: { chat: async () => ({ adimlar: [{ metin: "Bulguları özetle", dk: 45, gun: inDays(0) }, { metin: "Kaynakçayı düzenle", dk: 30, gun: inDays(1) }] }) },
   pc: { call: async (op) => op === "notify" ? (store.delete("data"), { ok: true }) : op === "status" ? { paired: true, online: true, devices } : op === "notices" ? { items: notices } : { messages: [], items: [], log: [] } },
 };
+ctx.world = (opts) => readWorld(ctx, opts);   // görev planı ve kaydırma boş vakti buradan hesaplar
 const SRC = {
   canvas: async () => ({
     courses: [{ id: 1, course_code: "EE452", enrollments: [{ computed_current_score: 87.46, computed_current_grade: "BA" }] }, { id: 2, course_code: "EE301" }],

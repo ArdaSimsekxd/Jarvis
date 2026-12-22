@@ -17,6 +17,7 @@ import { PANEL_HTML, PANEL_VERSION } from "./panel_page.js";
 import { cmdDevamsizlik, loadDevam, standing } from "./devam.js";
 import { cmdFinal } from "./final.js";
 import { cmdOdeme, loadPayments } from "./odeme.js";
+import { MAX_TEXT as TASK_TEXT, ONERI_PREFIX, cmdGorev, dropPlan, loadTasks, openTasks } from "./gorev.js";
 import { MAX_KURUS, addSpending, cmdButce, fmtTl, monthSummary, parseAmount, removeSpending } from "./harcama.js";
 import { countdownText, examAt, examLabel, upcomingExams } from "./sinav.js";
 import { ICON_180, ICON_512 } from "./app_icons.js";
@@ -316,6 +317,46 @@ export function dropHints(text, command) {
 }
 
 const replyText = (html) => htmlText(String(html ?? "").replace(/<(?!br|\/p|\/li)[^>]+>/gi, ""));
+
+// Panelin görev işlemini /gorev argümanına çevirir; güven sınırı: sayılar tam sayı, metin tek satır, en fazla 100
+// karakter ve "|" içermez (komutun alan ayırıcısı), gün takvimden (YYYY-AA-GG), saat SS:DD. Dönen: metin ya da { error }.
+export function taskArgs(b) {
+  const id = b?.id, n = b?.n;
+  const num = (v) => Number.isInteger(v) && v > 0 && v < 1e6;
+  const text = (v) => (typeof v === "string" && v.trim() && !/[|\n\r]/.test(v) && Array.from(v.trim()).length <= TASK_TEXT ? v.trim() : null);
+  const day = (v) => (v == null || v === "" ? "" : typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
+  const gun = day(b?.gun);
+  if (gun === null) return { error: "Gün takvimden seçilmeli." };
+  const needId = !["ekle"].includes(b?.op), needStep = ["tamam", "kaydir", "hatirlat"].includes(b?.op);
+  if (needId && !num(id)) return { error: "Görev numarası geçersiz." };
+  if (needStep && !num(n)) return { error: "Adım numarası geçersiz." };
+  switch (b?.op) {
+    case "ekle": {
+      const hedef = text(b.hedef), son = day(b.son);
+      if (!hedef) return { error: `Görevi yaz (en fazla ${TASK_TEXT} karakter, "|" olmadan).` };
+      if (!son) return { error: "Son günü seç." };
+      return `ekle ${hedef} | ${son}`;
+    }
+    case "adim": {
+      const metin = text(b.metin);
+      if (!metin) return { error: `Adımı yaz (en fazla ${TASK_TEXT} karakter, "|" olmadan).` };
+      const dk = b.dk == null || b.dk === "" ? "" : Number.isInteger(Number(b.dk)) && Number(b.dk) >= 5 && Number(b.dk) <= 600 ? String(Number(b.dk)) : null;
+      if (dk === null) return { error: "Süre 5 ile 600 dakika arasında olmalı." };
+      return `adim ${id} ${metin}${dk || gun ? ` | ${dk} | ${gun}` : ""}`;
+    }
+    case "tamam": return `tamam ${id} ${n}`;
+    case "kaydir": return `kaydir ${id} ${n}${gun ? ` ${gun}` : ""}`;
+    case "hatirlat":
+      if (typeof b.saat !== "string" || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(b.saat)) return { error: "Saati SS:DD olarak seç." };
+      return `hatirlat ${id} ${n}${gun ? ` ${gun}` : ""} ${b.saat}`;
+    case "bitti": return `bitti ${id}`;
+    case "sil": return `sil ${id} onayla`;   // sayfa iki kez sorar
+    case "planla": return `planla ${id}`;
+    case "planla_onayla": return `planla ${id} onayla`;
+    case "plan_vazgec": return "";
+    default: return { error: "işlem" };
+  }
+}
 
 // Bugün dersi olan her ders için kalan hak; today: bugün için kayıt var mı (panelde "Geri al").
 export function devamToday(state, schedule, today, now) {
@@ -893,6 +934,29 @@ export async function handlePanel(request, ctx, src) {
     if (!code || code.length > 60) return json({ error: "ders" }, 400);
     const text = dropHints(replyText(await cmdFinal(code, ctx)), "/final");
     return json({ text });
+  }
+  // Görevler bölümü: yalnız açılınca okunur (buildPanel'de yok). Yazmalar /gorev komutundan geçer: kurallar tek yerde.
+  if (path === "/panel/gorev") {
+    if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
+    if (request.method === "GET") {
+      let s;
+      try { s = await loadTasks(ctx.kv, true); } catch { return json({ error: "Görevler okunamadı." }, 503); }
+      return json({ today: dateKey(ctx.now), items: openTasks(s), done: s.items.length - openTasks(s).length });
+    }
+    if (request.method !== "POST") return json({ error: "yöntem" }, 405);
+    const body = await request.json().catch(() => ({}));
+    const args = taskArgs(body);
+    if (typeof args !== "string") return json({ error: args.error }, 400);
+    if (body.op === "plan_vazgec") return json({ ok: true, text: await dropPlan(ctx.kv, body.id) });
+    // Hatırlatma kuran ya da kurulu hatırlatmayı silebilecek işlem: Yaklaşanlar güncel kalsın diye panel önbelleği yenilenir
+    const x = (await loadTasks(ctx.kv)).items.find((t) => t.id === body.id);
+    const touched = body.op === "hatirlat"
+      || (x?.adimlar ?? []).some((a) => a.hat > ctx.now && (["bitti", "sil"].includes(body.op) || (["tamam", "kaydir"].includes(body.op) && a.n === body.n)));
+    // Plan önerisinin "Kaydedeyim mi? evet / hayır" satırı sohbet içindir; panelde Kaydet ve Vazgeç düğmeleri var
+    const text = dropHints(replyText(await cmdGorev(args, ctx)), "/gorev").split("\n").filter((l) => !/^Kayded|^Kaydetmek için/.test(l)).join("\n");
+    if (touched) await ctx.pc?.call("notify").catch(() => {});
+    const oneri = body.op === "planla" && (await ctx.kv.get(ONERI_PREFIX + body.id)) != null;
+    return json({ ok: true, text, ...(body.op === "planla" ? { oneri } : {}) });
   }
   // Yaklaşanlar'daki ödeme satırının ÖDEDİM düğmesi: /odeme odedim ile aynı kurallar (işaret, harcama, tekrar kaydı, bütçe uyarısı)
   if (path === "/panel/odeme" && request.method === "POST") {

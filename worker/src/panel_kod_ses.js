@@ -270,6 +270,7 @@ export const PANEL_JS_SES = String.raw`  // ---------- konuşma modu: bir dokunu
   $("transportNow").addEventListener("click", function () { openBus(""); });
   // Harcama kendi bölümünü açar; veri yalnız açılınca okunur (loadSpend)
   $("spendNow").addEventListener("click", function () { go("s-harcama", true); });
+  $("taskNow").addEventListener("click", function () { go("s-gorev", true); });   // veri yalnız açılınca (loadGorev)
   // Çıkış hesabı otobüs gelişlerini okur; yalnız bu düğmeyle istenir.
   $("cikisNow").addEventListener("click", function () {
     var b = $("cikisNow"), out = $("cikisText");

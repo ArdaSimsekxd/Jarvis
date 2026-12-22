@@ -481,6 +481,134 @@ ${WAKE_DETECTOR}
       .catch(function () { $("spendState").textContent = "Jarvis'e ulaşılamadı, yeniden dener misin?"; })
       .then(function () { btn.disabled = false; });
   });
+  // Görevler bölümü: açık görevler ve adımları; veri yalnız açılınca okunur. Her yazma /panel/gorev üzerinden /gorev
+  // komutuna gider (kurallar orada). Kapat ve Sil iki dokunuş ister. Görev ve adım metinleri textContent ile yazılır.
+  var taskToday = "", planFor = 0;
+  function taskDay(iso) { var p = String(iso || "").split("-"); return p.length === 3 ? p[2] + "." + p[1] : ""; }
+  function taskUtc(iso) { var p = iso.split("-"); return Date.UTC(+p[0], +p[1] - 1, +p[2]); }
+  function taskBtn(label, fn) { var b = el("button", "mini", label); b.type = "button"; b.addEventListener("click", fn); return b; }
+  function loadGorev() {
+    fetch("/panel/gorev", { headers: { Authorization: "Bearer " + key } })
+      .then(function (res) { if (!res.ok) throw new Error("http"); return res.json(); })
+      .then(renderGorev)
+      .catch(function () { empty($("taskList"), "Görevler okunamadı, yeniden dener misin?"); });
+  }
+  // done(r): başarılı yanıtla çağrılır; liste her yazmadan sonra yenilenir
+  function taskSend(body, btn, done) {
+    if (btn) btn.disabled = true;
+    $("taskState").textContent = "";
+    return fetch("/panel/gorev", { method: "POST", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify(body) })
+      .then(function (res) { return res.json().then(function (r) { return { ok: res.ok, r: r }; }); })
+      .then(function (x) {
+        $("taskState").textContent = x.ok ? (x.r.text || "") : (x.r.error || "Yapılamadı.");
+        if (x.ok && done) done(x.r);
+        if (x.ok) loadGorev();
+      })
+      .catch(function () { $("taskState").textContent = "Jarvis'e ulaşılamadı, yeniden dener misin?"; })
+      .then(function () { if (btn) btn.disabled = false; });
+  }
+  function twoTap(label, body) {   // ilk dokunuş "Emin misin?" sorar
+    var b = taskBtn(label, function () {
+      if (!b.classList.contains("warn")) { b.classList.add("warn"); b.textContent = "Emin misin?"; return; }
+      taskSend(body, b);
+    });
+    return b;
+  }
+  // Adımın altında Kaydır (gün isteğe bağlı: boşsa ilk boş güne) ya da Hatırlat (saat, gün isteğe bağlı) formu
+  function openTool(li, op, x, a) {
+    var old = li.querySelector(".taskTool");
+    if (old) { var same = old.dataset.op === op; old.remove(); if (same) return; }
+    var f = el("form", "taskTool"), d = el("input"), t = el("input"), go1 = el("button", "mini", op === "kaydir" ? "Taşı" : "Kur");
+    f.dataset.op = op;
+    d.type = "date"; d.min = taskToday; d.max = x.son; d.setAttribute("aria-label", op === "kaydir" ? "Yeni gün (boşsa ilk boş gün)" : "Gün (boşsa bugün)");
+    f.appendChild(d);
+    if (op === "hatirlat") { t.type = "time"; t.required = true; t.setAttribute("aria-label", "Saat"); f.appendChild(t); }
+    go1.type = "submit";
+    f.appendChild(go1);
+    f.appendChild(el("span", "sub", op === "kaydir" ? "Gün boşsa ilk boş güne" : "Gün boşsa bugün"));
+    f.addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      taskSend({ op: op, id: x.id, n: a.n, gun: d.value, saat: op === "hatirlat" ? t.value : undefined }, go1);
+    });
+    li.appendChild(f);
+    (op === "hatirlat" ? t : d).focus();
+  }
+  function renderGorev(d) {
+    var list = $("taskList"), items = (d.items || []).slice().sort(function (p, q) { return p.son < q.son ? -1 : p.son > q.son ? 1 : p.id - q.id; });
+    taskToday = d.today || "";
+    $("taskDue").min = taskToday;
+    $("cGorev").textContent = items.length ? String(items.length) : "";
+    list.textContent = "";
+    if (!items.length) { empty(list, "Açık görev yok. Yukarıdan bir görev ve son gün ekleyebilirsin." + (d.done ? " Kapanan: " + d.done : "")); return; }
+    items.forEach(function (x) {
+      var card = el("div", "task"), head = el("div", "taskHead"), left = Math.round((taskUtc(x.son) - taskUtc(taskToday)) / 864e5);
+      var steps = x.adimlar || [], fin = steps.filter(function (a) { return a.bitti; }).length;
+      head.appendChild(el("b", null, "#" + x.id + " " + x.hedef));
+      head.appendChild(el("span", "taskDue" + (left <= 1 ? " soon" : ""), "son " + taskDay(x.son) + " · " + (left === 0 ? "bugün" : left === 1 ? "yarın" : left + " gün")));
+      card.appendChild(head);
+      var prog = el("div", "taskBar"), bar = el("span", "bar"), fill = el("i");
+      fill.style.width = (steps.length ? Math.round(fin / steps.length * 100) : 0) + "%";
+      bar.appendChild(fill); prog.appendChild(bar);
+      prog.appendChild(el("span", "n", steps.length ? fin + "/" + steps.length + " adım" : "adım yok"));
+      card.appendChild(prog);
+      var ul = el("ul", "taskSteps");
+      steps.forEach(function (a) {
+        var li = el("li", "taskStep" + (a.bitti ? " done" : "")), what = el("span", "what");
+        what.appendChild(el("span", null, a.n + ". " + a.metin));
+        var meta = [a.dk ? a.dk + " dk" : "", a.gun ? taskDay(a.gun) + (!a.bitti && a.gun < taskToday ? " (geçti)" : "") : "",
+          a.kayma ? "ertelendi ×" + a.kayma : "", !a.bitti && a.hat > Date.now() ? "🔔 " + fTime.format(new Date(a.hat)) + (dayLabel(a.hat) === "Bugün" ? "" : " · " + dayLabel(a.hat)) : ""].filter(Boolean).join(" · ");
+        if (meta) what.appendChild(el("span", "sub", meta));
+        li.appendChild(what);
+        if (!a.bitti) {
+          var tools = el("span", "taskTools");
+          var done1 = taskBtn("Bitti", function () { taskSend({ op: "tamam", id: x.id, n: a.n }, done1); });
+          tools.appendChild(done1);
+          tools.appendChild(taskBtn("Kaydır", function () { openTool(li, "kaydir", x, a); }));
+          tools.appendChild(taskBtn("Hatırlat", function () { openTool(li, "hatirlat", x, a); }));
+          li.appendChild(tools);
+        }
+        ul.appendChild(li);
+      });
+      card.appendChild(ul);
+      // Adım ekle: metin, süre (isteğe bağlı), gün (isteğe bağlı, son güne kadar)
+      var f = el("form", "taskAdd"), m = el("input", "m"), dk = el("input"), g = el("input"), add = el("button", null, "Adım ekle");
+      f.autocomplete = "off";
+      m.type = "text"; m.required = true; m.maxLength = 100; m.placeholder = "Yeni adım"; m.setAttribute("aria-label", "Yeni adım");
+      dk.type = "number"; dk.min = 5; dk.max = 600; dk.placeholder = "dk"; dk.setAttribute("aria-label", "Süre, dakika (isteğe bağlı)");
+      g.type = "date"; g.min = taskToday; g.max = x.son; g.setAttribute("aria-label", "Gün (isteğe bağlı)");
+      add.type = "submit";
+      [m, dk, g, add].forEach(function (n) { f.appendChild(n); });
+      f.addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        taskSend({ op: "adim", id: x.id, metin: m.value, dk: dk.value, gun: g.value }, add);
+      });
+      card.appendChild(f);
+      var acts = el("div", "taskActs");
+      var plan = taskBtn("Plan öner", function () {
+        plan.textContent = "…";
+        taskSend({ op: "planla", id: x.id }, plan, function (r) {
+          if (!r.oneri) return;
+          planFor = x.id;
+          $("taskPlanText").textContent = r.text || "";
+          $("taskState").textContent = "";
+          $("taskPlan").hidden = false;
+        }).then(function () { plan.textContent = "Plan öner"; });
+      });
+      acts.appendChild(plan);
+      acts.appendChild(twoTap("Kapat", { op: "bitti", id: x.id }));
+      acts.appendChild(twoTap("Sil", { op: "sil", id: x.id }));
+      card.appendChild(acts);
+      list.appendChild(card);
+    });
+  }
+  function closePlan() { $("taskPlan").hidden = true; $("taskPlanText").textContent = ""; planFor = 0; }
+  $("taskPlanSave").addEventListener("click", function () { if (planFor) taskSend({ op: "planla_onayla", id: planFor }, this, closePlan); });
+  $("taskPlanDrop").addEventListener("click", function () { if (planFor) taskSend({ op: "plan_vazgec", id: planFor }, this, closePlan); });
+  $("taskForm").addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var n = $("taskName"), d = $("taskDue");
+    taskSend({ op: "ekle", hedef: n.value, son: d.value }, $("taskForm").querySelector("button"), function () { n.value = ""; d.value = ""; });
+  });
   $("akForm").addEventListener("submit", function (ev) {
     ev.preventDefault();
     var input = $("akInput"), text = input.value.trim();

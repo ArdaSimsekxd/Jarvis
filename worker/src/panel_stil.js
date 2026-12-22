@@ -68,11 +68,11 @@ button.primary:hover { box-shadow: 0 0 0 4px var(--sig-dim); }
 .mini.warn { color: var(--red); border-color: var(--red); animation: pop .3s var(--spring); }
 .mini.wide { display: flex; width: 100%; margin-top: 14px; min-height: 44px; }
 @media (pointer: coarse) { .mini { min-height: 40px; } }
-input[type=text], input[type=date] { min-width: 0; min-height: 48px; padding: 0 14px; font: 400 16px var(--sans); color: var(--text);
+input[type=text], input[type=date], input[type=number], input[type=time] { min-width: 0; min-height: 48px; padding: 0 14px; font: 400 16px var(--sans); color: var(--text);
   background: var(--cell); border: 1px solid var(--line-2); border-radius: 3px; outline: none; color-scheme: dark;
   transition: border-color .2s var(--ease), box-shadow .3s var(--ease); }
 input::placeholder { color: var(--text-3); }
-input[type=text]:focus, input[type=date]:focus { border-color: var(--sig-line); box-shadow: 0 0 0 3px var(--sig-dim); }
+input[type=text]:focus, input[type=date]:focus, input[type=number]:focus, input[type=time]:focus { border-color: var(--sig-line); box-shadow: 0 0 0 3px var(--sig-dim); }
 .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--text-3); flex: 0 0 auto; transition: background-color .3s var(--ease), box-shadow .3s var(--ease); }
 .dot.on { background: var(--sig); box-shadow: 0 0 0 3px var(--sig-dim); animation: beat 2.4s ease-in-out infinite; }
 .dot.off { background: var(--red); }
@@ -406,6 +406,32 @@ dialog.assembling {
 .spendCat .bar i { display: block; height: 100%; background: var(--sig); }
 .spendCat .amt { font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
 .spendForm { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 18px 0 6px; }
+.taskForm { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 6px 0 0; }
+.taskForm #taskName { grid-column: 1 / -1; }
+@media (min-width: 700px) { .taskForm { grid-template-columns: 1fr 160px auto; } .taskForm #taskName { grid-column: auto; } }
+.taskMsg { white-space: pre-line; }
+.taskPlan { margin: 12px 0; padding: 12px; border: 1px solid var(--sig); }
+.taskPlan[hidden] { display: none; }
+.task { padding: 16px 0 12px; border-top: 1px solid var(--line); }
+.taskHead { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.taskHead b { min-width: 0; overflow-wrap: anywhere; }
+.taskDue { flex: 0 0 auto; font: 600 12px var(--hud); letter-spacing: .1em; color: var(--text-2); white-space: nowrap; }
+.taskDue.soon { color: var(--sig); }
+.taskBar { display: flex; align-items: center; gap: 10px; margin: 8px 0 4px; }
+.taskBar .bar { flex: 1 1 auto; height: 4px; background: var(--line); }
+.taskBar .bar i { display: block; height: 100%; background: var(--sig); }
+.taskBar .n { font: 600 12px var(--hud); color: var(--text-3); white-space: nowrap; }
+.taskSteps { margin: 0; padding: 0; list-style: none; }
+.taskStep { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.taskStep .what { display: flex; flex-direction: column; flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.taskStep .sub, .taskTool .sub { color: var(--text-3); font-size: 13px; }
+.taskStep.done .what { color: var(--text-3); text-decoration: line-through; }
+.taskTools, .taskActs { display: flex; flex-wrap: wrap; gap: 6px; }
+.taskTool { display: flex; flex: 1 1 100%; flex-wrap: wrap; align-items: center; gap: 6px; }
+.taskAdd { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 10px 0 8px; }
+.taskAdd .m { grid-column: 1 / -1; }
+.taskAdd input { min-width: 0; }
+@media (min-width: 700px) { .taskAdd { grid-template-columns: 1fr 70px 150px auto; } .taskAdd .m { grid-column: auto; } }
 .spendForm #spendNote, .spendForm button { grid-column: 1 / -1; }
 @media (min-width: 700px) { .spendForm { grid-template-columns: 110px 1fr 2fr auto; } .spendForm #spendNote, .spendForm button { grid-column: auto; } }
 #spendList .what .mini { display: flex; margin-top: 8px; }
