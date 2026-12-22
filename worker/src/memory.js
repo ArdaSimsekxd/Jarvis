@@ -2,6 +2,9 @@
 // Hepsi tek bir KV kaydında durur; böylece arama için liste işlemi (günde 1.000 sınırlı) harcanmaz.
 // Fotoğrafın kendisi Telegram'da kalır, burada yalnızca Telegram'ın verdiği kimlik ve fotoğrafın yazıya dökülmüş hâli tutulur.
 import { esc, fmtDateTime, fmtDateTimeFrom, plain } from "./logic.js";
+import { anlamAra, anlamUnut, kayitlar } from "./anlam.js";
+import { loadItems } from "./aklimda.js";
+import { dayTitle, loadAni } from "./ani.js";
 
 export const MEMORY_KEY = "mem:notes";
 export const MAX_NOTES = 300;
@@ -123,8 +126,8 @@ export function matchNotes(notes, query) {
 
 // Yapay zekâya verilecek notlar: az not varsa hepsi, çoksa sorguya en uygunları; hiçbiri uymazsa en yeniler.
 // Toplam yazı BUDGET karakteri geçmez (model ve süre sınırı): önce sorguya uyanlar, sonra en yeniler tutulur.
-export function pickNotes(notes, query) {
-  const hits = matchNotes(notes, query);
+// hits: sorguya uyanlar (verilmezse kelime araması; anlamsal arama kendi sonucunu verir)
+export function pickNotes(notes, query, hits = matchNotes(notes, query)) {
   let ranked;
   if (notes.length <= ALL_LIMIT) {
     const hitIds = new Set(hits.map((n) => n.id));
@@ -213,6 +216,7 @@ export async function cmdHafiza(args, ctx) {
     const gone = await removeNote(ctx.kv, +del[1]);
     if (!gone) return `#${del[1]} numaralı bir not yok. Liste için: /hafiza`;
     ctx.record?.("forget", "ok");
+    await anlamUnut(ctx, [`not:${gone.id}`]);
     const dropped = gone.kind === "tarih" && ctx.dropReminders ? await ctx.dropReminders(gone.id) : 0;
     return `🗑 Hafızadan silindi: <b>#${gone.id}</b> ${esc(short(gone, 80))}${dropped ? `\n${dropped} hatırlatması da iptal edildi.` : ""}`;
   }
@@ -235,9 +239,32 @@ export async function cmdHafiza(args, ctx) {
     return `🧠 <b>Son kaydedilenler</b> (toplam ${mem.notes.length})\n\n${last.map((n) => noteLine(n, ctx.now)).join("\n\n")}\n\nGöster: <code>/hafiza 12</code> · Sil: <code>/hafiza sil 12</code> · Ara: <code>/hafiza kelime</code>`;
   }
   const all = matchNotes(mem.notes, s), hits = all.slice(0, LIST_COUNT);
-  if (!hits.length) return `🧠 Hafızada "${esc(s)}" ile ilgili bir şey bulamadım.`;
+  if (!hits.length) {
+    const near = await nearRecords(ctx, s, mem.notes);
+    if (near?.length) return `🧠 <b>"${esc(s)}" kelimesi geçmiyor; anlamca yakın olanlar</b>\n\n${near.map((x) => nearLine(x, ctx.now)).join("\n\n")}`;
+    return `🧠 Hafızada "${esc(s)}" ile ilgili bir şey bulamadım.`;
+  }
   if (all.length <= LIST_COUNT) return `🧠 <b>"${esc(s)}" ile ilgili</b>\n\n${hits.map((n) => noteLine(n, ctx.now)).join("\n\n")}`;
   // Fazlası: toplam ve gösterilmeyen sayısı (sıra matchNotes'un en uygundan başlayan sırası)
   return `🧠 <b>"${esc(s)}" ile ilgili</b> (${all.length} not, en uygun ${LIST_COUNT}'u)\n\n${hits.map((n) => noteLine(n, ctx.now)).join("\n\n")}` +
     `\n\n… ve ${all.length - LIST_COUNT} not daha gösterilmedi. Daraltmak için aramaya bir kelime daha ekle.`;
 }
+
+// Kelime araması bir şey bulamadığında: notlar, Aklımda ve anı açıklamaları arasında anlamca yakın olanlar.
+// Kullanılamazsa (yapay zekâ yok, kota %70 üstü, hata, süre) null: çağıran kelime aramasının sonucunu verir.
+export async function nearRecords(ctx, query, notes, turler) {
+  if (!ctx.anlam || !words(query).length) return null;
+  const want = (t) => !turler || turler.includes(t);
+  const [items, ani] = await Promise.all([want("aklimda") ? loadItems(ctx.kv) : [], want("ani") ? loadAni(ctx.kv) : null]);
+  return anlamAra(ctx, query, kayitlar({ notes, items, ani }, turler), turler ? { turler } : {});
+}
+
+export function nearLine(x, nowMs) {
+  if (x.tur === "not") return noteLine(x.kayit, nowMs);
+  if (x.tur === "aklimda") return `📝 <b>Aklımda</b>\n${esc(x.kayit.text)}`;
+  return `📖 <b>Anı · ${esc(dayTitle(x.kayit.d))}</b>\n${esc(x.kayit.cap)}`;
+}
+
+// Yapay zekâya giden düz yazı hâli (Aklımda ve anı; notlar noteData ile)
+export const nearData = (x) => (x.tur === "aklimda" ? `(Aklımda listesindeki yapılacak iş) ${x.kayit.text}`
+  : `(Anı defteri, ${dayTitle(x.kayit.d)}) ${x.kayit.cap}`);
