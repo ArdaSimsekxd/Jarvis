@@ -65,7 +65,7 @@ export async function duePayments(kv, nowMs, days, keep = null, strict = false) 
       if (day > end || day < (x.bas ?? "") || x.paid.includes(ym) || (keep && !keep(day, ym))) continue;
       if (!loaded.has(ym)) loaded.set(ym, await loadMonth(kv, `${HARCAMA_PREFIX}${ym}`, strict));
       if (spent(loaded.get(ym), x)) continue;
-      out.push({ id: x.id, ad: x.ad, kurus: x.kurus, ay: ym, day, overdue: day < today });
+      out.push({ id: x.id, ad: x.ad, kurus: x.kurus, kat: x.kat ?? x.ad, ay: ym, day, overdue: day < today });
     }
   }
   return out.sort((a, b) => a.day.localeCompare(b.day) || a.id - b.id);
