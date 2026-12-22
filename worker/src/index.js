@@ -9,7 +9,7 @@ import { decisionRequest } from "./karar.js";
 import { advise, askConfirm, PENDING_KEY, resolvePending, MODEL, SPEECH_MODEL, VISION_FALLBACK, VISION_MODEL, cmdKisilik, cmdYeni, converse, parseSeen, personaOn, rememberOwn } from "./brain.js";
 import { aiText } from "./ai.js";
 import { callNeurons, cmdKota, isQuotaError, quotaDay, quotaWarning } from "./kota.js";
-import { MAX_NOTES, addNote, cmdHafiza, cmdNot, makeNote, noteData } from "./memory.js";
+import { MAX_NOTES, addNote, cmdHafiza, cmdNot, loadMemory, makeNote, noteData } from "./memory.js";
 import { cmdTarihler, scanDates } from "./dates.js";
 import { cmdAra, cmdOzetle } from "./web.js";
 import { PC_FILE, WHERE_HEADER, cmdPc, placeOf } from "./pc.js";
@@ -38,7 +38,7 @@ import { MAX_RESTORE_BYTES, cmdYedek, isBackupFile, previewRestore, weeklyBackup
 import { selfCheck } from "./saglik.js";
 import { cmdHatalar } from "./hatalar.js";
 import { serveProblems } from "./sorunlar.js";
-import { cmdAklimda } from "./aklimda.js";
+import { cmdAklimda, loadItems } from "./aklimda.js";
 import { MAX_ANI_BYTES, aniCaption, aniReminder, cmdAni, loadAni, saveAni, savedText } from "./ani.js";
 import { checkNotifications, checkPushDevices, cmdDurum, lastRun } from "./durum.js";
 import { worldReader } from "./dunya.js";
@@ -56,6 +56,7 @@ import { cmdFirsatlar, scanOpportunities } from "./firsat.js";
 import { cmdTakip, sendFollowups } from "./takip.js";
 import { HOMEWORK_CACHE } from "./sohbet.js";
 import { cmdTanima, learnUser, profileRequest } from "./tanima.js";
+import { EMBED_MODEL, anlamGece } from "./anlam.js";
 
 export { PcHub } from "./pc.js";   // Durable Object: bilgisayar bağlantısı
 
@@ -244,6 +245,12 @@ export async function aiChat(env, messages, { schema, maxTokens = 500 } = {}) {
     ...(schema ? { response_format: { type: "json_schema", json_schema: schema } } : {}),
   }), AI_TIMEOUT_MS);
   return out?.response && typeof out.response === "object" ? out.response : aiText(out);
+}
+
+// Anlamsal bellek gömmeleri (anlam.js): her metne bir vektör; aiRun'dan geçtiği için kotaya sayılır
+export async function aiEmbed(env, texts) {
+  const out = await withTimeout(aiRun(env, EMBED_MODEL, { text: texts }), AI_TIMEOUT_MS);
+  return out?.data;
 }
 
 // Sohbet cevabı (sohbet.js): kalıpsız ve daha uzun. Model wrangler.toml'daki CHAT_MODEL; yoksa planlayıcının modeli.
@@ -1067,6 +1074,8 @@ function context(env, now = Date.now(), origin = null) {
       see: (fileId) => see(env, fileId),
     } : null,
     quota: env.AI && env.PC ? async () => (await pcCall(env, "aiget")).state ?? null : null,
+    // Anlamsal bellek: gömme (kotalı) ve PcHub'daki gömme deposu. Biri yoksa kelime araması sürer.
+    anlam: env.AI && env.PC ? { embed: (texts) => aiEmbed(env, texts), call: (op, body) => pcCall(env, op, body) } : null,
     problem: env.PC ? (item) => pcCall(env, "sorun", item) : null,
     tgFile: (fileId, maxBytes) => telegramFile(env, fileId, maxBytes),
     fetchMenu: () => fetchMenu(env, read),
@@ -1244,6 +1253,8 @@ export default {
       think(tagged(c, "inisiyatif"), (text) => rememberOwn(c, text)).catch((err) => console.error("inisiyatif çalışmadı", err?.message)),
       sendFollowups(tagged(c, "takip"), (text) => rememberOwn(c, text)).catch((err) => console.error("takip çalışmadı", err?.message)),
       learnUser(c).catch((err) => console.error("tanıma notu güncellenemedi", err?.message)),
+      anlamGece(c, async () => ({ notes: (await loadMemory(c.kv)).notes, items: await loadItems(c.kv), ani: await loadAni(c.kv) }))
+        .catch((err) => console.error("anlamsal bellek eşitlenemedi", err?.message)),
       relayInbox(env, collect, c.now).catch((err) => console.error("bildirimler panele geçmedi", err?.message)),
     ]).then(async results => {
       if (results.some(r=>r.status==="rejected")) console.error("Bazı zamanlanmış işler tamamlanamadı.");

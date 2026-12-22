@@ -7,7 +7,7 @@
 import { loadItems } from "./aklimda.js";
 import { loadTasks, openTasks } from "./gorev.js";
 import { HOMEWORK_CACHE, WEEKDAYS, dateKey, esc, fmtDateTime, knownHomework, trParts } from "./logic.js";
-import { loadMemory, matchNotes, noteData } from "./memory.js";
+import { loadMemory, matchNotes, nearData, nearRecords, noteData } from "./memory.js";
 import { lessonDays } from "./panel.js";
 import { profileText } from "./tanima.js";
 
@@ -131,6 +131,11 @@ export async function aboutUser(ctx, message) {
   if (items.length) lines.push(`- Aklımda listesi: ${items.slice(0, 8).map((i) => i.text).join("; ")}`);
   const notes = matchNotes(mem?.notes ?? [], message).slice(0, 3);
   if (notes.length) lines.push(`- Soruyla ilgili olabilecek hafıza notları:\n${notes.map(noteData).join("\n")}`);
+  else {
+    // Kelime tutmadıysa anlamca yakın notlar ve anılar (Aklımda zaten yukarıda); kullanılamazsa satır eklenmez
+    const near = await nearRecords(ctx, message, mem?.notes ?? [], ["not", "ani"]).catch(() => null);
+    if (near?.length) lines.push(`- Soruyla anlamca ilgili olabilecek kayıtlar:\n${near.slice(0, 3).map((x) => (x.tur === "not" ? noteData(x.kayit) : nearData(x))).join("\n")}`);
+  }
   const known = lines.join("\n").slice(0, ABOUT_MAX);
   // Tanıma notu ayrı sınırla gelir: ders ve ödev satırları onu kesmesin
   return profile ? `Onu tanıdığın kadarıyla (geçmiş konuşmalardan senin notun):\n${profile}${known ? `\n\nŞu anki durumu:\n${known}` : ""}` : known;

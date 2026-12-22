@@ -6,7 +6,7 @@ import { learnedRead, noteMiss } from "./hatalar.js";
 import { askJson, looseJson } from "./ai.js";
 import { PENDING_KEY, esc, fmtDateTime, plain } from "./logic.js";
 import { fitnessRequest, loadState } from "./fitness.js";
-import { loadMemory, matchNotes, noteCaption, noteData, noteLine, pickNotes } from "./memory.js";
+import { loadMemory, matchNotes, nearData, nearLine, nearRecords, noteCaption, noteData, noteLine, pickNotes } from "./memory.js";
 import { chatAnswer, chatParts, speakResults } from "./sohbet.js";
 import { addFollowup } from "./takip.js";
 import { isQuotaError } from "./kota.js";
@@ -36,11 +36,16 @@ async function answerFromMemory(ctx, message, query, persona = false) {
   if (!mem.notes.length) {
     return ["🧠 Hafızan henüz boş. Bir şey kaydetmek için yazman yeterli, ör: <i>Ahmet'in doğum günü 3 Mart, kaydet</i>"];
   }
-  const picked = pickNotes(mem.notes, `${query} ${message}`);
+  const keyHits = matchNotes(mem.notes, `${query} ${message}`);
+  // Kelime tutmadıysa anlamca yakın notlar, Aklımda maddeleri ve anılar (kullanılamazsa null, eski yol sürer)
+  const near = keyHits.length ? null : await nearRecords(ctx, message, mem.notes);
+  const nearNotes = (near ?? []).filter((x) => x.tur === "not").map((x) => x.kayit);
+  const extra = (near ?? []).filter((x) => x.tur !== "not").map(nearData);
+  const picked = pickNotes(mem.notes, `${query} ${message}`, nearNotes.length ? nearNotes : keyHits);
   try {
     const raw = await askJson(ctx, [
       { role: "system", content: withPersona(MEMORY_PROMPT, persona) },
-      { role: "user", content: `Şu an: ${fmtDateTime(ctx.now)}\nSoru: ${message}\n\nKayıtlar:\n${picked.map(noteData).join("\n\n")}` },
+      { role: "user", content: `Şu an: ${fmtDateTime(ctx.now)}\nSoru: ${message}\n\nKayıtlar:\n${picked.map(noteData).join("\n\n")}${extra.length ? `\n\nAklımda listesinden ve anı defterinden ilgili olabilecekler:\n${extra.join("\n")}` : ""}` },
     ], MEMORY_SCHEMA, 600);
     const data = looseJson(raw);
     const answer = String(data?.cevap ?? (data ? "" : raw)).trim();
@@ -50,7 +55,8 @@ async function answerFromMemory(ctx, message, query, persona = false) {
     return [esc(answer), ...photos.map((n) => ({ photo: n.file, caption: noteCaption(n, ctx.now) }))];
   } catch (err) {
     console.error("hafızadan cevap yazılamadı", err?.message);
-    const hits = matchNotes(mem.notes, `${query} ${message}`).slice(0, 5);
+    const hits = keyHits.slice(0, 5);
+    if (!hits.length && near?.length) return [`🧠 <b>Anlamca yakın bulduklarım</b>\n\n${near.map((x) => nearLine(x, ctx.now)).join("\n\n")}`];
     if (!hits.length) return ["🧠 Hafızada bununla ilgili bir şey bulamadım. Bütün kayıtlar için: /hafiza"];
     return [`🧠 <b>Hafızada bulduklarım</b>\n\n${hits.map((n) => noteLine(n, ctx.now)).join("\n\n")}`];
   }

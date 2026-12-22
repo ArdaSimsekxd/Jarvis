@@ -21,6 +21,7 @@ export const PRICES = {
   "@cf/openai/gpt-oss-20b": [18182, 27273],
   "@cf/mistralai/mistral-small-3.1-24b-instruct": [31876, 50488],
   "@cf/zai-org/glm-4.7-flash": [5500, 36400],
+  "@cf/baai/bge-m3": [1075, 0],   // anlamsal bellek gömmeleri (anlam.js)
 };
 const FALLBACK_PRICE = [26668, 204805];
 const SPEECH_PER_MINUTE = 46.63;   // whisper-large-v3-turbo, ses dakikası başına
@@ -35,6 +36,7 @@ export { isQuotaError } from "./ai.js";
 
 function inputTokens(input) {
   if (typeof input?.prompt === "string") return input.prompt.length / CHARS_PER_TOKEN;
+  if (Array.isArray(input?.text)) return input.text.reduce((n, t) => n + String(t).length, 0) / CHARS_PER_TOKEN;   // gömme
   let chars = 0, images = 0;
   for (const m of Array.isArray(input?.messages) ? input.messages : []) {
     if (typeof m?.content === "string") chars += m.content.length;
