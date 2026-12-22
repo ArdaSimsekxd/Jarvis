@@ -165,6 +165,35 @@ class HelpersTest(unittest.TestCase):
         self.assertIn("$env:JARVIS_BODY", pc.TOAST_PS)
         self.assertNotIn("{body}", pc.TOAST_PS)
 
+    def test_focus_watch_counts_without_names(self):
+        w = pc.FocusWatch(until=1000 + 50 * 60, apps={"discord.exe"})
+        self.assertIsNone(w.tick("Code.exe", 1000))
+        self.assertEqual(w.tick("Discord.exe", 1010), 50, "ilk geçişte uyarı, kalan dakika")
+        self.assertIsNone(w.tick("Discord.exe", 1020), "aynı uygulamada durmak yeni geçiş sayılmaz")
+        self.assertIsNone(w.tick(None, 1030))
+        self.assertIsNone(w.tick("discord.exe", 1040), "iki dakika içinde ikinci uyarı yok")
+        self.assertEqual(w.tick("code.exe", 1200), None)
+        self.assertEqual(w.tick("discord.exe", 1300), 46)
+        self.assertEqual(w.count, 3)
+        self.assertEqual(set(vars(w)), {"until", "apps", "count", "inside", "warned"}, "geçilen uygulamanın adı saklanmaz")
+
+    def test_focus_jobs(self):
+        with mock.patch.object(pc.threading, "Thread"):
+            self.assertEqual(pc.do_job({"is": "odak", "arg": json.dumps({"dk": 50})}, {}), "ok")
+            self.assertEqual(pc.focus.apps, pc.DISTRACT_APPS)
+            pc.focus.count = 2
+            self.assertEqual(pc.do_job({"is": "odak_bitir"}, {}), "2")
+            self.assertEqual(pc.do_job({"is": "odak_bitir"}, {}), "", "açık oturum yok")
+            self.assertEqual(pc.do_job({"is": "odak", "arg": json.dumps({"dk": 999})}, {}), "gecersiz")
+            self.assertEqual(pc.do_job({"is": "odak", "arg": "bozuk"}, {}), "gecersiz")
+            self.assertEqual(pc.do_job({"is": "odak", "arg": json.dumps({"dk": 25})}, {"odak_uygulamalar": ["Oyun.exe"]}), "ok")
+            self.assertEqual(pc.focus.apps, {"oyun.exe"})
+            pc.stop_focus()
+        source = Path(pc.__file__).read_text(encoding="utf-8")
+        # Kalıcı ya da yönetici izni isteyen müdahale yok
+        for bad in ("hosts", "winreg", "netsh", "taskkill", "runas", "urlopen", "log("):
+            self.assertNotIn(bad, source.split("def distract_set")[1].split("def toast")[0])
+
     def test_unknown_job(self):
         self.assertIn("bilmiyorum", pc.do_job({"is": "format_c"}, {}))
         self.assertIn("O numarada dosya yok", pc.do_job({"is": "dosya", "arg": "99"}, {}) if os.name == "nt" else "O numarada dosya yok")

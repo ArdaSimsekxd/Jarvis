@@ -6,6 +6,7 @@ import { BUTCE_KEY, HARCAMA_PREFIX, MAX_BUDGET_CATS, TTL as HARCAMA_TTL } from "
 import { WEIGHT_PREFIX } from "./final.js";
 import { MAX_PAYMENTS, ODEME_KEY } from "./odeme.js";
 import { GOREV_KEY, MAX_OPEN, MAX_STEPS, KEEP_DONE } from "./gorev.js";
+import { KEEP as ODAK_KEEP, ODAK_KEY } from "./odak.js";
 
 export const YEDEK_KEY = "sched:yedek";   // son haftalık yedeğin günü
 const MONTHS = 13;                         // harcama anahtarlarının ömrü kadar
@@ -17,6 +18,7 @@ const KEYS = [
   ["fit:state", "fitness", (v) => (v?.rules ? { rules: v.rules } : null)], ["ai:tanima", "tanima", withoutLog], ["takip", "takip"],
   ["ani", "ani_defteri"], ["mail:mute", "susturulan_mailler"], ["kargo", "kargo"], ["otobus", "duraklar"], [BUTCE_KEY, "harcama_butce"], [ODEME_KEY, "duzenli_odemeler"],
   [GOREV_KEY, "gorevler"],
+  [ODAK_KEY, "odak_oturumlari", (v) => (Array.isArray(v?.gecmis) ? { gecmis: v.gecmis } : null)],   // açık oturum yedeğe girmez
 ];
 
 // Tanıma kaydının günlüğü (son konuşma turları) sohbet geçmişidir: yedeğe girmez, geri yüklenince mevcut günlük kalır
@@ -103,7 +105,7 @@ const MAX_RESTORE_REMINDERS = 200;
 const LABELS = {
   hafiza: "Hafıza", aklimda: "Aklımda", devamsizlik: "Devamsızlık", cikis: "Çıkış ayarı", fitness: "Fitness istekleri",
   tanima: "Tanıma notu", takip: "Takipler", ani_defteri: "Anı defteri", susturulan_mailler: "Susturulan mailler",
-  kargo: "Kargolar", duraklar: "Kayıtlı duraklar", harcama_butce: "Harcama bütçesi", duzenli_odemeler: "Düzenli ödemeler", gorevler: "Görevler",
+  kargo: "Kargolar", duraklar: "Kayıtlı duraklar", harcama_butce: "Harcama bütçesi", duzenli_odemeler: "Düzenli ödemeler", gorevler: "Görevler", odak_oturumlari: "Odak oturumları",
 };
 const BY_NAME = Object.fromEntries(KEYS.map(([key, name]) => [name, key]));
 
@@ -146,6 +148,14 @@ export function parseBackup(text) {
       const items = value?.items;
       if (!record(value) || typeof value === "string" || !Array.isArray(items) || items.length > MAX_OPEN + KEEP_DONE || !items.every(ok)
         || items.filter((x) => !x.bitti).length > MAX_OPEN) return { error: "Görevler beklenen biçimde değil." };
+    } else if (name === "odak_oturumlari") {
+      const day = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d));
+      const ok = (x) => x && day(x.gun) && Number.isFinite(x.bas) && Number.isInteger(x.dk) && x.dk >= 0 && x.dk <= 180 && Number.isInteger(x.plan)
+        && typeof x.konu === "string" && Array.from(x.konu).length <= 60 && typeof x.tamam === "boolean"
+        && (x.ref == null || (Array.isArray(x.ref) && x.ref.length === 2 && x.ref.every((n) => Number.isInteger(n) && n > 0)))
+        && (x.dagilma == null || (Number.isInteger(x.dagilma) && x.dagilma >= 0));
+      if (!record(value) || typeof value === "string" || Object.keys(value).join() !== "gecmis" || !Array.isArray(value.gecmis)
+        || value.gecmis.length > ODAK_KEEP || !value.gecmis.every(ok)) return { error: "Odak oturumları beklenen biçimde değil." };
     } else if (name === "fitness") {
       if (!record(value) || Object.keys(value).join() !== "rules" || !Array.isArray(value.rules)) return { error: "Fitness kaydı beklenen biçimde değil." };
     } else if (!BY_NAME[name]) {
@@ -224,6 +234,9 @@ export async function applyRestore(ctx) {
     if (name === "fitness") {
       const state = parse(await ctx.kv.get(key));
       await put(key, { ...(state && typeof state === "object" ? state : {}), rules: value.rules });   // sitenin önbelleği kalır
+    } else if (name === "odak_oturumlari") {
+      const state = parse(await ctx.kv.get(key));   // açık oturum kalır
+      await put(key, { ...(state && typeof state === "object" && !Array.isArray(state) ? state : {}), gecmis: value.gecmis });
     } else if (name === "tanima" && value && typeof value === "object" && !Array.isArray(value)) {
       const log = parse(await ctx.kv.get(key))?.log;   // eski bir yedekte günlük olsa da yazılmaz; mevcut günlük kalır
       await put(key, { ...withoutLog(value), log: Array.isArray(log) ? log : [] });

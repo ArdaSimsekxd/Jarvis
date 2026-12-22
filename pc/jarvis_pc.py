@@ -25,7 +25,7 @@ from pathlib import Path
 
 # Telegram'dan gelen dosyada Jarvis bir sonraki satırı doldurur (tek kullanımlık eşleştirme kodu).
 PAIRING = ""
-VERSION = 6
+VERSION = 7
 # Cloudflare, Python'un varsayılan tanıtımıyla ("Python-urllib") gelen istekleri engelliyor (HTTP 403, hata 1010).
 USER_AGENT = f"JarvisPC/{VERSION} (Windows)"
 
@@ -56,6 +56,13 @@ SITES = {
 }
 
 VK = {"ses_ac": 0xAF, "ses_kis": 0xAE, "oynat": 0xB3, "sonraki": 0xB0, "onceki": 0xB1}
+
+# Odak oturumunda dikkat dağıtan sayılan uygulamalar (exe adı). config.json'daki "odak_uygulamalar" listesi bunun yerine geçer.
+# Kontrol yalnız bu bilgisayarda yapılır: uygulama adı ya da pencere başlığı Jarvis'e hiç gönderilmez, yalnız geçiş sayısı gider.
+DISTRACT_APPS = {"discord.exe", "steam.exe", "steamwebhelper.exe", "epicgameslauncher.exe", "riotclientservices.exe",
+                 "leagueclient.exe", "battle.net.exe", "whatsapp.exe", "instagram.exe", "tiktok.exe"}
+FOCUS_TICK = 10       # saniyede bir ön plandaki uygulamaya bakılır
+FOCUS_WARN_GAP = 120  # aynı oturumda iki uyarı arası en az bu kadar saniye
 
 last_files = []   # "dosyalar" listesi: "dosya 3" bu listeden seçer
 last_found = []   # "getir" araması: "getir 2" bu listeden seçer
@@ -325,6 +332,103 @@ $notifier.Show([Windows.UI.Notifications.ToastNotification]::new($xml))
 """
 
 
+def distract_set(cfg):
+    custom = cfg.get("odak_uygulamalar")
+    if isinstance(custom, list) and all(isinstance(x, str) for x in custom):
+        return {x.strip().lower() for x in custom if x.strip()}
+    return set(DISTRACT_APPS)
+
+
+class FocusWatch:
+    """Odak oturumunun sayacı (saf: testte saat ve uygulama adı dışarıdan verilir). Adlar saklanmaz, yalnız sayılır."""
+
+    def __init__(self, until, apps):
+        self.until, self.apps = until, apps
+        self.count, self.inside, self.warned = 0, False, None
+
+    def tick(self, exe, now):
+        """Ön plandaki uygulamanın exe adı (bilinmiyorsa None). Uyarı gösterilecekse kalan dakikayı döndürür."""
+        bad = bool(exe) and exe.lower() in self.apps
+        entered = bad and not self.inside
+        self.inside = bad
+        if not entered:
+            return None
+        self.count += 1
+        if self.warned is not None and now - self.warned < FOCUS_WARN_GAP:
+            return None
+        self.warned = now
+        return max(1, int((self.until - now) // 60) + 1)
+
+
+focus = None              # açık odak oturumu (FocusWatch)
+focus_lock = threading.Lock()
+
+
+def foreground_exe():
+    """Ön plandaki pencerenin exe adı; yalnız bu bilgisayarda kullanılır, kaydedilmez ve gönderilmez."""
+    import ctypes
+    from ctypes import wintypes
+    user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
+    hwnd = user32.GetForegroundWindow()
+    if not hwnd:
+        return None
+    pid = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    handle = kernel32.OpenProcess(0x1000, False, pid.value)   # PROCESS_QUERY_LIMITED_INFORMATION: yönetici izni gerekmez
+    if not handle:
+        return None
+    try:
+        buf = ctypes.create_unicode_buffer(520)
+        size = wintypes.DWORD(len(buf))
+        if not kernel32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)):
+            return None
+        return Path(buf.value).name
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def watch_focus(watch):
+    while True:
+        time.sleep(FOCUS_TICK)
+        with focus_lock:
+            if focus is not watch:
+                return
+        now = time.time()
+        if now >= watch.until:
+            return
+        try:
+            mins = watch.tick(foreground_exe(), now)
+        except Exception:   # noqa: BLE001
+            continue
+        if mins:
+            try:
+                toast("🎯 Odaktasın", f"{mins} dakika kaldı. Bu uygulama odak listende; çalışmana dönmek ister misin?")
+            except Exception:   # noqa: BLE001
+                pass
+
+
+def start_focus(arg, cfg):
+    global focus
+    try:
+        dk = int(json.loads(arg).get("dk"))
+    except (ValueError, TypeError, AttributeError):
+        return "gecersiz"
+    if not 5 <= dk <= 180:
+        return "gecersiz"
+    watch = FocusWatch(time.time() + dk * 60, distract_set(cfg))
+    with focus_lock:
+        focus = watch
+    threading.Thread(target=watch_focus, args=(watch,), daemon=True).start()
+    return "ok"
+
+
+def stop_focus():
+    global focus
+    with focus_lock:
+        watch, focus = focus, None
+    return str(watch.count) if watch else ""
+
+
 def toast(title, body):
     env = {**os.environ, "JARVIS_TITLE": title, "JARVIS_BODY": body}
     r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", TOAST_PS],
@@ -560,6 +664,10 @@ def do_job(job, cfg):
     if what == "bildir":   # masa başındayken Jarvis bildirimi; "ok" değilse Jarvis telefona gönderir
         parts = toast_parts(arg)
         return "ok" if parts and toast(*parts) else "gosterilemedi"
+    if what == "odak":        # odak oturumu: yerel dikkat uyarısı; sistem ayarı, hosts ya da kayıt defteri değişmez
+        return start_focus(arg, cfg)
+    if what == "odak_bitir":  # yalnız geçiş sayısı döner
+        return stop_focus()
     if what == "durum":
         return f"🖥 Bilgisayar açık ({uptime_text()}). {battery()}".strip()
     if what == "kilitle":
