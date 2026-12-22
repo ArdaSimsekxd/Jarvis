@@ -1,0 +1,10 @@
+[{"wait":3500,"js":"document.getElementById('taskNow').click(); 1"},
+ {"wait":1800,"shot":"gorev-dolu"},
+ {"js":"var b=document.querySelectorAll('#taskList .taskTools .mini')[2]; b && b.click(); 1"},
+ {"wait":500,"shot":"gorev-hatirlat"},
+ {"js":"var b=Array.prototype.filter.call(document.querySelectorAll('#taskList .taskActs .mini'),function(x){return x.textContent==='Plan öner'})[0]; b && b.click(); 1"},
+ {"wait":1500,"shot":"gorev-plan"},
+ {"js":"document.getElementById('taskPlanDrop').click(); var f=document.querySelector('#taskList .taskAdd'); f.querySelector('.m').value='Ek | okuma'; f.requestSubmit(); 1"},
+ {"wait":1200,"shot":"gorev-hata"},
+ {"js":"var k=location.hash.slice(1); Promise.all([1,2].map(function(i){return fetch('/panel/gorev',{method:'POST',headers:{Authorization:'Bearer '+k,'Content-Type':'application/json'},body:JSON.stringify({op:'sil',id:i})})})).then(function(){history.back(); setTimeout(function(){document.getElementById('taskNow').click()},900)}); 1"},
+ {"wait":3000,"shot":"gorev-bos"}]

@@ -339,6 +339,7 @@ ${BUS_CARD}
     view = v;
     if (v === "s-profile") loadProfile();
     if (v === "s-harcama") loadSpend(null);   // her açılışta bu ay
+    if (v === "s-gorev") loadGorev();
     document.body.setAttribute("data-view", v === "chat" || v === "log" ? v : "sheet");
     if (v !== "chat" && v !== "log") {
       Array.prototype.forEach.call(document.querySelectorAll(".panel"), function (p) { p.classList.remove("active", "fresh"); });

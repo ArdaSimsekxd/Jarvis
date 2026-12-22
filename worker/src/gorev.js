@@ -352,9 +352,7 @@ async function acceptPlan(ctx, s, x) {
   let n = Math.max(0, ...x.adimlar.map((a) => a.n));
   for (const a of p.adimlar) x.adimlar.push({ n: ++n, metin: a.metin, dk: a.dk, gun: a.gun });
   await save(ctx.kv, s);
-  let pending = null;
-  try { pending = JSON.parse((await ctx.kv.get(PENDING_KEY)) ?? "null"); } catch { /* okunamadı: dokunulmaz */ }
-  if (pending?.gorev?.id === x.id) await ctx.kv.delete(PENDING_KEY);   // komutla onaylandıysa "evet" artık bir şey beklemesin
+  await dropPlanQuestion(ctx.kv, x.id);   // komutla onaylandıysa "evet" artık bir şey beklemesin
   return `✅ ${p.adimlar.length} adım kaydedildi.\n${detailText(x, ctx.now)}`;
 }
 
@@ -531,7 +529,15 @@ export async function checkTaskFollowup(ctx, remember = null) {
 }
 
 // "hayır" cevabı: öneriyi siler (resolvePending)
+// Bu görevin plan sorusu bekliyorsa siler (başka bir onaya dokunmaz; okunamazsa dokunulmaz)
+async function dropPlanQuestion(kv, id) {
+  let pending = null;
+  try { pending = JSON.parse((await kv.get(PENDING_KEY)) ?? "null"); } catch { /* okunamadı */ }
+  if (pending?.gorev?.id === id) await kv.delete(PENDING_KEY);
+}
+
 export async function dropPlan(kv, id) {
   await kv.delete(ONERI_PREFIX + id);
+  await dropPlanQuestion(kv, id);   // panelde "Vazgeç": sohbette sonradan "evet" eski öneriyi aramasın
   return "Tamam, planı kaydetmedim. Adımları elle ekleyebilir ya da yeniden plan isteyebilirsin.";
 }
