@@ -6,7 +6,7 @@ import { loadItems } from "./aklimda.js";
 import { SCHOOL_DAY_KEY } from "./devam.js";
 import { personaOn } from "./brain.js";
 import { fitnessBookings, loadState } from "./fitness.js";
-import { DAY_FROM, currentText, daySummary, fetchForecast, markMorningSent, weatherAlerts } from "./hava.js";
+import { DAY_FROM, currentText, daySummary, fetchForecast, markMorningSent, saveWeatherDay, weatherAlerts } from "./hava.js";
 import { LAST_PREFIX, WEEKDAYS, dateKey, esc, plain, sameKey, trParts, trToMs } from "./logic.js";
 import { lessonDays, lessonsFor, menuItems, newKey } from "./panel.js";
 import { goodbyeReply, isGoodbye, speakable, spoken } from "./ses.js";
@@ -190,6 +190,8 @@ export async function handleKestirme(request, ctx, src) {
   // Ders sonu yoklaması için: bekleme anahtarı 2 saatte silinir, okula varış günü 2 gün durur
   if (event === "okul") await ctx.kv.put(SCHOOL_DAY_KEY, String(ctx.now), { expirationTtl: 2 * 24 * 3600 });
   const d = await gather(ctx, src, event);
+  // Alarm kestirmesi 07:00 tahminini atlatabilir: alınan tahminin özeti çıkış hesabı için burada da saklanır
+  if (d.weather) await saveWeatherDay(ctx.kv, d.weather, ctx.now);
   const html = BUILD[event](d);
   const delivered = await ctx.send(html);
   if (delivered === false) await ctx.kv.delete(last);

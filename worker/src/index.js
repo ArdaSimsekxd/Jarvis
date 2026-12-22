@@ -30,6 +30,7 @@ import { checkCikis, cikisRequest, cmdCikis } from "./cikis.js";
 import { cmdFinal, finalRequest } from "./final.js";
 import { checkYoklama, cmdDevamsizlik, devamRequest } from "./devam.js";
 import { checkOdeme, cmdOdeme } from "./odeme.js";
+import { checkRisks } from "./kurallar.js";
 import { cmdHarcama, harcamaRequest } from "./harcama.js";
 import { MAX_RESTORE_BYTES, cmdYedek, isBackupFile, previewRestore, weeklyBackup } from "./yedek.js";
 import { selfCheck } from "./saglik.js";
@@ -380,6 +381,20 @@ const yedekCtx = (ctx) => ({
   reminders: () => listReminders(ctx.kv),
   saveReminder: (at, text, ev) => saveReminder(ctx.kv, at, ctx.id(), text, ev),
 });
+
+// Aynı seçenekli list çağrısını bir kez yapan KV görünümü (yalnız zamanlayıcının hatırlatma listesi için); get, put ve
+// delete doğrudan geçer.
+export function onceList(kv) {
+  const seen = new Map();
+  return {
+    get: (...a) => kv.get(...a), put: (...a) => kv.put(...a), delete: (...a) => kv.delete(...a),
+    list(options = {}) {
+      const key = JSON.stringify(options);
+      if (!seen.has(key)) seen.set(key, kv.list(options));
+      return seen.get(key);
+    },
+  };
+}
 
 async function listReminders(kv, until = Infinity) {
   const out = [];
@@ -1146,8 +1161,12 @@ export default {
     const alerts = [];
     const collect = async text => { alerts.push(text); };
     c.send = panelSender(env, collect);
+    // Hatırlatma listesi bu turda bir kez: zamanı gelenleri gönderen iş ile dünya modeli (inisiyatif, risk teslimi) aynı KV
+    // list sonucunu paylaşır, cron'a yeni list eklenmez. Gönderilip silinen geçmiş kayıtlar dünya modelinde zaten düşer.
+    const remKv = onceList(env.KV);
+    c.reminders = { ...c.reminders, pending: () => listReminders(remKv) };
     ctx.waitUntil(Promise.allSettled([
-      sendDueReminders(c),
+      sendDueReminders({ ...c, kv: remKv }),
       runSchedule(c),
       runFitness(c).catch((err) => console.error("fitness çalışmadı", err?.message)),
       scanDates(c).catch((err) => console.error("tarihler okunamadı", err?.message)),
@@ -1159,6 +1178,7 @@ export default {
       checkCikis(c).catch((err) => console.error("çıkış uyarısı çalışmadı", err?.message)),
       checkYoklama(c).catch((err) => console.error("ders sonu yoklaması çalışmadı", err?.message)),
       checkOdeme(c).catch((err) => console.error("düzenli ödeme kontrolü çalışmadı", err?.message)),
+      checkRisks(c, (text) => rememberOwn(c, text)).catch((err) => console.error("risk teslimi çalışmadı", err?.message)),
       weeklyBackup({ ...c, reminders: () => listReminders(c.kv) }).catch((err) => console.error("haftalık yedek gitmedi", err?.message)),
       checkNotifications(c).catch(() => console.error("Bildirim iş akışı kontrol edilemedi.")),
       // c.send panele yazar; bu uyarı panele bakmayan kişi için, doğrudan Telegram'a gider

@@ -1,11 +1,15 @@
 // Hava durumu: Kayseri için Open-Meteo'nun ücretsiz, anahtarsız tahmini (saatlik, 7 gün). Yapay zekâ kullanılmaz.
 // Jarvis kendiliğinden yalnızca önemli bir durum olunca yazar: kar, buzlanma, dondurucu yağmur, kuvvetli yağmur,
 // fırtına, kuvvetli rüzgâr ve -10°C altı. Sabah sessiz saatler biter bitmez bugün için, akşam önizlemesi saatinde yarın için.
-import { EVENING_HOUR, QUIET_UNTIL, WEEKDAYS, dateKey, esc, fmtDate, parseDay, trParts } from "./logic.js";
+import { EVENING_HOUR, QUIET_UNTIL, WEEKDAYS, dateKey, esc, fmtDate, parseDay, trParts, trToMs } from "./logic.js";
 import { lessonsFor } from "./panel.js";
 
 export const PLACE = { name: "Kayseri", lat: 38.72, lon: 35.49 };
 export const WEATHER_KEY = "hava:uyari";   // en son gönderilen uyarı turu: "2026-12-05:sabah" ya da "2026-12-05:aksam"
+export const WEATHER_DAY_KEY = "hava:gun"; // { at, gunler: { "2026-12-05": [{ h, tur }] } }: bugünün ve yarının yağışlı saatleri
+export const RAIN_PAD = { yagmur: 10, kar: 15, kaygan: 15 };   // çıkış uyarısında yağışa göre ek dakika
+export const RAIN_PAD_MAX = Math.max(...Object.values(RAIN_PAD));
+export const WET_HOUR_MM = 0.5;            // bir saatte bu kadar yağmur "yağışlı saat" sayılır (çisenti sayılmaz)
 export const ALERT_HOURS = { sabah: QUIET_UNTIL, aksam: EVENING_HOUR };
 export const DAY_FROM = 6;                 // bir günün uyarılarına 06:00'dan sonrası girer (gece yarısı yolda değilsin)
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -103,6 +107,14 @@ export function hourRange(hours) {
 
 // ---------- uyarılar ----------
 
+// Buzlanma: 0°C ya da altında, kar yağmıyorken, önceki saatlerde yağış olmuşsa ıslak zemin donar
+function isIcy(all, i) {
+  const x = all[i];
+  if (x.t > 0 || x.snow >= 0.1 || FREEZING.has(x.code)) return false;
+  const wet = all.slice(Math.max(0, i - LIMITS.wetHours), i + 1).reduce((s, y) => s + y.mm, 0);
+  return wet >= LIMITS.wetMm;
+}
+
 // Bir günün önemli hava olayları: [{ kind, text }]. fromHour: o saatten sonrası (bugün için şimdiki saat).
 export function weatherAlerts(fc, day, fromHour = DAY_FROM) {
   const all = fc?.hours ?? [];
@@ -122,13 +134,7 @@ export function weatherAlerts(fc, day, fromHour = DAY_FROM) {
   if (freezing.length) {
     out.push({ kind: "dondurucu", text: `🧊 <b>Dondurucu yağmur</b>: ${hourRange(freezing.map((x) => x.h))}; yollar ve kaldırımlar buz tutar` });
   }
-  // Buzlanma: 0°C ya da altında, kar yağmıyorken, önceki saatlerde yağış olmuşsa ıslak zemin donar
-  const icy = idx.filter((i) => {
-    const x = all[i];
-    if (x.t > 0 || x.snow >= 0.1 || FREEZING.has(x.code)) return false;
-    const wet = all.slice(Math.max(0, i - LIMITS.wetHours), i + 1).reduce((s, y) => s + y.mm, 0);
-    return wet >= LIMITS.wetMm;
-  }).map((i) => all[i]);
+  const icy = idx.filter((i) => isIcy(all, i)).map((i) => all[i]);
   if (icy.length && !freezing.length) {
     out.push({ kind: "buzlanma", text: `⚠️ <b>Buzlanma</b>: ${hourRange(icy.map((x) => x.h))} (en düşük ${deg(Math.min(...icy.map((x) => x.t)))}); yollar ve kaldırımlar kaygan olabilir` });
   }
@@ -205,6 +211,40 @@ export function alertMessage(fc, { now, schedule }, slot) {
   return lines.join("\n");
 }
 
+// ---------- çıkış için yağış özeti ----------
+
+// Bir günün yolu etkileyen saatleri: kar, buzlanma ya da dondurucu yağış "kar"/"kaygan", saatte ≥0,5 mm yağmur "yagmur"
+export function wetHours(fc, day) {
+  const all = fc?.hours ?? [];
+  return all.flatMap((x, i) => {
+    if (x.day !== day) return [];
+    const tur = x.snow >= 0.1 || SNOW.has(x.code) ? "kar" : FREEZING.has(x.code) || isIcy(all, i) ? "kaygan" : x.mm >= WET_HOUR_MM ? "yagmur" : null;
+    return tur ? [{ h: x.h, tur }] : [];
+  });
+}
+
+// Tahmin alındığında bugünün ve yarının özeti saklanır (çıkış uyarısı ve /cikis okur; tahmin ayrıca istenmez).
+// Yazma hatası tahmini kullanan işi durdurmaz.
+export async function saveWeatherDay(kv, fc, nowMs) {
+  const { y, m, d } = trParts(nowMs), days = [dateKey(nowMs), dateKey(trToMs(y, m, d + 1))];
+  const gunler = Object.fromEntries(days.map((day) => [day, wetHours(fc, day)]));
+  await kv.put(WEATHER_DAY_KEY, JSON.stringify({ at: nowMs, gunler }), { expirationTtl: 2 * 24 * 60 * 60 }).catch(() => {});
+}
+
+// [fromMs, toMs] aralığındaki (Türkiye saatiyle) yağışa göre ek dakika: { dk, tur } ya da { dk: 0 }.
+// Özet yoksa, bozuksa ya da o günü içermiyorsa 0: tahmin yokken çıkış hesabı değişmez.
+export async function rainPad(kv, fromMs, toMs) {
+  let data;
+  try { data = JSON.parse((await kv.get(WEATHER_DAY_KEY)) ?? "null"); } catch { return { dk: 0 }; }
+  const hours = data?.gunler?.[dateKey(fromMs)];
+  if (!Array.isArray(hours)) return { dk: 0 };
+  const a = trParts(fromMs).hh, b = dateKey(toMs) === dateKey(fromMs) ? trParts(toMs).hh : 23;
+  const hit = hours.filter((x) => x?.h >= a && x.h <= b && RAIN_PAD[x.tur]);
+  if (!hit.length) return { dk: 0 };
+  const worst = hit.reduce((w, x) => (RAIN_PAD[x.tur] > RAIN_PAD[w.tur] ? x : w));
+  return { dk: RAIN_PAD[worst.tur], tur: worst.tur };
+}
+
 // Zamanlayıcı (2 dakikada bir): sabah 07:00'de bugün, akşam 21:00'de yarın için bir kez bakar; önemli bir şey varsa yazar.
 // Tahmin okunamazsa işaret konmaz, sonraki turda yeniden denenir.
 export async function checkWeather(ctx) {
@@ -214,6 +254,7 @@ export async function checkWeather(ctx) {
   const mark = `${dateKey(ctx.now)}:${slot}`;
   if ((await ctx.kv.get(WEATHER_KEY)) === mark) return false;
   const fc = await fetchForecast(ctx.webFetch);
+  await saveWeatherDay(ctx.kv, fc, ctx.now);
   await ctx.kv.put(WEATHER_KEY, mark, { expirationTtl: 2 * 24 * 60 * 60 });
   const text = alertMessage(fc, ctx, slot);
   if (!text) return false;

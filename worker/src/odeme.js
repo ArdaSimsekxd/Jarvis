@@ -2,7 +2,7 @@
 // Bir gün önce hatırlatır, o gün 19:00'dan sonra hâlâ ödenmediyse "ödedin mi?" diye sorar; "ödedim" harcamaya yazar.
 // Kayıt tek KV anahtarında (yedeğe girer); hatırlatma işaretleri ayrı, kısa ömürlü anahtarlarda. Yapay zekâ yok, tutar loglanmaz.
 import { PENDING_KEY, dateKey, esc, isQuiet, plain, trParts, trToMs } from "./logic.js";
-import { CAT_WORD, HARCAMA_PREFIX, addSpending, fmtTl, loadMonth, parseAmount } from "./harcama.js";
+import { CAT_WORD, HARCAMA_PREFIX, addSpending, budgetPressure, budgetView, fmtTl, loadBudget, loadMonth, monthKey, parseAmount, pressureText } from "./harcama.js";
 
 export const ODEME_KEY = "odeme";                 // { next, items: [{ id, ad, kurus, kat, gun, paid: ["YYYY-AA"], bas?, harc?: { "YYYY-AA": "YYYY-AA:<harcama id>" } }] }
 export const MARK_PREFIX = "odeme:soruldu:";      // + gün:id:once|gun, aynı gün ikinci bildirim gitmez
@@ -181,6 +181,21 @@ export async function unlinkPayment(kv, month, id) {
   return names;
 }
 
+// Bir gün önceki hatırlatmaya bütçe satırı (Günüm'ün odeme_butce kuralıyla aynı eşik): bu ayın aylık ya da ödemenin
+// kategorisindeki bütçe %90'ı geçtiyse. Yalnız ödeme bu aya düşüyorsa çağrılır (yeni ayın 1'i biten ayın bütçesiyle
+// karşılaştırılmaz). İki KV okuması yalnız hatırlatma giderken; okunamazsa satır eklenmez.
+export const BUDGET_NOTE_PCT = 90;
+async function budgetNote(ctx, x) {
+  try {
+    const key = monthKey(ctx.now);
+    const [budget, month] = await Promise.all([loadBudget(ctx.kv), loadMonth(ctx.kv, key, true)]);
+    const hit = budgetPressure(budgetView(budget, month, key, ctx.now), x.kat, BUDGET_NOTE_PCT);
+    return hit ? `\n${esc(pressureText(hit))}` : "";
+  } catch {
+    return "";
+  }
+}
+
 // Cron: bir gün önce hatırlatma (10:00'dan sonra) ve ödeme günü soru (19:00'dan sonra); bir turda en fazla bir bildirim.
 // Ödeme yoksa tek KV okuması. Döndürdüğü nesne yalnız testler içindir.
 export async function checkOdeme(ctx) {
@@ -210,7 +225,7 @@ export async function checkOdeme(ctx) {
     if (await ctx.kv.get(mark)) continue;
     if (kind === "gun" && (await ctx.kv.get(PENDING_KEY))) return { skipped: "başka onay bekliyor" };   // kullanıcının onayını ezme
     const text = kind === "once"
-      ? `💳 Yarın <b>${esc(x.ad)}</b> ödemesi: ${fmtTl(x.kurus)}.`
+      ? `💳 Yarın <b>${esc(x.ad)}</b> ödemesi: ${fmtTl(x.kurus)}.${x.ay === ym ? await budgetNote(ctx, x) : ""}`
       : `💳 <b>${esc(x.ad)}</b> (${fmtTl(x.kurus)}) bugün. Ödedin mi? (<b>ödedim</b> / <b>hayır</b>)`;
     if ((await ctx.send(text)) === false) return { skipped: "gönderilemedi" };
     await Promise.all([

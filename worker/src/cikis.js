@@ -6,6 +6,7 @@
 import { LINE_CODE, fetchArrivals, findStop, loadStops } from "./bus.js";
 import { CAMPUS_HOURS, dateKey, esc, isQuiet, lessonsFor, onCampus, plain, trParts } from "./logic.js";
 import { worldReader } from "./dunya.js";
+import { RAIN_PAD_MAX, rainPad } from "./hava.js";
 
 export const CIKIS_KEY = "cikis";            // { durak, durakAd, hatlar: [kod], yurume, yol, pay, acik }
 export const SENT_PREFIX = "cikis:son:";     // + etkinliğin başlangıç anı; aynı etkinliğe ikinci uyarı gitmez
@@ -62,9 +63,10 @@ export function todayEvents(schedule, fitness, nowMs) {
 export { CAMPUS_HOURS, onCampus };   // logic.js'te: dünya modeli de kullanır ve cikis.js'i (kestirme, panel döngüsü) içe aktaramaz
 
 // Etkinliğe yetişen en geç otobüs. arrivals: parseArrivals çıktısı (min: durağa kaç dakikada gelir).
+// extra: yağış payı (dakika, rainPad): derse o kadar daha erken varılacak gibi hesaplanır.
 // Dönen: { bus: { code, min }, leaveMs, boardMs, arriveMs } ya da uygun otobüs yoksa { bus: null, latestLeaveMs, next }.
-export function plan(cfg, event, arrivals, nowMs) {
-  const pay = Number.isFinite(cfg.pay) ? cfg.pay : DEFAULT_PAY;
+export function plan(cfg, event, arrivals, nowMs, extra = 0) {
+  const pay = (Number.isFinite(cfg.pay) ? cfg.pay : DEFAULT_PAY) + extra;
   const target = event.startMs - pay * MIN;
   const lines = new Set(cfg.hatlar.map((x) => plain(x)));
   const mine = arrivals.filter((a) => a.type !== "tram" && lines.has(plain(a.code)));
@@ -80,14 +82,18 @@ export function plan(cfg, event, arrivals, nowMs) {
 
 const eventText = (e) => `${hhmm(e.startMs)} ${esc(e.label)}`;
 
-export function planText(p, event, nowMs) {
+const RAIN_TEXT = { yagmur: "🌧 Yolda yağmur bekleniyor", kar: "❄️ Yolda kar bekleniyor", kaygan: "🧊 Yollar kaygan olabilir" };
+
+// rain: rainPad sonucu; payı varsa hesaba katıldığı ayrı satırda söylenir
+export function planText(p, event, nowMs, rain = null) {
+  const note = rain?.dk ? `\n${RAIN_TEXT[rain.tur]}; ${rain.dk} dk erken çıkman için hesaba kattım.` : "";
   if (p.bus) {
     const leave = p.leaveMs <= nowMs ? "Hemen çık" : `${hhmm(p.leaveMs)}'de çık`;
-    return `🚌 <b>${leave}</b>, ${esc(p.bus.code)} numaraya ${hhmm(p.boardMs)}'de bin, ${hhmm(p.arriveMs)}'de kampüstesin (${eventText(event)})`;
+    return `🚌 <b>${leave}</b>, ${esc(p.bus.code)} numaraya ${hhmm(p.boardMs)}'de bin, ${hhmm(p.arriveMs)}'de kampüstesin (${eventText(event)})${note}`;
   }
   const next = p.next ? ` Sıradaki ${esc(p.next.code)}, ${p.next.min} dakika sonra durakta.` : "";
-  if (p.latestLeaveMs < nowMs) return `🚌 ${eventText(event)} için otobüsle zamanında varmak zor: en geç ${hhmm(p.latestLeaveMs)}'de çıkman gerekiyordu.${next}`;
-  return `🚌 ${eventText(event)} için en geç ${hhmm(p.latestLeaveMs)}'de çıkmalısın. Yetişen otobüs henüz yola çıkmadı.${next}`;
+  if (p.latestLeaveMs < nowMs) return `🚌 ${eventText(event)} için otobüsle zamanında varmak zor: en geç ${hhmm(p.latestLeaveMs)}'de çıkman gerekiyordu.${next}${note}`;
+  return `🚌 ${eventText(event)} için en geç ${hhmm(p.latestLeaveMs)}'de çıkmalısın. Yetişen otobüs henüz yola çıkmadı.${next}${note}`;
 }
 
 // Bugünün etkinlikleri, dünya modelinden (yalnız fitness ve devamsızlık: list yok, büyük JSON yok). Bugün için
@@ -113,7 +119,8 @@ export async function checkCikis(ctx) {
   const event = all.find((e) => e.startMs > ctx.now);
   if (!event) return { skipped: "etkinlik yok" };
   const pay = Number.isFinite(cfg.pay) ? cfg.pay : DEFAULT_PAY;
-  if (event.startMs - ctx.now > (cfg.yurume + cfg.yol + pay + WINDOW_EXTRA) * MIN) return { skipped: "erken" };
+  // Kapı azami yağış payını gözetir: yağış payı çıkışı en çok bu kadar öne çeker, hava özeti ancak kapıdan sonra okunur
+  if (event.startMs - ctx.now > (cfg.yurume + cfg.yol + pay + RAIN_PAD_MAX + WINDOW_EXTRA) * MIN) return { skipped: "erken" };
   const sentKey = `${SENT_PREFIX}${event.startMs}`;
   if (await ctx.kv.get(sentKey)) return { skipped: "gönderildi" };
   // Neredesin: kestirme (2 saat duran varış anları) okul diyorsa ya da kestirme yokken bugünkü ders/fitness kampüs
@@ -122,9 +129,10 @@ export async function checkCikis(ctx) {
   const w = await world({ parca: ["fitness", "devam", "konum"] });
   if (w.eksik.includes("konum")) return { skipped: "konum okunamadı" };
   if (w.yer.nerede === "okul") return { skipped: w.yer.kaynak === "kestirme" ? "okulda" : "kampüste" };
-  const p = plan(cfg, event, await fetchArrivals(ctx, cfg.durak), ctx.now);
+  const rain = await rainPad(ctx.kv, ctx.now, event.startMs);
+  const p = plan(cfg, event, await fetchArrivals(ctx, cfg.durak), ctx.now, rain.dk);
   if (!p.bus || p.leaveMs - ctx.now > NOTIFY_MIN * MIN) return { skipped: "bekliyor" };
-  if ((await ctx.send(planText(p, event, ctx.now))) === false) return { skipped: "gönderilemedi" };
+  if ((await ctx.send(planText(p, event, ctx.now, rain))) === false) return { skipped: "gönderilemedi" };
   await ctx.kv.put(sentKey, "1", { expirationTtl: SENT_TTL });
   return { sent: true };
 }
@@ -199,5 +207,7 @@ export async function cmdCikis(args, ctx) {
     console.error("çıkış: gelişler okunamadı", err?.message);
     return "Kayseri Ulaşım'a şu an ulaşamadım, birazdan yeniden dener misin?";
   }
-  return planText(plan(cfg, event, arrivals, ctx.now), event, ctx.now);
+  // Otomatik uyarıyla aynı hesap: yağış payı elle sorulan /cikis'e de uygulanır
+  const rain = await rainPad(ctx.kv, ctx.now, event.startMs);
+  return planText(plan(cfg, event, arrivals, ctx.now, rain.dk), event, ctx.now, rain);
 }
