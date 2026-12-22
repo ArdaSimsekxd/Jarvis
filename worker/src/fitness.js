@@ -197,19 +197,28 @@ export function fitnessRequest(message, now) {
   return { args, label, days, confirm: !numeric };
 }
 
+// Ham kayıttan (JSON.parse sonucu) düzenli durum; kural listesi yoksa boş durum. null: kayıt bozuk.
+function normalize(s) {
+  if (!s || !Array.isArray(s.rules)) return null;
+  const site = s.site && Array.isArray(s.site.list) ? s.site : null;
+  return { rules: s.rules, slots: s.slots ?? {}, accessoryId: s.accessoryId ?? null, site, syncNext: s.syncNext ?? 0, lastCancel: s.lastCancel };
+}
+// site: sitede en son okunan randevular { at, list: [{ ref, startMs, endMs }] }; syncNext: sonraki okuma
+const emptyState = () => ({ rules: [], slots: {}, accessoryId: null, site: null, syncNext: 0 });
+
+// loadState ile aynı sonuç, okunmuş ham kayıttan (dünya modeli kaydı bir kez okur)
+export const fitnessState = (s) => normalize(s) ?? emptyState();
+
 export async function loadState(kv, strict = false) {
   try {
     const s = JSON.parse((await kv.get(STATE_KEY)) ?? "null");
-    if (s && Array.isArray(s.rules)) {
-      const site = s.site && Array.isArray(s.site.list) ? s.site : null;
-      return { rules: s.rules, slots: s.slots ?? {}, accessoryId: s.accessoryId ?? null, site, syncNext: s.syncNext ?? 0, lastCancel: s.lastCancel };
-    }
+    const state = normalize(s);
+    if (state) return state;
     if (strict && s !== null) throw new Error("Fitness kaydı okunamadı");
   } catch (err) {
     if (strict) throw err;
   }
-  // site: sitede en son okunan randevular { at, list: [{ ref, startMs, endMs }] }; syncNext: sonraki okuma
-  return { rules: [], slots: {}, accessoryId: null, site: null, syncNext: 0 };
+  return emptyState();
 }
 
 // Önümüzdeki alınmış randevular. Site okunduysa sitedeki liste (siteden elle alınanlar dahil, manual: true),

@@ -7,12 +7,12 @@ import { SCHOOL_DAY_KEY } from "./devam.js";
 import { personaOn } from "./brain.js";
 import { fitnessBookings, loadState } from "./fitness.js";
 import { DAY_FROM, currentText, daySummary, fetchForecast, markMorningSent, weatherAlerts } from "./hava.js";
-import { WEEKDAYS, dateKey, esc, plain, sameKey, trParts, trToMs } from "./logic.js";
+import { LAST_PREFIX, WEEKDAYS, dateKey, esc, plain, sameKey, trParts, trToMs } from "./logic.js";
 import { lessonDays, lessonsFor, menuItems, newKey } from "./panel.js";
 import { goodbyeReply, isGoodbye, speakable, spoken } from "./ses.js";
 
 export const KESTIRME_KEY = "kestirme:key";
-export const LAST_PREFIX = "kestirme:son:";
+export { LAST_PREFIX };   // logic.js'te (dünya modeli kestirme.js'i içe aktaramaz: panel.js döngüsü)
 export const COOLDOWN_S = 2 * 60 * 60;   // aynı tetikleyici bu sürede bir kez yazar (birden çok alarm, konumdaki oynamalar)
 export const EVENTS = ["uyandim", "okul", "ev"];
 const GATHER_MS = 9000;                  // kestirme cevabı bekler; yavaş kalan kaynak atlanır

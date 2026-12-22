@@ -5,8 +5,7 @@
 
 import { LINE_CODE, fetchArrivals, findStop, loadStops } from "./bus.js";
 import { fitnessBookings, loadState } from "./fitness.js";
-import { LAST_PREFIX } from "./kestirme.js";
-import { dateKey, esc, isQuiet, lessonsFor, plain, trParts } from "./logic.js";
+import { CAMPUS_HOURS, LAST_PREFIX, dateKey, esc, isQuiet, lessonsFor, onCampus, plain, trParts } from "./logic.js";
 import { loadDevam } from "./devam.js";
 
 export const CIKIS_KEY = "cikis";            // { durak, durakAd, hatlar: [kod], yurume, yol, pay, acik }
@@ -15,7 +14,6 @@ const SENT_TTL = 24 * 3600;
 export const DEFAULT_PAY = 5;                // derse bu kadar dakika önce varılır
 export const WINDOW_EXTRA = 45;              // etkinliğe yürüme + yol + pay + bu kadar dakika kalmadan istek atılmaz
 export const NOTIFY_MIN = 10;                // çıkışa bu kadar dakika (ya da daha az) kalınca uyarı gider
-export const CAMPUS_HOURS = 3;               // bugün bundan yakın zamanda biten ya da süren etkinlik varsa zaten kampüstesin
 const MIN = 60 * 1000;
 
 export const CIKIS_HELP = [
@@ -62,10 +60,7 @@ export function todayEvents(schedule, fitness, nowMs) {
   return [...lessons, ...fit].sort((a, b) => a.startMs - b.startMs);
 }
 
-// Bugün son CAMPUS_HOURS içinde biten ya da şu an süren bir etkinlik varsa kullanıcı büyük ihtimalle kampüstedir.
-export function onCampus(events, nowMs) {
-  return events.some((e) => e.startMs <= nowMs && e.endMs > nowMs - CAMPUS_HOURS * 3600 * 1000);
-}
+export { CAMPUS_HOURS, onCampus };   // logic.js'te: dünya modeli de kullanır ve cikis.js'i (kestirme, panel döngüsü) içe aktaramaz
 
 // Etkinliğe yetişen en geç otobüs. arrivals: parseArrivals çıktısı (min: durağa kaç dakikada gelir).
 // Dönen: { bus: { code, min }, leaveMs, boardMs, arriveMs } ya da uygun otobüs yoksa { bus: null, latestLeaveMs, next }.

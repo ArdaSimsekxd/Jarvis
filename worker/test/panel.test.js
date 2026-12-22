@@ -2363,3 +2363,31 @@ test("panel harcama sayfası: gizlenen form ve bütçe alanı CSS'te gerçekten 
     assert.ok(PANEL_HTML.includes(`${sel} { display: none; }`), sel);
   }
 });
+
+test("panel verisi dünya modelinden: ödev önbelleği ve Canvas yedeği yok, her anahtar bir kez", async () => {
+  const { ctx } = dersCtx();
+  const gets = [], cacheNames = [];
+  const base = ctx.kv.get.bind(ctx.kv);
+  ctx.kv.get = async (k) => { gets.push(k); return base(k); };
+  ctx.cache = { get: async (n) => { cacheNames.push(n); return null; }, put: async () => {} };
+  ctx.homework = ctx.homeworkSnapshot = () => assert.fail("panel Canvas yedeği açmamalı");
+  const data = await buildPanel(ctx, { ...SRC, reminders: async () => [{ key: "rem:1", at: ctx.now + H, text: "Not" }] });
+  assert.deepEqual(cacheNames, ["data"], "ödev önbelleği (canvas/homework) dünya için okunmaz");
+  assert.deepEqual(gets.filter((k, i) => gets.indexOf(k) !== i), []);
+  assert.equal(data.exams.length, 1);
+  assert.deepEqual(data.reminders.map((r) => r.text), ["Not"], "hatırlatmalar src'den");
+});
+
+test("panel: okunamayan ya da bozuk devamsızlık kaydı hak göstermez, panel açılır", async () => {
+  for (const bad of ["{bozuk", JSON.stringify({ courses: [] })]) {
+    const { ctx } = dersCtx();
+    ctx.kv.values.set("devam", bad);
+    const data = await buildPanel({ ...ctx, cache: null }, SRC);
+    assert.deepEqual(data.devam, {});
+    assert.equal(data.exams.length, 1);
+  }
+  const { ctx } = dersCtx();
+  const base = ctx.kv.get.bind(ctx.kv);
+  ctx.kv.get = async (k) => { if (k === "devam") throw new Error("kv"); return base(k); };
+  assert.deepEqual((await buildPanel({ ...ctx, cache: null }, SRC)).devam, {});
+});

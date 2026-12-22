@@ -5,7 +5,7 @@
 // Normal cümleyle istenen işlerin ve okunan bilgilerin sonucunu da sohbet modeli konuşma diliyle anlatır (speakResults):
 // kullanıcı karşısında bir insan görür, komut listesi ya da komut önerisi görmez.
 import { loadItems } from "./aklimda.js";
-import { WEEKDAYS, dateKey, esc, fmtDateTime, trParts } from "./logic.js";
+import { HOMEWORK_CACHE, WEEKDAYS, dateKey, esc, fmtDateTime, knownHomework, trParts } from "./logic.js";
 import { loadMemory, matchNotes, noteData } from "./memory.js";
 import { lessonDays } from "./panel.js";
 import { profileText } from "./tanima.js";
@@ -94,17 +94,8 @@ export function resultPrompt(nowMs, persona = "", voice = false) {
 
 const lessonText = (x) => `${x.start} ${x.code}${x.name ? ` ${x.name}` : ""}${x.room ? ` (${x.room})` : ""}`;
 
-// Canvas'tan en son okunan bekleyen ödevlerin önbellekteki adı (index.js keepHomework yazar)
-export const HOMEWORK_CACHE = "homework";
-
-// Bilinen bekleyen ödevler: panelin 10 dakikalık önbelleği ya da Jarvis'in Canvas'tan en son okuduğu liste
-export async function knownHomework(ctx) {
-  for (const name of ["canvas", HOMEWORK_CACHE]) {
-    const hit = await ctx.cache.get(name).catch(() => null);
-    if (hit?.ok && Array.isArray(hit.homework)) return hit;
-  }
-  return null;
-}
+// Ödev önbelleği logic.js'te: dünya modeli de okur ve sohbet.js'i (panel.js üzerinden döngü) içe aktaramaz
+export { HOMEWORK_CACHE, knownHomework };
 
 // Kullanıcının kısa bağlamı. Yalnızca hazır veriler okunur (KV ve önbellek); Canvas'a istek atılmaz.
 export async function aboutUser(ctx, message) {

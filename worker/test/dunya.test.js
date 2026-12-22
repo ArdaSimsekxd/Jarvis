@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { freeBlocks, readWorld, worldReader, worldState, worldSummary } from "../src/dunya.js";
 import { DEVAM_KEY } from "../src/devam.js";
 import { cmdDurum } from "../src/durum.js";
-import { STATE_KEY } from "../src/fitness.js";
+import { STATE_KEY, loadState } from "../src/fitness.js";
 import { agendaEvents, studyWindow } from "../src/gunum.js";
 import { BUTCE_KEY } from "../src/harcama.js";
 import { snapshot } from "../src/inisiyatif.js";
@@ -198,4 +198,21 @@ test("dünya: kaynak ham ve geniş pencerede, worldState 48 saate süzer", async
   assert.ok(!w.siradaki.some((e) => e.tur === "odeme"));
   assert.deepEqual(w.kaynak.notes, NOTES);
   assert.equal(w.kaynak.reminders.length, 3);
+});
+
+test("dünya: fitState loadState ile aynı, odev: false ödevi okumaz ve eksik saymaz", async () => {
+  const raws = [null, "{bozuk", "[]", JSON.stringify({ site: { at: NOW, list: FITNESS } }), JSON.stringify({ rules: [{ day: 1 }], slots: { a: { ref: 1 } }, site: { at: NOW, list: "x" } }),
+    JSON.stringify({ rules: [], site: { at: NOW, list: FITNESS }, accessoryId: 3, syncNext: 9 })];
+  for (const raw of raws) {
+    const kv = { get: async (k) => (k === STATE_KEY ? raw : null), list: async () => ({ keys: [], list_complete: true }) };
+    const w = await readWorld({ now: NOW, kv, schedule: SCHEDULE, reminders: { pending: async () => [] } }, { odev: false });
+    assert.deepEqual(w.kaynak.fitState, await loadState(kv), String(raw));
+    assert.equal(w.kaynak.odev, null);
+    assert.ok(!w.eksik.includes("ödevler"));
+  }
+  const { ctx, cached } = world();
+  const read = worldReader(ctx);
+  await read({ odev: false });
+  assert.deepEqual(cached, []);
+  assert.notEqual(await read({ odev: false }), await read());
 });
