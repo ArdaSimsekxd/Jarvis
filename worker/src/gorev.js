@@ -36,14 +36,19 @@ export const GOREV_HELP = [
 const clean = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
 const tooLong = (s) => Array.from(s).length > MAX_TEXT;
 
-// strict: okunamaz ya da bozuksa hata fırlatır (dünya modeli bunu "eksik" sayar); komut boş başlar
+// strict: okunamaz ya da bozuksa (tek bir görev ya da adım bile) hata fırlatır; dünya modeli bunu "eksik" sayar, komut
+// hiçbir şey yazmaz. Yazan her yol strict okur: boş sanılan kayıt üstüne yazmak bütün görevleri silerdi.
+// strict değilse (yalnız okuyan sohbet bağlamı) bozuk kayıtlar atlanır, okunamazsa boş döner.
 export async function loadTasks(kv, strict = false) {
   try {
     const s = JSON.parse((await kv.get(GOREV_KEY)) ?? "null");
     if (s && Array.isArray(s.items)) {
       const items = s.items.filter((x) => x && Number.isInteger(x.id) && typeof x.hedef === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x.son ?? ""))
         .map((x) => ({ ...x, adimlar: Array.isArray(x.adimlar) ? x.adimlar.filter((a) => a && Number.isInteger(a.n) && typeof a.metin === "string") : [] }));
-      return { next: Number(s.next) || Math.max(0, ...items.map((x) => x.id)) + 1, items };
+      const dropped = items.length !== s.items.length || items.some((x, i) => x.adimlar.length !== (s.items[i].adimlar ?? []).length);
+      if (dropped && strict) throw new Error("görev kaydı bozuk");
+      // next hiçbir zaman var olan bir numaranın altına inmez: numaralar yeniden kullanılmaz
+      return { next: Math.max(Number(s.next) || 0, Math.max(0, ...items.map((x) => x.id)) + 1), items };
     }
     if (s !== null && strict) throw new Error("görev kaydı bozuk");
   } catch (err) {
@@ -54,6 +59,7 @@ export async function loadTasks(kv, strict = false) {
 const save = (kv, s) => kv.put(GOREV_KEY, JSON.stringify(s));
 
 export const openTasks = (s) => s.items.filter((x) => !x.bitti);
+export const READ_FAIL = "Görev kaydını şu an okuyamadım; hiçbir şeyi değiştirmedim. Biraz sonra yeniden dener misin?";
 const find = (s, word) => (/^\d+$/.test(word ?? "") ? s.items.find((x) => x.id === Number(word)) : null);
 
 // "05.01" ya da "cuma" -> "YYYY-AA-GG"; bugünden önce ya da bir yıldan uzaksa null
@@ -119,7 +125,8 @@ export async function cmdGorev(args, ctx) {
   const raw = clean(args);
   const [first0, ...rest] = raw.split(" ");
   const first = plain(first0 ?? "");
-  const s = await loadTasks(ctx.kv);
+  let s;
+  try { s = await loadTasks(ctx.kv, true); } catch { return READ_FAIL; }   // boş sanıp üstüne yazmasın
   if (!first) return listText(s, ctx.now);
   if (["yardim", "help", "?"].includes(first)) return GOREV_HELP;
   if (/^\d+$/.test(first) && !rest.length) {
@@ -419,9 +426,11 @@ async function remindStep(ctx, s, x, step, words) {
     if (list.length >= (ctx.reminders.max ?? 100)) return "Bekleyen hatırlatma sınırı dolu. Önce /hatirlatmalar ile bakıp birkaçını sil.";
     await ctx.reminders.add(at, text, stepRef(x, step));
   }
+  // Saat değiştiyse adımın eski hatırlatması kalkar (yenisi kurulduktan sonra: kurulamazsa eskisi durur)
+  const gone = step.hat && step.hat !== at ? await dropStepReminders(ctx, x, [step], at) : "";
   step.hat = at;
   await save(ctx.kv, s);
-  return exists ? `✅ ${when} için bu hatırlatma zaten kurulu:\n${esc(text)}` : `✅ Tamam, ${when} için hatırlatacağım:\n${esc(text)}`;
+  return (exists ? `✅ ${when} için bu hatırlatma zaten kurulu:\n${esc(text)}` : `✅ Tamam, ${when} için hatırlatacağım:\n${esc(text)}`) + (gone ? `\n${gone}`.trimEnd() : "");
 }
 
 // ---------- takip, kaydırma ve temizlik (4. aşama) ----------
@@ -431,7 +440,8 @@ export const stepRef = (x, a) => `gorev:${x.id}:${a.n}`;
 
 // Adımlara kurulmuş, zamanı gelmemiş hatırlatmaları siler (bitti, sil, kaydırma). ev bağıyla, bağı olmayan eski kayıtları
 // adımın hat anı ve metniyle bulur. Yalnız hat'ı olan adım varken tek bir liste okunur. Dönen: yanıta eklenecek satır ya da "".
-export async function dropStepReminders(ctx, x, steps) {
+// keepAt: bu andaki hatırlatma kalır (saat değişirken yeni kurulan)
+export async function dropStepReminders(ctx, x, steps, keepAt = null) {
   const due = steps.filter((a) => a.hat);
   if (!due.length) return "";
   const future = due.filter((a) => a.hat > ctx.now).map((a) => ({ a, hat: a.hat }));
@@ -443,7 +453,7 @@ export async function dropStepReminders(ctx, x, steps) {
   const gone = [];
   for (const { a, hat } of future) {
     const text = same(`🎯 ${stepTitle(x, a)}`);
-    for (const r of list.filter((r) => r.ev === stepRef(x, a) || (r.at === hat && same(r.text) === text))) {
+    for (const r of list.filter((r) => r.at !== keepAt && (r.ev === stepRef(x, a) || (r.at === hat && same(r.text) === text)))) {
       await ctx.kv.delete(r.key);
       gone.push(r.at);
     }

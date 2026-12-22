@@ -3,7 +3,7 @@
 // Dönen: { args } (/gorev argümanı), { reply } (gönderilecek metin, hiçbir şey yazılmadı) ya da null (eşleşmedi:
 // mesaj sohbete ve planlayıcıya gider). İçinde "görev" ya da "adım" geçmeyen cümle yalnız tek bir açık görev ya da
 // adımla eşleşirse işlenir; eşleşmezse ya da birden çok adaya uyarsa null döner, mesaj yutulmaz.
-import { deadline, loadTasks, openTasks } from "./gorev.js";
+import { READ_FAIL, deadline, loadTasks, openTasks } from "./gorev.js";
 import { PENDING_KEY, esc, listNumber, plain, stems } from "./logic.js";
 
 const CLOSE_TTL = 600;
@@ -86,7 +86,8 @@ export async function taskRequest(text, ctx) {
   // Okuma: liste
   if (/^(?:acik )?gorev(?:ler|lerim)(?: (?:neler|ne durumda|nasil gidiyor|listesi))?$/.test(s) || /^gorevlerimi (?:goster|listele)$/.test(s)) return { args: "" };
 
-  const s0 = await loadTasks(ctx.kv);
+  let s0;
+  try { s0 = await loadTasks(ctx.kv, true); } catch { return kw ? { reply: READ_FAIL } : null; }   // görev sözü yoksa planlayıcıya geçer
   const open = openTasks(s0).sort((a, b) => a.son.localeCompare(b.son) || a.id - b.id);
   if (!open.length && !kw) return null;
   const last = pw.at(-1);
