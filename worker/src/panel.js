@@ -22,6 +22,7 @@ import { countdownText, examAt, examLabel, upcomingExams } from "./sinav.js";
 import { ICON_180, ICON_512 } from "./app_icons.js";
 import { CLOUD_VOICES, MAX_SPOKEN, sayText } from "./ses.js";
 
+const taskReminder = (r) => String(r.ev).startsWith("gorev:");
 export const PANEL_KEY = "panel:key";
 export const WAKE_KEY = "wake:model";   // Eğitilmiş uyandırma modeli; Jarvis yalnız okur, yazmaz
 // Panel (telefondaki uygulama ve bilgisayardaki sayfa) wrangler.toml'daki PANEL = "kapali" satırıyla kapatılır;
@@ -96,7 +97,8 @@ export function upcomingItems({ notes = [], reminders = [], fitness = [], paymen
     items.push({ kind: "tarih", id: n.id, at: trToMs(y, m, d, 12, 0), allDay: true, text: String(n.text ?? "").replace(/\. Kaynak: [\s\S]*$/, "").slice(0, 160) });
   }
   for (const r of reminders) {
-    if (r.at >= nowMs && !r.ev) items.push({ kind: "hatirlatma", key: r.key, at: r.at, text: String(r.text ?? "").slice(0, 160) });
+    // ev: tarih notunun hatırlatması (not satırı zaten gösterilir); "gorev:…" bağı kullanıcının kurduğu adım hatırlatmasıdır
+    if (r.at >= nowMs && (!r.ev || taskReminder(r))) items.push({ kind: "hatirlatma", key: r.key, at: r.at, text: String(r.text ?? "").slice(0, 160) });
   }
   for (const s of fitness) items.push({ kind: "fitness", date: s.date, at: s.startMs, text: `Fitness ${s.start}–${s.end}` });
   for (const x of payments) {   // gecikmiş ödeme bugünün satırında
@@ -113,7 +115,7 @@ export function reminderItems(reminders = [], nowMs) {
     .filter((r) => r.at >= nowMs - 60 * 1000)
     .sort((a, b) => a.at - b.at)
     .slice(0, 25)
-    .map((r) => ({ key: r.key, at: r.at, text: String(r.text ?? "").slice(0, 200), auto: Boolean(r.ev) }));
+    .map((r) => ({ key: r.key, at: r.at, text: String(r.text ?? "").slice(0, 200), auto: Boolean(r.ev) && !taskReminder(r) }));
 }
 
 // ---------- ilgilenmediğin mailler ----------

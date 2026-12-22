@@ -4,13 +4,15 @@
 // Metinler düz yazıdır; HTML'e koyan çağıran esc() ile kaçırır.
 import { dayHours, standing } from "./devam.js";
 import { budgetPressure, fmtTl, pressureText } from "./harcama.js";
+import { stepMinutes } from "./gorev.js";
 import { dateKey, esc, isQuiet, lessonsFor, trParts, trToMs } from "./logic.js";
 
 const MIN = 60 * 1000, HOUR = 60 * MIN;
 export const EVENING = [18, 22];         // sınav hazırlığı için bakılan akşam saatleri
 export const STUDY_MIN = 45;             // boş blok sayılan en kısa süre (freeBlocks ile aynı)
 export const BUDGET_PCT = 90;            // ödeme öncesi bütçe eşiği
-const ORDER = { devam_son: 1, sinav_hazirlik: 2, odeme_butce: 3 };
+const ORDER = { devam_son: 1, sinav_hazirlik: 2, gorev_gecikme: 3, odeme_butce: 4 };
+export const SHIFT_LIMIT = 2;           // bu kadar kez kayan adım gecikme sayılır
 
 // Bugün girilmezse devamsızlık sınırı aşılacak dersler: kalan hak bugünkü ders saatinden az. Bugün zaten "girmedim"
 // denmişse ya da sınır zaten aşıldıysa kural susar (Günüm'ün devamsızlık satırı onu söyler).
@@ -61,10 +63,32 @@ function paymentBudget(world, nowMs) {
   });
 }
 
+// Görev gecikmesi: son günü 3 gün içindeki açık görevde kalan adımların süresi (süresiz 45 dk) son güne kadarki boş
+// vakti aşıyor (gorevBos: readWorld hesaplar; boş vakit bilinmiyorsa yoktur ve bu kısım susar) ya da bir adım iki ya da
+// daha çok kez kaydı. Görev kaydı okunamazsa susar. ref: görev id'si ya da "id:adım".
+function taskDelay(world) {
+  if (world.eksik.includes("görevler")) return [];
+  const out = [];
+  for (const x of world.kaynak?.gorevler ?? []) {
+    const open = x.adimlar.filter((a) => !a.bitti);
+    const free = world.gorevBos?.[x.id];
+    const need = open.reduce((n, a) => n + stepMinutes(a), 0);
+    if (Number.isFinite(free) && open.length && need > free) {
+      const [, m, d] = x.son.split("-");
+      out.push({ tur: "gorev_gecikme", ref: String(x.id),
+        metin: `${x.hedef}: son güne (${d}.${m}) kadar ${open.length} adım ~${need} dk, boş vaktin ~${free} dk.` });
+    }
+    for (const a of open.filter((a) => (a.kayma ?? 0) >= SHIFT_LIMIT)) {
+      out.push({ tur: "gorev_gecikme", ref: `${x.id}:${a.n}`, metin: `${x.hedef}: «${a.metin}» ${a.kayma} kez ertelendi.` });
+    }
+  }
+  return out;
+}
+
 // Bütün riskler öncelik sırasıyla: { tur, ref, metin }
 export function risks(world, schedule, nowMs) {
   if (!world) return [];
-  return [...lastChance(world, schedule ?? {}, nowMs), ...examPrep(world, nowMs), ...paymentBudget(world, nowMs)]
+  return [...lastChance(world, schedule ?? {}, nowMs), ...examPrep(world, nowMs), ...taskDelay(world), ...paymentBudget(world, nowMs)]
     .sort((a, b) => ORDER[a.tur] - ORDER[b.tur]);
 }
 
@@ -77,6 +101,7 @@ const RISK_TTL = 2 * 24 * 3600;
 export const DELIVERY = {
   devam_son: { from: 7 * 60, to: 12 * 60, parca: ["devam"], kaynak: ["devamsızlık"] },
   sinav_hazirlik: { from: 16 * 60 + 30, to: 18 * 60, parca: ["hafiza", "fitness", "hatirlatma", "odev"], kaynak: ["hafıza", "hatırlatmalar", "fitness"] },
+  gorev_gecikme: { from: 16 * 60 + 30, to: 18 * 60, parca: ["hafiza", "fitness", "hatirlatma", "odev", "gorev"], kaynak: ["görevler", "hafıza", "hatırlatmalar", "fitness"] },
 };
 
 export const riskKey = (day, tur) => `${RISK_PREFIX}${day}:${tur}`;
@@ -104,7 +129,7 @@ export async function checkRisks(ctx, remember = null) {
   for (const [tur, w] of open) {
     const state = await world({ parca: w.parca });
     if (w.kaynak.some((n) => state.eksik.includes(n))) continue;   // bilinmiyor: susup sonra yeniden bak
-    if (tur === "sinav_hazirlik" && state.bos == null) continue;
+    if (tur !== "devam_son" && state.bos == null) continue;   // boş vakit bilinmiyor: sonra yeniden bak
     checked.push(tur);
     found.push(...risks(state, ctx.schedule, ctx.now).filter((r) => r.tur === tur && (tur !== "devam_son" || ahead.has(r.ref))));
   }

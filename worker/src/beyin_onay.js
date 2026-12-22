@@ -53,7 +53,7 @@ async function completeTime(message, ctx, run, draft) {
 // Onay bekleyen bir iş varsa ve mesaj "evet"/"hayır" ise sonucu döndürür; yoksa null (mesaj normal işlenir).
 export async function resolvePending(message, ctx, run, moveOnly = false) {
   const pending = await readJson(ctx.kv, PENDING_KEY);
-  if (moveOnly && !pending?.move && !pending?.yoklama && !pending?.odeme && !pending?.gorev && !pending?.reminder && pending?.command !== "yedek" && pending?.command !== "gorev") return null;   // AI yokken de: randevu taşıma, yoklama, ödeme, görev planı ve adım hatırlatması, tek hatırlatma silme (/sil) ve yedek onayı
+  if (moveOnly && !pending?.move && !pending?.yoklama && !pending?.odeme && !pending?.gorev && !pending?.gorev_takip && !pending?.reminder && pending?.command !== "yedek" && pending?.command !== "gorev") return null;   // AI yokken de: randevu taşıma, yoklama, ödeme, görev planı ve adım hatırlatması, tek hatırlatma silme (/sil) ve yedek onayı
   if (!pending) return null;
   if (pending.timeDraft) return completeTime(message, ctx, run, pending.timeDraft);
   await ctx.kv.delete(PENDING_KEY);   // başka bir şey yazıldıysa da bekleyen iş düşer
@@ -72,6 +72,19 @@ export async function resolvePending(message, ctx, run, moveOnly = false) {
     const { id, ay } = pending.odeme;
     if (/^(?:odedim|evet|odendi|evet odedim)$/.test(s)) return run({ command: "odeme", args: `odedim ${id} ${ay}` });
     if (/^(?:hayir|odemedim|henuz odemedim|daha odemedim|hayir odemedim)$/.test(s)) return "Tamam, ödenmedi olarak kaldı; ödeyince <b>/odeme odedim</b> yazabilirsin.";
+    return null;
+  }
+  if (pending.gorev_takip) {
+    // Akşam görev sorusu: "evet" bugünkü adımları bitti işaretler, "hayır" boş vakte kaydırır (yapay zekâsız da)
+    const s = plain(message).replace(/[.!?]+$/, "").trim();
+    const refs = (pending.gorev_takip.refs ?? []).filter((r) => Array.isArray(r) && r.every(Number.isInteger));
+    const each = async (verb) => {   // sırayla: hepsi aynı görev kaydını yazar
+      const out = [];
+      for (const [id, n] of refs) out.push(await run({ command: "gorev", args: `${verb} ${id} ${n}` }));
+      return out.join("\n\n");
+    };
+    if (/^(?:evet|bitirdim|bitti|hepsi bitti|tamam)$/.test(s)) return each("tamam");
+    if (/^(?:hayir|bitirmedim|bitmedi|kaydir|ertele)$/.test(s)) return each("kaydir");
     return null;
   }
   if (pending.gorev) {
