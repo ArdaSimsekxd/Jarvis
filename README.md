@@ -133,10 +133,11 @@ Güvenlik:
 
 **Dosya getir:** "bilgisayardan devre raporunu getir" ya da `/pc getir devre raporu` yaz. Program Masaüstü, Belgeler, İndirilenler, OneDrive ve Resimler klasörlerinde adı söylediğine en çok benzeyen dosyayı bulur (yazım hatası ve eksik ek sorun değil) ve Telegram'a dosya olarak gönderir. Birkaç dosya benziyorsa liste gelir, `/pc getir 2` ile seçersin. En fazla 45 MB.
 
-**Jarvis'in eli (`/el`):** Fiyat takibi ve karşılaştırmalı arama, bilgisayarında çalışan ayrı bir projeyle yapılır: [jarvis-el](https://github.com/ArdaSimsekxd/jarvis-el). "https://… 1500 TL altına düşünce haber ver" ya da "Kayseri'den İstanbul'a cuma otobüs bileti bul" da yazabilirsin.
-- Kurulum: jarvis-el'i kullanıcı klasörüne (`%USERPROFILE%\jarvis-el`) kur, sonra `/pc bağla` ile gelen dosyayı yeniden aç (ajanın 8. sürümü gerekir).
-- Fiyatlara 6 saatte bir, yalnız bilgisayar açıkken bakılır.
-- Yalnızca okur: satın almaz, form göndermez, hesabına girmez. CAPTCHA ya da bot engeli çıkarsa aşmaya çalışmadan durur, ekran görüntüsünü ve bağlantıyı sana bırakır.
+**Jarvis'in eli (`/el`):** Fiyat takibi, karşılaştırmalı arama ve form doldurma, bilgisayarında çalışan ayrı bir projeyle yapılır: [jarvis-el](https://github.com/ArdaSimsekxd/jarvis-el). "https://… 1500 TL altına düşünce haber ver" ya da "Kayseri'den İstanbul'a cuma otobüs bileti bul" da yazabilirsin.
+- Kurulum: jarvis-el'i kullanıcı klasörüne (`%USERPROFILE%\jarvis-el`) kur, sonra `/pc bağla` ile gelen dosyayı yeniden aç (ajanın 9. sürümü gerekir).
+- Fiyatlara 6 saatte bir, yalnız bilgisayar açıkken bakılır. Önceki ve görülen en düşük fiyat da yazılır; sayfa üç kez üst üste okunamazsa haber gelir.
+- Form: `/el form` yaz, bağlantıyı ve her satıra bir alanı ekle (`Ad Soyad: …`), sonuna `düğme: Randevu Al` koy. Jarvis doldurur, son düğmede durur, ekran görüntüsü ve tek kullanımlık kod gönderir. Kod 10 dakika geçerlidir; "evet" onay sayılmaz.
+- Onaysız hiçbir şey göndermez. Ödeme, giriş, şifre, kart ve kimlik numarası isteyen sayfaları onay versen de sana bırakır; bunları mesaja da yazma. CAPTCHA ya da bot engeli çıkarsa aşmaya çalışmadan durur, ekran görüntüsünü ve bağlantıyı sana bırakır.
 
 **Kayıp/çalıntı modu:** Bilgisayar kaybolur ya da çalınırsa Telegram'a `/pc kayıp` yaz (ya da "laptopum çalındı"). Bilgisayar bağlıysa hemen, kapalıysa açılıp internete bağlandığı anda Jarvis sırayla ekran görüntüsü ve kamera fotoğrafı gönderir, konumu yazar ve bilgisayarı kilitler. Bilgisayar açık kaldıkça bunu 15 dakikada bir tekrarlar; metin raporu Jarvis’e, dosyalar ve görüntüler Telegram’a gelir. Bulununca `/pc bulundu`. Yalnızca nerede olduğunu görmek için `/pc konum`, kameradan tek fotoğraf için `/pc kamera`.
 - Konum iki yerden gelir: Windows'un konumu (Wi-Fi ağlarına göre, genelde birkaç yüz metre içinde) ve internet bağlantısının IP adresine göre şehir. Ayrıca bağlı olduğu Wi-Fi ağının adı yazılır.
@@ -296,7 +297,7 @@ Telegram'da Jarvis botuna yazılır:
 | `/hatalar` | “Yanlış anladın” dediğinde önceki soru ve yanıt kaydedilir. En yeni kayıt 1 numaradır. |
 | `/hatalar öğret 1 /dersler yarın` | Aynı soruyu tekrar sorduğunda yarının derslerini doğrudan getirir. |
 | `/hatalar unut 1` | Eşleşmeyi kaldırır. `/hatalar sil` tüm hata kayıtlarını ve eşleşmeleri siler. |
-| `/el takip https://… 1500` | Jarvis'in eli: fiyat hedefin altına inince ekran görüntüsüyle haber verir. `/el ara kablosuz kulaklık` ve `/el bilet kayseri istanbul cuma otobüs` (ya da uçak) birkaç kaynaktan üç seçenek ve bağlantı getirir. `/el liste`, `/el kontrol 2`, `/el devam 2`, `/el sil 2` |
+| `/el takip https://… 1500` | Jarvis'in eli: fiyat hedefin altına inince ekran görüntüsüyle haber verir. `/el ara kablosuz kulaklık` ve `/el bilet kayseri istanbul cuma otobüs` (ya da uçak) birkaç kaynaktan üç seçenek ve bağlantı getirir; İstanbul otobüslerinde iki yakaya da bakar. `/el form …` bir formu doldurur ve son düğmede onayını bekler (`/el onay 123456`, `/el vazgec`). `/el liste`, `/el kontrol 2`, `/el devam 2`, `/el sil 2` |
 | `/pc kilitle` | Bilgisayarı yönetir: `/pc`, `/pc ekran`, `/pc kamera`, `/pc konum`, `/pc getir devre raporu`, `/pc ses 30`, `/pc aç spotify`, `/pc dosyalar`; çalınırsa `/pc kayıp`, bulununca `/pc bulundu`; ilk kez `/pc bağla` |
 | `/yardim` | Komut listesi |
 
