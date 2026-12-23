@@ -25,7 +25,7 @@ from pathlib import Path
 
 # Telegram'dan gelen dosyada Jarvis bir sonraki satırı doldurur (tek kullanımlık eşleştirme kodu).
 PAIRING = ""
-VERSION = 7
+VERSION = 8
 # Cloudflare, Python'un varsayılan tanıtımıyla ("Python-urllib") gelen istekleri engelliyor (HTTP 403, hata 1010).
 USER_AGENT = f"JarvisPC/{VERSION} (Windows)"
 
@@ -654,6 +654,88 @@ def send_file(cfg, path, size):
         log(f"dosya gönderilemedi: {err}")
 
 
+# ---------- Jarvis'in eli (jarvis-el) ----------
+# Ayrı proje; yeri sabittir, dışarıdan gelen işte yol ya da program adı olmaz. Satır tek bir argüman olarak verilir.
+EL_DIR = Path.home() / "jarvis-el"
+EL_EVERY = 600        # zamanı gelen takip var mı diye bakma aralığı (saniye)
+EL_TIMEOUT = 300
+el_busy = threading.Lock()   # aynı anda tek tarayıcı
+
+
+def run_el(*args):
+    r = subprocess.run([str(EL_DIR / ".venv" / "Scripts" / "python.exe"), "-m", "el", *args], cwd=EL_DIR, capture_output=True,
+                       timeout=EL_TIMEOUT, creationflags=CREATE_NO_WINDOW, stdin=subprocess.DEVNULL)
+    if r.returncode:
+        raise RuntimeError(f"jarvis-el {r.returncode}")
+    return json.loads(r.stdout.decode("utf-8") or "null")
+
+
+def send_news(cfg, text):
+    """Metni Telegram'a ve panele yollar; teslim edilmediyse hata fırlatır."""
+    req = urllib.request.Request(cfg["server"] + "/pc/haber", data=json.dumps({"metin": text}).encode(), method="POST", headers={
+        "Authorization": "Bearer " + cfg["token"], "User-Agent": USER_AGENT, "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=60):
+        pass
+
+
+def send_shot(cfg, path, caption):
+    try:
+        upload(cfg, path, "foto", caption)
+    except Exception as err:   # noqa: BLE001 - metin gitti, fotoğraf olmasa da olur
+        log(f"el görüntüsü gönderilemedi: {type(err).__name__}")
+
+
+def el_command(cfg, line):
+    """Arka planda çalışır; kilidi başlatan almıştır."""
+    try:
+        r = run_el("uzak", line)
+        send_news(cfg, r["metin"])
+        for photo in r["fotolar"]:
+            send_shot(cfg, photo["yol"], photo["not"])
+    except Exception as err:   # noqa: BLE001
+        log(f"el işi yapılamadı: {type(err).__name__}")
+        try:
+            send_news(cfg, "🦾 Bu işi tamamlayamadım. Biraz sonra yeniden dener misin?")
+        except Exception:   # noqa: BLE001
+            pass
+    finally:
+        el_busy.release()
+
+
+def start_el(cfg, line):
+    if not (EL_DIR / ".venv" / "Scripts" / "python.exe").exists():
+        return "🦾 jarvis-el bu bilgisayarda kurulu değil. Kurulum: github.com/ArdaSimsekxd/jarvis-el"
+    if not el_busy.acquire(blocking=False):
+        return "🦾 Elim şu an başka bir işte. Bir iki dakika sonra yeniden yazar mısın?"
+    threading.Thread(target=el_command, args=(cfg, line), daemon=True).start()
+    return "🦾 Bakıyorum, sonucu buraya yazacağım."
+
+
+def el_tick(cfg):
+    """Zamanı gelen fiyatlara bakar. Haber ancak Jarvis aldıktan sonra teslim edilmiş sayılır."""
+    if not (EL_DIR / "data" / "el.db").exists() or not el_busy.acquire(blocking=False):
+        return
+    try:
+        for news in run_el("tik"):
+            send_news(cfg, news["metin"])
+            run_el("teslim", str(news["id"]))
+            if news["foto"]:
+                send_shot(cfg, news["foto"], "📸 Sayfanın o anki görüntüsü")
+    finally:
+        el_busy.release()
+
+
+def el_watch():
+    while True:
+        time.sleep(EL_EVERY)
+        try:
+            cfg = load_config()
+            if cfg:
+                el_tick(cfg)
+        except Exception as err:   # noqa: BLE001 - sonraki turda yeniden denenir
+            log(f"fiyat takibi yapılamadı: {type(err).__name__}")
+
+
 def do_job(job, cfg):
     """Tek bir işi yapar, Telegram'a yazılacak cevabı döndürür ("" = cevap ayrıca gitti)."""
     global last_files
@@ -668,6 +750,8 @@ def do_job(job, cfg):
         return start_focus(arg, cfg)
     if what == "odak_bitir":  # yalnız geçiş sayısı döner
         return stop_focus()
+    if what == "el":
+        return start_el(cfg, arg)
     if what == "durum":
         return f"🖥 Bilgisayar açık ({uptime_text()}). {battery()}".strip()
     if what == "kilitle":
@@ -745,6 +829,7 @@ def run_agent():
         log("websockets eksik: kurulum dosyasını yeniden çalıştır")
         return
 
+    threading.Thread(target=el_watch, daemon=True).start()
     # Aynı ajan ağ kesintisinden sonra bağlanırsa yeni bir Windows açılışı sayma.
     connected_token = None
     backoff = 5

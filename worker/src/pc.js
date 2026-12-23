@@ -52,8 +52,8 @@ export const PC_HELP = [
   "Normal cümle de olur: \"bilgisayarı kilitle\", \"sesi 30 yap\", \"ekranın fotoğrafını at\".",
 ].join("\n");
 
-const NOT_PAIRED = "🖥 Henüz bir bilgisayar bağlı değil. Bağlamak için <code>/pc bağla</code> yaz.";
-const OFFLINE = "🖥 Bilgisayarın şu an bağlı değil: kapalı, uykuda ya da internete bağlı değil olabilir. Açıldığında Jarvis kendiliğinden yeniden bağlanır.";
+export const NOT_PAIRED = "🖥 Henüz bir bilgisayar bağlı değil. Bağlamak için <code>/pc bağla</code> yaz.";
+export const OFFLINE = "🖥 Bilgisayarın şu an bağlı değil: kapalı, uykuda ya da internete bağlı değil olabilir. Açıldığında Jarvis kendiliğinden yeniden bağlanır.";
 
 export async function sha256(text) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
@@ -231,13 +231,15 @@ export function placeLine(w) {
 
 async function telegramSend(env, text, fetcher = fetch, extra = {}) {
   try {
-    await fetcher(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
+    const res = await fetcher(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ chat_id: env.TELEGRAM_CHAT_ID, text, parse_mode: "HTML", disable_web_page_preview: true, ...extra }),
     });
+    return res?.ok === true;
   } catch (err) {
     console.error("bilgisayar mesajı gönderilemedi", err?.message);
+    return false;
   }
 }
 
@@ -304,6 +306,7 @@ export class PcHub {
       if (path === "/pc/pair" && request.method === "POST") return await this.pair(request);
       if (path === "/pc/connect") return await this.connect(request);
       if (path === "/pc/upload" && request.method === "POST") return await this.upload(request);
+      if (path === "/pc/haber" && request.method === "POST") return await this.news(request);
       if (path === "/panel/live") return await this.live(request);
     } catch (err) {
       console.error("bilgisayar isteği işlenemedi", err?.message);
@@ -312,7 +315,7 @@ export class PcHub {
     return json({ error: "yok" }, 404);
   }
 
-  // Botun kendi çağrıları (dışarıdan erişilemez: worker yalnızca /pc/pair, /pc/connect ve /pc/upload'ı buraya yönlendirir)
+  // Botun kendi çağrıları (dışarıdan erişilemez: worker yalnızca /pc/pair, /pc/connect, /pc/upload ve /pc/haber'i buraya yönlendirir)
   async notice(text, preview) {
     await this.internal("feed",{texts:[text]});
     await this.pushAll({title:"Jarvis",body:preview,url:noticeUrl(text)}).catch(()=>{});
@@ -557,6 +560,20 @@ export class PcHub {
   }
 
   async webSocketError() { /* program yeniden bağlanır */ }
+
+  // jarvis-el'in sonucu (/el). İçinde web sayfasından gelen yazı var: düz metin sayılır, kaçışlanır, komut olmaz.
+  // Telegram almadıysa 502 döner; ajan fiyat haberini teslim edilmiş saymaz ve sonra yeniden dener.
+  async news(request) {
+    if (!(await this.authorized(request))) return json({ error: "yetkisiz" }, 401);
+    const body = await request.json().catch(() => null);
+    const raw = typeof body?.metin === "string" ? body.metin.trim().slice(0, 3500) : "";
+    if (!raw) return json({ error: "boş" }, 400);
+    const text = esc(raw);
+    const ok = await telegramSend(this.env, text, fetch, isQuiet(Date.now()) ? { disable_notification: true } : {});
+    if (!ok) return json({ error: "Telegram mesajı kabul etmedi." }, 502);
+    await this.internal("feed", { texts: [text] }).catch((err) => console.error("el sonucu sohbete yazılamadı", err?.message));
+    return json({ ok: true });
+  }
 
   // Ekran görüntüsü ve dosyalar: program dosyayı buraya yollar, buradan Telegram'a gider.
   async upload(request) {
