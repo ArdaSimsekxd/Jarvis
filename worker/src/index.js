@@ -12,6 +12,7 @@ import { callNeurons, cmdKota, isQuotaError, quotaDay, quotaWarning } from "./ko
 import { MAX_NOTES, addNote, cmdHafiza, cmdNot, loadMemory, makeNote, noteData } from "./memory.js";
 import { cmdTarihler, scanDates } from "./dates.js";
 import { cmdAra, cmdOzetle } from "./web.js";
+import { cmdEl, elRequest } from "./el.js";
 import { PC_FILE, WHERE_HEADER, cmdPc, placeOf } from "./pc.js";
 import { closedPanel, cmdBul, cmdPanel, handlePanel, homeworkItems, panelClosed, plainText } from "./panel.js";
 import { checkQuakes, cmdDeprem } from "./quake.js";
@@ -662,6 +663,7 @@ async function executeCommand(cmd, ctx) {
   if (["ara", "internet", "google"].includes(cmd.command)) return cmdAra(cmd.args, ctx);
   if (["ozetle", "özetle", "oku"].includes(cmd.command)) return cmdOzetle(cmd.args, ctx);
   if (["pc", "bilgisayar"].includes(cmd.command)) return cmdPc(cmd.args, ctx);
+  if (cmd.command === "el") return cmdEl(cmd.args, ctx);
   if (["panel"].includes(cmd.command)) return cmdPanel(cmd.args, ctx);
   if (["deprem", "depremler"].includes(cmd.command)) return cmdDeprem(cmd.args, ctx);
   if (["kargo", "kargolar", "kargom"].includes(cmd.command)) return cmdKargo(cmd.args, ctx);
@@ -857,6 +859,8 @@ async function processMessage(message, ctx) {
   if (task) return void await deliver(ctx, [task.reply ?? await runCommand({ command: "gorev", args: task.args }, ctx)]);
   const minutes = nowQuestion(text);
   if (minutes !== null) return void await deliver(ctx, [await cmdSimdi(minutes, ctx)]);
+  const hand = elRequest(text);
+  if (hand) return void await deliver(ctx, [await cmdEl(hand, ctx)]);
   const agenda = /^(bugun|yarin) (?:programim nasil|planim ne|beni ne bekliyor)[?.!]*$/.exec(plain(text));
   if (agenda) return void await deliver(ctx, [await cmdGunum(agenda[1], ctx)]);
   const profile = profileRequest(text);
@@ -1135,7 +1139,7 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     // Bilgisayardaki program: eşleştirme, bağlantı ve dosya gönderme (kimlik kontrolünü PcHub yapar)
-    if (["/pc/pair", "/pc/connect", "/pc/upload"].includes(url.pathname)) {
+    if (["/pc/pair", "/pc/connect", "/pc/upload", "/pc/haber"].includes(url.pathname)) {
       if (!env.PC) return new Response("yok", { status: 404 });
       // Bağlantıya Cloudflare'in gördüğü yaklaşık yer eklenir (kayıp modu için). Programın gönderdiği aynı adlı başlık silinir.
       const headers = new Headers(request.headers);

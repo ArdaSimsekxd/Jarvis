@@ -647,6 +647,8 @@ const HELP_LINES = [
   "/cikis — sıradaki ders ya da fitness için evden ne zaman çıkmalısın (canlı otobüs gelişleriyle; vakti gelince kendisi de haber verir; ayar: <code>/cikis yardım</code>)",
   "/otobus 7548 — durağa yaklaşan otobüsler ve kaç dakikada gelecekleri (tek hat: <code>/otobus 1 250</code>; tarife: <code>/otobus saat 250</code>; kaydet: <code>/otobus ekle 7548 okul</code>; ayrıntı: <code>/otobus yardım</code>)",
   "/bul — telefonumu bul: iPhone'daki Jarvis uygulaması 3 dakika çalar",
+  "",
+  "/el — fiyat takibi ve karşılaştırma, bilgisayarında çalışır: <code>/el takip bağlantı 1500</code>, <code>/el ara kablosuz kulaklık</code>, <code>/el bilet kayseri istanbul cuma otobüs</code>; satın almaz, göndermez",
   "/pc — bilgisayarın (kilitle, uyku, ekran, kamera, konum, ses, uygulama aç; dosya: <code>/pc getir devre raporu</code>; çalınırsa <code>/pc kayıp</code>; ayrıntı: <code>/pc yardım</code>, ilk kez: <code>/pc bağla</code>)",
   "/kisilik — Jarvis'in \"efendim\" diyen, esprili konuşma tarzı (<code>/kisilik kapat</code> ile düz cevaplar)",
   "/yeni — yeni sohbet: Jarvis önceki konuşmayı unutur (notların ve listelerin durur)",

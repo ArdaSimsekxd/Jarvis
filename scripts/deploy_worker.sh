@@ -85,6 +85,7 @@ curl -sS "$TG/setMyCommands" -H "Content-Type: application/json" -d '{"commands"
   {"command":"inisiyatif","description":"Jarvis kendiliğinden yazar: durum, simdi, kapat"},
   {"command":"takip","description":"Söylediğin planların takibi"},
   {"command":"pc","description":"Bilgisayarın: /pc kilitle, /pc ekran, /pc kayıp, /pc bağla"},
+  {"command":"el","description":"Fiyat takibi, ürün ve bilet karşılaştırma"},
   {"command":"deprem","description":"Son depremler ve deprem uyarısı"},
   {"command":"kargo","description":"Kargo takibi: /kargo takip-numarası"},
   {"command":"eczane","description":"Bu gece nöbetçi eczaneler (Kayseri)"},

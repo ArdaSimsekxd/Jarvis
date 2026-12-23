@@ -199,5 +199,67 @@ class HelpersTest(unittest.TestCase):
         self.assertIn("O numarada dosya yok", pc.do_job({"is": "dosya", "arg": "99"}, {}) if os.name == "nt" else "O numarada dosya yok")
 
 
+class HandTest(unittest.TestCase):
+    """/el: ayrı jarvis-el projesine köprü (gerçek tarayıcı ve ağ yok)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        root = Path(self.tmp.name)
+        (root / ".venv" / "Scripts").mkdir(parents=True)
+        (root / ".venv" / "Scripts" / "python.exe").touch()
+        (root / "data").mkdir()
+        (root / "data" / "el.db").touch()
+        self.calls = []
+        for name, value in {"EL_DIR": root, "log": lambda *_: None,
+                            "send_news": lambda cfg, text: self.calls.append(("haber", text)),
+                            "upload": lambda cfg, path, kind, caption="": self.calls.append(("foto", path, caption))}.items():
+            p = mock.patch.object(pc, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_line_is_one_argument_of_a_fixed_program(self):
+        done = mock.Mock(returncode=0, stdout='{"metin": "ş", "fotolar": []}'.encode())
+        with mock.patch.object(pc.subprocess, "run", return_value=done) as run:
+            self.assertEqual(pc.run_el("uzak", "ara x & calc.exe")["metin"], "ş")
+        argv, kw = run.call_args[0][0], run.call_args[1]
+        self.assertEqual(argv[1:], ["-m", "el", "uzak", "ara x & calc.exe"])
+        self.assertTrue(argv[0].startswith(self.tmp.name))
+        self.assertFalse(kw.get("shell"))
+
+    def test_command_answers_now_and_sends_the_result_later(self):
+        result = {"metin": "sonuç", "fotolar": [{"yol": "a.png", "not": "n"}]}
+        with mock.patch.object(pc, "run_el", return_value=result), mock.patch.object(pc.threading, "Thread") as thread:
+            self.assertIn("Bakıyorum", pc.do_job({"is": "el", "arg": "ara x"}, {}))
+            self.assertIn("başka bir işte", pc.do_job({"is": "el", "arg": "ara y"}, {}), "aynı anda tek iş")
+            thread.call_args[1]["target"](*thread.call_args[1]["args"])
+        self.assertEqual(self.calls, [("haber", "sonuç"), ("foto", "a.png", "n")])
+        self.assertFalse(pc.el_busy.locked())
+
+    def test_failure_is_told_and_frees_the_hand(self):
+        pc.el_busy.acquire()
+        with mock.patch.object(pc, "run_el", side_effect=RuntimeError):
+            pc.el_command({}, "ara x")
+        self.assertIn("tamamlayamadım", self.calls[0][1])
+        self.assertFalse(pc.el_busy.locked())
+
+    def test_price_news_is_marked_delivered_only_after_jarvis_took_it(self):
+        news = [{"id": 7, "metin": "🎯", "foto": "a.png"}]
+        with mock.patch.object(pc, "run_el", side_effect=lambda *a: self.calls.append(a) or (news if a == ("tik",) else None)):
+            pc.el_tick({})
+            self.assertEqual(self.calls[:3], [("tik",), ("haber", "🎯"), ("teslim", "7")])
+            self.calls.clear()
+            with mock.patch.object(pc, "send_news", side_effect=OSError), self.assertRaises(OSError):
+                pc.el_tick({})
+        self.assertEqual(self.calls, [("tik",)])
+        self.assertFalse(pc.el_busy.locked())
+
+    def test_not_installed(self):
+        with mock.patch.object(pc, "EL_DIR", Path(self.tmp.name) / "yok"):
+            self.assertIn("kurulu değil", pc.do_job({"is": "el", "arg": "liste"}, {}))
+            pc.el_tick({})
+        self.assertEqual(self.calls, [])
+
+
 if __name__ == "__main__":
     unittest.main()
