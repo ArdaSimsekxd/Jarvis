@@ -11,6 +11,7 @@
 
 import json
 import os
+import queue
 import re
 import subprocess
 import sys
@@ -25,7 +26,7 @@ from pathlib import Path
 
 # Telegram'dan gelen dosyada Jarvis bir sonraki satırı doldurur (tek kullanımlık eşleştirme kodu).
 PAIRING = ""
-VERSION = 8
+VERSION = 9
 # Cloudflare, Python'un varsayılan tanıtımıyla ("Python-urllib") gelen istekleri engelliyor (HTTP 403, hata 1010).
 USER_AGENT = f"JarvisPC/{VERSION} (Windows)"
 
@@ -702,9 +703,92 @@ def el_command(cfg, line):
         el_busy.release()
 
 
+# Form: jarvis-el doldurulmuş sayfayı açık tutar ve tek satır cevap bekler (6 haneli kod, "vazgec" ya da boş). Kodu o denetler.
+FORM_PREPARE = 120    # sayfayı açıp doldurma süresi (saniye)
+FORM_WAIT = 600       # onay bekleme süresi
+form_busy = threading.Lock()      # aynı anda tek form
+form_waiting = threading.Event()  # onay sorusu soruldu, cevap bekleniyor
+form_answer = queue.Queue(1)
+
+
+def send_form_shots(cfg, photos):
+    """Görüntüde kişisel bilgi olabilir: gönderilince diskten silinir. Gidemezse hata fırlatır."""
+    for photo in photos:
+        try:
+            upload(cfg, photo["yol"], "foto", photo["not"])
+        finally:
+            Path(photo["yol"]).unlink(missing_ok=True)
+
+
+def el_form(cfg, line):
+    """Arka planda çalışır; kilidi başlatan almıştır. Onay sorusu eksiksiz ulaşmadan kod beklenmez."""
+    proc, code = None, ""
+    try:
+        # Kişisel bilgi komut satırına değil stdin'e yazılır (komut satırını öteki programlar görebilir).
+        proc = subprocess.Popen([str(EL_DIR / ".venv" / "Scripts" / "python.exe"), "-m", "el", "form-uzak"], cwd=EL_DIR, stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=CREATE_NO_WINDOW)
+        alarm = threading.Timer(FORM_PREPARE, proc.kill)
+        alarm.start()
+        try:
+            proc.stdin.write((line + "\n").encode())
+            proc.stdin.flush()
+            r = json.loads(proc.stdout.readline())
+        finally:
+            alarm.cancel()
+        if r.get("bekliyor"):
+            while not form_answer.empty():
+                form_answer.get_nowait()
+            send_form_shots(cfg, r["fotolar"])
+            form_waiting.set()
+            try:
+                send_news(cfg, r["metin"])
+                code = form_answer.get(timeout=FORM_WAIT)
+            except queue.Empty:
+                pass
+            finally:
+                form_waiting.clear()
+            out, _ = proc.communicate((code + "\n").encode(), timeout=90)
+            r = json.loads(out)
+        send_news(cfg, r["metin"])
+        send_form_shots(cfg, r["fotolar"])
+    except Exception as err:   # noqa: BLE001
+        log(f"form işi yapılamadı: {type(err).__name__}")
+        try:
+            send_news(cfg, "🦾 Onayını ilettim ama sonucu göremedim. Form gönderilmiş olabilir: yeniden denemeden önce siteden kontrol et." if code.isdigit()
+                      else "🦾 Formu hazırlayamadım, hiçbir şey göndermedim.")
+        except Exception:   # noqa: BLE001
+            pass
+    finally:
+        if proc and proc.poll() is None:
+            proc.kill()
+        form_busy.release()
+
+
+def answer_form(word, rest):
+    if not form_waiting.is_set():
+        return "🦾 Onay bekleyen form yok."
+    code = re.sub(r"\s", "", rest)
+    if word == "onay" and not re.fullmatch(r"[0-9]{6}", code):
+        return "🦾 6 haneli kodu da yaz: /el onay 123456"
+    try:
+        form_answer.put_nowait(code if word == "onay" else "vazgec")
+    except queue.Full:
+        return "🦾 Cevabını zaten aldım, sonucu yazacağım."
+    return "🦾 Kodu ilettim, sonucu yazacağım." if word == "onay" else "🦾 Tamam, formu kapatıyorum."
+
+
 def start_el(cfg, line):
     if not (EL_DIR / ".venv" / "Scripts" / "python.exe").exists():
         return "🦾 jarvis-el bu bilgisayarda kurulu değil. Kurulum: github.com/ArdaSimsekxd/jarvis-el"
+    word, _, rest = line.strip().partition(" ")
+    word = word.lower().replace("ç", "c")
+    if word in ("onay", "vazgec"):
+        return answer_form(word, rest)
+    if word == "form":
+        if not form_busy.acquire(blocking=False):
+            return "🦾 Zaten açık bir form var. Önce onu onayla ya da /el vazgec yaz."
+        threading.Thread(target=el_form, args=(cfg, " ".join(rest.split())), daemon=True).start()
+        return "🦾 Formu dolduruyorum. Son düğmede durup sana soracağım."
     if not el_busy.acquire(blocking=False):
         return "🦾 Elim şu an başka bir işte. Bir iki dakika sonra yeniden yazar mısın?"
     threading.Thread(target=el_command, args=(cfg, line), daemon=True).start()

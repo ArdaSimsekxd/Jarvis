@@ -1,5 +1,6 @@
 // Jarvis'in eli (/el): fiyat takibi ve karşılaştırmalı arama. İşi bilgisayardaki ayrı proje (jarvis-el) yapar; burası
-// yalnız satırı PC ajanına iletir. Sonuç, bitince ajandan /pc/haber ile gelir. Form gönderme buradan bilerek yok.
+// yalnız satırı PC ajanına iletir. Sonuç, bitince ajandan /pc/haber ile gelir. Form da orada doldurulur; onay kodunu
+// jarvis-el üretir ve denetler, burası yalnız taşır. Onay yalnız açık /el onay komutuyla olur, düz cümle ya da "evet" saymaz.
 import { esc } from "./logic.js";
 import { NOT_PAIRED, OFFLINE } from "./pc.js";
 
@@ -8,13 +9,19 @@ export const EL_HELP = [
   "<code>/el takip https://… 1500</code>: fiyat 1.500 TL altına inince ekran görüntüsüyle haber veririm",
   "<code>/el liste</code> · <code>/el kontrol 2</code> · <code>/el devam 2</code> · <code>/el sil 2</code>",
   "<code>/el ara kablosuz kulaklık</code>: üç seçenek ve bağlantı",
-  "<code>/el bilet kayseri istanbul cuma otobüs</code> (ya da uçak)",
+  "<code>/el bilet kayseri istanbul cuma otobüs</code> (ya da uçak); tek yaka için <code>istanbul anadolu</code>",
   "",
-  "Yalnızca okurum: satın almam, göndermem. Bot engeli çıkarsa durup sana bırakırım. Bilgisayarın açık olmalı.",
+  "📝 <b>Form</b> (her satıra bir alan):",
+  "<code>/el form https://…\nAd Soyad: Deneme Kişi\nSaat: 17:00\ndüğme: Randevu Al</code>",
+  "Doldurur, son düğmede durur, ekran görüntüsü ve onay kodu gönderirim: <code>/el onay 123456</code> ya da <code>/el vazgec</code>",
+  "",
+  "Onayın olmadan hiçbir şey göndermem. Ödeme, giriş, şifre ve kart her zaman sende; onları buraya da yazma. Bot engeli çıkarsa durup sana bırakırım. Bilgisayarın açık olmalı.",
 ].join("\n");
 
 export async function cmdEl(args, ctx) {
-  const line = String(args ?? "").replace(/\s+/g, " ").trim();
+  const raw = String(args ?? "").trim();
+  const line = (/^form\s/i.test(raw) ? raw.replace(/\s*\n\s*/g, " | ") : raw).replace(/\s+/g, " ");
+  if (/^form$/i.test(line)) return EL_HELP;
   if (!line || /^(?:yard[ıi]m|help)$/i.test(line)) return EL_HELP;
   if (line.length > 1000) return "Bu çok uzun. Bağlantının soru işaretinden sonraki kısmını silip yeniden dener misin?";
   if (!ctx.pc) return "Bilgisayar bağlantısı bu kurulumda yok.";
@@ -26,7 +33,8 @@ export async function cmdEl(args, ctx) {
 
 const GUN = "bugün|yarın|pazartesi|salı|çarşamba|perşembe|cuma|cumartesi|pazar|\\d{1,2}[./]\\d{1,2}(?:[./]\\d{4})?";
 const SEHIR = "[a-zçğıöşü]{3,20}";
-const BILET = new RegExp(`^(?:(${GUN})(?: günü)? )?(${SEHIR})(?:['’][dt][ae]n)? (${SEHIR})(?:['’]y?[ae])? (?:(${GUN})(?: günü)? )?(?:için )?(?:en ucuz )?(otobüs|uçak)(?: bileti)? (?:bul|ara|bak|karşılaştır)$`);
+const YAKA = "(?: (?:avrupa|anadolu)(?: yakası(?:na|ndan)?)?)?";
+const BILET = new RegExp(`^(?:(${GUN})(?: günü)? )?(${SEHIR}${YAKA})(?:['’][dt][ae]n)? (${SEHIR}${YAKA})(?:['’]y?[ae])? (?:(${GUN})(?: günü)? )?(?:için )?(?:en ucuz )?(otobüs|uçak)(?: bileti)? (?:bul|ara|bak|karşılaştır)$`);
 
 // Açık cümle → /el satırı; emin olunmayan her şey null (planlayıcıya gider).
 export function elRequest(text) {
@@ -39,5 +47,6 @@ export function elRequest(text) {
   }
   const m = BILET.exec(raw.toLocaleLowerCase("tr"));
   if (!m || Boolean(m[1]) === Boolean(m[4])) return null;   // gün yoksa ya da iki kez geçiyorsa tahmin yok
-  return `bilet ${m[2]} ${m[3]} ${m[1] ?? m[4]} ${m[5]}`;
+  const yer = (s) => s.replace(/ yakası\S*$/, "");
+  return `bilet ${yer(m[2])} ${yer(m[3])} ${m[1] ?? m[4]} ${m[5]}`;
 }

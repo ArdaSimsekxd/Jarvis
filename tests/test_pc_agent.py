@@ -254,6 +254,74 @@ class HandTest(unittest.TestCase):
         self.assertEqual(self.calls, [("tik",)])
         self.assertFalse(pc.el_busy.locked())
 
+    def form(self, first, last=None, answer=None, **patches):
+        """Sahte jarvis-el süreci: ilk satır ve cevaptan sonraki satır. answer: onay sorusu gelince yapılacak iş."""
+        proc = mock.Mock()
+        proc.stdout.readline.return_value = json.dumps(first).encode()
+        proc.communicate.return_value = (json.dumps(last).encode(), None)
+        proc.poll.return_value = 0
+
+        def news(cfg, text):
+            self.calls.append(("haber", text))
+            if answer and pc.form_waiting.is_set():
+                answer()
+        pc.form_busy.acquire()
+        with mock.patch.object(pc.subprocess, "Popen", return_value=proc) as popen, mock.patch.object(pc, "send_news", patches.get("news", news)), \
+                mock.patch.object(pc, "upload", patches.get("upload", pc.upload)), mock.patch.object(pc, "FORM_WAIT", 0.05):
+            pc.el_form({}, "https://a.example | Ad: Gizli | düğme: Al")
+        self.assertFalse(pc.form_busy.locked())
+        self.assertFalse(pc.form_waiting.is_set())
+        self.assertNotIn("Gizli", str(popen.call_args), "kişisel bilgi komut satırında görünmez")
+        self.assertIn("Gizli", proc.stdin.write.call_args[0][0].decode())
+        return proc
+
+    def test_form_asks_with_a_picture_and_passes_the_code_once(self):
+        shot = Path(self.tmp.name) / "a.png"
+        shot.touch()
+        said = []
+
+        def answer():
+            for line in ["onay", "onay 12", "onay 123 456", "onay 999999"]:
+                said.append(pc.do_job({"is": "el", "arg": line}, {}))
+        proc = self.form({"metin": "soru", "fotolar": [{"yol": str(shot), "not": "n"}], "bekliyor": True}, {"metin": "bastım", "fotolar": []}, answer)
+        self.assertEqual([c[0:2] for c in self.calls], [("foto", str(shot)), ("haber", "soru"), ("haber", "bastım")], "önce görüntü, sonra soru")
+        self.assertEqual(proc.communicate.call_args[0][0], b"123456\n")
+        self.assertIn("6 haneli", said[0])
+        self.assertIn("6 haneli", said[1])
+        self.assertIn("ilettim", said[2])
+        self.assertIn("zaten aldım", said[3])
+        self.assertFalse(shot.exists(), "kişisel bilgili görüntü diskte kalmaz")
+
+    def test_form_without_an_answer_or_cancelled_gets_no_code(self):
+        ask = {"metin": "soru", "fotolar": [], "bekliyor": True}
+        self.assertEqual(self.form(ask, {"metin": "x", "fotolar": []}).communicate.call_args[0][0], b"\n")
+        cancel = lambda: pc.do_job({"is": "el", "arg": "Vazgeç"}, {})   # noqa: E731
+        self.assertEqual(self.form(ask, {"metin": "x", "fotolar": []}, cancel).communicate.call_args[0][0], b"vazgec\n")
+        self.assertIn("bekleyen form yok", pc.do_job({"is": "el", "arg": "onay 123456"}, {}))
+
+    def test_form_question_that_did_not_arrive_is_never_answered(self):
+        ask = {"metin": "soru", "fotolar": [{"yol": str(Path(self.tmp.name) / "a.png"), "not": "n"}], "bekliyor": True}
+        proc = self.form(ask, upload=mock.Mock(side_effect=OSError))
+        proc.communicate.assert_not_called()
+        self.assertIn("hiçbir şey göndermedim", self.calls[-1][1])
+        proc = self.form({**ask, "fotolar": []}, news=mock.Mock(side_effect=OSError))
+        proc.communicate.assert_not_called()
+
+    def test_form_result_lost_after_the_code_is_told_as_unknown(self):
+        proc_end = mock.patch.object(pc.json, "loads", side_effect=[{"metin": "soru", "fotolar": [], "bekliyor": True}, ValueError])
+        with proc_end:
+            self.form({}, {}, lambda: pc.answer_form("onay", "123456"))
+        self.assertIn("gönderilmiş olabilir", self.calls[-1][1])
+
+    def test_only_one_form_at_a_time_and_searches_still_work(self):
+        with mock.patch.object(pc.threading, "Thread") as thread:
+            self.assertIn("dolduruyorum", pc.do_job({"is": "el", "arg": "form https://a.example | Ad: x | düğme: Al"}, {}))
+            self.assertEqual(thread.call_args[1]["args"][1], "https://a.example | Ad: x | düğme: Al")
+            self.assertIn("Zaten açık", pc.do_job({"is": "el", "arg": "form https://b.example"}, {}))
+            self.assertIn("Bakıyorum", pc.do_job({"is": "el", "arg": "ara x"}, {}))
+        pc.form_busy.release()
+        pc.el_busy.release()
+
     def test_not_installed(self):
         with mock.patch.object(pc, "EL_DIR", Path(self.tmp.name) / "yok"):
             self.assertIn("kurulu değil", pc.do_job({"is": "el", "arg": "liste"}, {}))
