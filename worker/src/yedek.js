@@ -6,6 +6,7 @@ import { BUTCE_KEY, HARCAMA_PREFIX, MAX_BUDGET_CATS, TTL as HARCAMA_TTL } from "
 import { WEIGHT_PREFIX } from "./final.js";
 import { MAX_PAYMENTS, ODEME_KEY } from "./odeme.js";
 import { GOREV_KEY, MAX_OPEN, MAX_STEPS, KEEP_DONE } from "./gorev.js";
+import { CEVRE_KEY, validCevre } from "./cevre.js";
 import { KEEP as ODAK_KEEP, ODAK_KEY } from "./odak.js";
 
 export const YEDEK_KEY = "sched:yedek";   // son haftalık yedeğin günü
@@ -17,7 +18,7 @@ const KEYS = [
   ["mem:notes", "hafiza"], ["aklimda", "aklimda"], ["devam", "devamsizlik"], ["cikis", "cikis"],
   ["fit:state", "fitness", (v) => (v?.rules ? { rules: v.rules } : null)], ["ai:tanima", "tanima", withoutLog], ["takip", "takip"],
   ["ani", "ani_defteri"], ["mail:mute", "susturulan_mailler"], ["kargo", "kargo"], ["otobus", "duraklar"], [BUTCE_KEY, "harcama_butce"], [ODEME_KEY, "duzenli_odemeler"],
-  [GOREV_KEY, "gorevler"],
+  [GOREV_KEY, "gorevler"], [CEVRE_KEY, "cevre"],
   [ODAK_KEY, "odak_oturumlari", (v) => (Array.isArray(v?.gecmis) ? { gecmis: v.gecmis } : null)],   // açık oturum yedeğe girmez
 ];
 
@@ -105,7 +106,7 @@ const MAX_RESTORE_REMINDERS = 200;
 const LABELS = {
   hafiza: "Hafıza", aklimda: "Aklımda", devamsizlik: "Devamsızlık", cikis: "Çıkış ayarı", fitness: "Fitness istekleri",
   tanima: "Tanıma notu", takip: "Takipler", ani_defteri: "Anı defteri", susturulan_mailler: "Susturulan mailler",
-  kargo: "Kargolar", duraklar: "Kayıtlı duraklar", harcama_butce: "Harcama bütçesi", duzenli_odemeler: "Düzenli ödemeler", gorevler: "Görevler", odak_oturumlari: "Odak oturumları",
+  kargo: "Kargolar", duraklar: "Kayıtlı duraklar", harcama_butce: "Harcama bütçesi", duzenli_odemeler: "Düzenli ödemeler", gorevler: "Görevler", cevre: "Çevrem", odak_oturumlari: "Odak oturumları",
 };
 const BY_NAME = Object.fromEntries(KEYS.map(([key, name]) => [name, key]));
 
@@ -148,6 +149,8 @@ export function parseBackup(text) {
       const items = value?.items;
       if (!record(value) || typeof value === "string" || !Array.isArray(items) || items.length > MAX_OPEN + KEEP_DONE || !items.every(ok)
         || items.filter((x) => !x.bitti).length > MAX_OPEN) return { error: "Görevler beklenen biçimde değil." };
+    } else if (name === "cevre") {
+      if (!validCevre(value)) return { error: "Kişi kayıtları beklenen biçimde değil." };
     } else if (name === "odak_oturumlari") {
       const day = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d));
       const ok = (x) => x && day(x.gun) && Number.isFinite(x.bas) && Number.isInteger(x.dk) && x.dk >= 0 && x.dk <= 180 && Number.isInteger(x.plan)

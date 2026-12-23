@@ -230,6 +230,7 @@ Hatırlatmalar, işlem sonuçları ve doğrudan sorduğun soruların yanıtları
   - **Kota:** Her düşünme yaklaşık 50–80 neuron harcar, günde kotanın %2–3'ü. Bugünkü kotanın %70'i harcandıysa düşünmez, kalanı senin mesajlarına bırakır.
   - `/inisiyatif` son düşüncelerini ve sustuysa nedenini gösterir. Jarvis kaydı doğrulanmazsa bunu da görürsün. Aynı turda tekrar denemez, sonraki turda öneriyi yeniden değerlendirebilir. `/inisiyatif simdi` (ya da "bugün dikkat etmem gereken bir şey var mı?") hemen bakar. `/inisiyatif kapat` / `/inisiyatif ac`.
 - **Takip:** "Yarın hocaya mail atacağım", "hafta sonu projeye başlayacağım" gibi bir plandan söz edersen Jarvis cevabın altına "👁 Takipteyim: yarın akşam soracağım" yazar ve o gün akşam 19:00'da sorar: "Hocaya mail atabildin mi?". Söyledikten en az 4 saat sonra sorar ("bu akşam yaparım" dersen ertesi akşam). Aynı mesajda 3 günden uzun süredir Aklımda'da bekleyen işleri de hatırlatır (aynı işi haftada birden sık sormaz). Cevabını normal yazman yeter ("attım", "kitabı iade ettim"). Hatırlatma ya da Aklımda'ya eklemesini istediğin işler ayrıca takip edilmez. Planı yakalamak ek kota harcamaz: mesajını anlayan aynı yapay zekâ çağrısında olur. `/takip` listeyi gösterir; `/takip sil 1`, `/takip kapat` / `/takip ac`.
+- **Çevrem:** "Ahmet'e cuma kitabı götüreceğim dedim", "Ayşe'yle dün tatil planını konuştuk" ya da "Ahmet'in doğum günü 3 Mart" dersen Jarvis kişiyi, günü ve metni gösterip "kaydedeyim mi?" diye sorar; **evet** demeden yazmaz (sonuna **kaydet** eklersen doğum gününü sormadan yazar). Başka bir soru cevap bekliyorsa ona dokunmaz, kaydetme komutunu gösterir. Sözleri günü gelince 09:00'dan sonra, hâlâ açıksa 18:00'den sonra bir kez daha; doğum günlerini bir gün önce ve o gün hatırlatır. "Ahmet'le en son ne konuştuk?", "kime ne söz verdim?", "Ahmet'in doğum günü ne zaman?", "Ahmet'e verdiğim sözü tuttum" da olur. Bu kayıtlar yapay zekâya gönderilmez ve loglanmaz; WhatsApp gibi uygulamalar okunmaz, yalnız senin yazdıkların tutulur.
 
 ## Komutlar
 
@@ -273,6 +274,7 @@ Telegram'da Jarvis botuna yazılır:
 | `/hava` | Kayseri'de hava: şu an ve günün kalanı, önemli bir durum varsa uyarısı; `/hava yarın`, `/hava cuma` |
 | `/inisiyatif` | Jarvis'in kendiliğinden yazması: durum ve son düşünceleri; `/inisiyatif simdi` hemen bakar, `/inisiyatif kapat` / `ac` |
 | `/takip` | Takip ettiği planlar; `/takip sil 1`, `/takip kapat` / `ac` |
+| `/cevre` | Kişiler; `/cevre Ahmet` bir kişi, `/cevre sozler` açık sözler, `/cevre dogumlar`, `/cevre son Ahmet`. Elle: `/cevre soz Ahmet \| kitabı götüreceğim \| cuma`, `/cevre dogum Ahmet \| 3 Mart`, `/cevre konusma Ahmet \| staj \| dün`, `/cevre tamam 3`, `/cevre sil 3`, `/cevre sil Ahmet` (onay ister) |
 | `/kestirme` | iPhone tetikleyicilerinin kurulumu ve sana özel bağlantılar (alarm, okul, ev); `/kestirme yenile` bağlantıları değiştirir |
 | `/siri` | "Hey Siri, Jarvis" kurulumu: Siri'ye konuşarak sor, cevabı sesli dinle |
 | `/deprem` | Son depremler ve uyarı ayarları; `/deprem ekle İzmir`, `/deprem esik 4`, `/deprem kapat` |
@@ -600,6 +602,7 @@ worker/src/kestirme.js        iPhone tetikleyicileri (Kestirmeler): alarm, okula
 worker/src/ses.js             Ses: Whisper ipuçları ve süzgeci, vedalaşma sözleri, cevabın sesli okunacak hâli, Google'ın Türkçe sesi
 worker/src/inisiyatif.js      İnisiyatif: günde 4 kez durumu gözden geçirir, gerekirse kendiliğinden yazar
 worker/src/takip.js           Takip: söylenen planları ve bekleyen Aklımda işlerini akşam sorar
+worker/src/cevre.js           Çevrem: kişiler, tarihli sözler, doğum günleri, son konuşmalar (/cevre), cümle tanıma ve hatırlatma; tek KV anahtarı
 worker/src/hatalar.js         Yanlış anlama listesi: "yanlış anladın" denince önceki turu kaydeder (/hatalar)
 worker/src/sorunlar.js        Sorun kaydı: Jarvis'in fark ettiği hatalar; günlük Claude görevi /sorunlar ile okur
 worker/src/saglik.js          Kendini deneme: otobüs, tramvay, eczane sitelerini günde bir dener, bozulunca haber verir

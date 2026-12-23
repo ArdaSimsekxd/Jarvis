@@ -17,6 +17,7 @@ export const TURLER = {
   saglik: { oncelik: "kritik", omur: 1440 },
   odeme: { oncelik: "normal", omur: 360 },
   yoklama: { oncelik: "normal", omur: 120 },
+  cevre: { oncelik: "normal", omur: 720 },
   gorev: { oncelik: "normal", omur: 240 },
   tarih: { oncelik: "normal", omur: 720 },
   hava: { oncelik: "normal", omur: 720 },

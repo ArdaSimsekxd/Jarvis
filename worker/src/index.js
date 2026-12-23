@@ -33,6 +33,7 @@ import { checkYoklama, cmdDevamsizlik, devamRequest } from "./devam.js";
 import { checkOdeme, cmdOdeme } from "./odeme.js";
 import { checkTaskFollowup, cmdGorev } from "./gorev.js";
 import { taskRequest } from "./gorev_dil.js";
+import { askCevre, cevreRequest, checkCevre, cmdCevre } from "./cevre.js";
 import { checkRisks } from "./kurallar.js";
 import { cmdHarcama, harcamaRequest } from "./harcama.js";
 import { MAX_RESTORE_BYTES, cmdYedek, isBackupFile, previewRestore, weeklyBackup } from "./yedek.js";
@@ -649,6 +650,7 @@ async function executeCommand(cmd, ctx) {
   if (["teslim", "bildirimler"].includes(cmd.command)) return cmdTeslim(cmd.args, ctx);
   if (["varlik", "varlık", "neredeyim"].includes(cmd.command)) return cmdVarlik(cmd.args, ctx);
   if (["odak", "calismamodu", "çalışmamodu"].includes(cmd.command)) return cmdOdak(cmd.args, ctx);
+  if (["cevre", "çevre", "cevrem", "çevrem", "kisiler", "kişiler"].includes(cmd.command)) return cmdCevre(cmd.args, ctx);
   if (["harcama", "harcamalar", "masraf"].includes(cmd.command)) return cmdHarcama(cmd.args, ctx);
   if (["dersler", "ders", "program"].includes(cmd.command)) return cmdDersler(cmd.args, ctx);
   if (["fitness", "spor"].includes(cmd.command)) return cmdFitness(cmd.args, ctx);
@@ -854,6 +856,11 @@ async function processMessage(message, ctx) {
     const args = match(text);
     if (args !== null) return void await deliver(ctx, [await run(args, ctx)]);
   }
+  // Kişi cümleleri: söz, doğum günü, son konuşma. Kayıt "kaydedeyim mi?" sorusuyla yapılır; mesajda başka cümle de varsa
+  // önce o cevaplanır, soru sonda gelir.
+  const person = await cevreRequest(text, ctx).catch(() => null);
+  if (person?.args) return void await deliver(ctx, [await runCommand({ command: "cevre", args: person.args }, ctx)]);
+  if (person?.alone) return void await deliver(ctx, [await askCevre(ctx, person)]);
   // Görev cümleleri: eşleşmeyen ya da birden çok adaya uyan anahtar kelimesiz cümle null döner, sohbete gider
   const task = await taskRequest(text, ctx).catch(() => null);
   if (task) return void await deliver(ctx, [task.reply ?? await runCommand({ command: "gorev", args: task.args }, ctx)]);
@@ -871,7 +878,9 @@ async function processMessage(message, ctx) {
   }
   if (!ctx.ai || !String(text ?? "").trim()) return void await ctx.send("Komutları görmek için /yardim yaz.");
   await ctx.typing?.();
-  await deliver(ctx, await converse(text, { ...ctx, reminders: () => listReminders(ctx.kv) }, (c) => runCommand(c, ctx)));
+  const replies = await converse(text, { ...ctx, reminders: () => listReminders(ctx.kv) }, (c) => runCommand(c, ctx));
+  const offer = person ? await askCevre(ctx, person).catch(() => null) : null;
+  await deliver(ctx, offer ? [...replies, offer] : replies);
 }
 
 // Zamanı gelen hatırlatmaları gönderir. Gönderilemeyen silinmez, sonraki turda yeniden denenir.
@@ -1245,6 +1254,8 @@ export default {
       checkOdeme(tagged(c, "odeme", 4 * 3600)).catch((err) => console.error("düzenli ödeme kontrolü çalışmadı", err?.message))
         .then(() => checkTaskFollowup(tagged(c, "gorev", 4 * 3600), (text) => rememberOwn(c, text)))
         .catch((err) => console.error("görev takibi çalışmadı", err?.message)),
+      // Hata metni loglanmaz: kişi kaydından parça taşıyabilir
+      checkCevre(tagged(c, "cevre")).catch(() => console.error("çevre hatırlatması çalışmadı")),
       checkRisks(tagged(c, "risk"), (text) => rememberOwn(c, text)).catch((err) => console.error("risk teslimi çalışmadı", err?.message)),
       weeklyBackup({ ...tagged(c, "sistem"), reminders: () => listReminders(c.kv) }).catch((err) => console.error("haftalık yedek gitmedi", err?.message)),
       checkNotifications(tagged(c, "sistem")).catch(() => console.error("Bildirim iş akışı kontrol edilemedi.")),
