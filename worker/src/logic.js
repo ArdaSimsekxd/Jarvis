@@ -622,6 +622,7 @@ const HELP_LINES = [
   "/not Ahmet'in doğum günü 3 Mart — hafızana kaydet",
   "/aklimda süt al — saati olmayan yapılacaklar listesi (<code>/aklimda</code> liste, <code>/aklimda bitti 1</code>)",
   "/ani — anı defteri: fotoğrafın altına <code>anı</code> yazıp gönder, o günün sayfası olur; <code>/ani dün</code> o günün fotoğrafını gönderir",
+  "/cevre — kişiler, verdiğin sözler, doğum günleri, son konuşmalar: \"Ahmet'e cuma kitabı götüreceğim dedim\" dersen kaydedeyim mi diye sorar, günü gelince hatırlatırım (<code>/cevre sozler</code>; ayrıntı: <code>/cevre yardım</code>)",
   "/tarihler — mail ve duyurulardan bulduğum yaklaşan tarihler",
   "/firsatlar — sana uygun yarışma ve programlar (her sabah bakarım; /firsatlar tara şimdi bakar)",
   "",

@@ -84,6 +84,7 @@ curl -sS "$TG/setMyCommands" -H "Content-Type: application/json" -d '{"commands"
   {"command":"siri","description":"Hey Siri, Jarvis: Siri ile sesli sor"},
   {"command":"inisiyatif","description":"Jarvis kendiliğinden yazar: durum, simdi, kapat"},
   {"command":"takip","description":"Söylediğin planların takibi"},
+  {"command":"cevre","description":"Kişiler, sözlerin, doğum günleri, son konuşmalar"},
   {"command":"pc","description":"Bilgisayarın: /pc kilitle, /pc ekran, /pc kayıp, /pc bağla"},
   {"command":"el","description":"Fiyat takibi, ürün ve bilet karşılaştırma, form"},
   {"command":"deprem","description":"Son depremler ve deprem uyarısı"},

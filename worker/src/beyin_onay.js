@@ -54,7 +54,7 @@ async function completeTime(message, ctx, run, draft) {
 // Onay bekleyen bir iş varsa ve mesaj "evet"/"hayır" ise sonucu döndürür; yoksa null (mesaj normal işlenir).
 export async function resolvePending(message, ctx, run, moveOnly = false) {
   const pending = await readJson(ctx.kv, PENDING_KEY);
-  if (moveOnly && !pending?.move && !pending?.yoklama && !pending?.odeme && !pending?.gorev && !pending?.gorev_takip && !pending?.reminder && pending?.command !== "yedek" && pending?.command !== "gorev") return null;   // AI yokken de: randevu taşıma, yoklama, ödeme, görev planı ve adım hatırlatması, tek hatırlatma silme (/sil) ve yedek onayı
+  if (moveOnly && !pending?.move && !pending?.yoklama && !pending?.odeme && !pending?.gorev && !pending?.gorev_takip && !pending?.reminder && pending?.command !== "yedek" && pending?.command !== "gorev" && pending?.command !== "cevre") return null;   // AI yokken de: randevu taşıma, yoklama, ödeme, görev planı ve adım hatırlatması, tek hatırlatma silme (/sil), kişi kaydı ve yedek onayı
   if (!pending) return null;
   if (pending.timeDraft) return completeTime(message, ctx, run, pending.timeDraft);
   await ctx.kv.delete(PENDING_KEY);   // başka bir şey yazıldıysa da bekleyen iş düşer
