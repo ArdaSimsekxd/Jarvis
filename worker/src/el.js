@@ -33,7 +33,7 @@ export async function cmdEl(args, ctx) {
 
 const GUN = "bugün|yarın|pazartesi|salı|çarşamba|perşembe|cuma|cumartesi|pazar|\\d{1,2}[./]\\d{1,2}(?:[./]\\d{4})?";
 const SEHIR = "[a-zçğıöşü]{3,20}";
-const YAKA = "(?: (?:avrupa|anadolu)(?: yakası(?:na|ndan)?)?)?";
+const YAKA = "(?: (?:avrupa|anadolu)(?:['’]?(?:ya|dan)| yakası(?:na|ndan)?)?)?";
 const BILET = new RegExp(`^(?:(${GUN})(?: günü)? )?(${SEHIR}${YAKA})(?:['’][dt][ae]n)? (${SEHIR}${YAKA})(?:['’]y?[ae])? (?:(${GUN})(?: günü)? )?(?:için )?(?:en ucuz )?(otobüs|uçak)(?: bileti)? (?:bul|ara|bak|karşılaştır)$`);
 
 // Açık cümle → /el satırı; emin olunmayan her şey null (planlayıcıya gider).
@@ -47,6 +47,7 @@ export function elRequest(text) {
   }
   const m = BILET.exec(raw.toLocaleLowerCase("tr"));
   if (!m || Boolean(m[1]) === Boolean(m[4])) return null;   // gün yoksa ya da iki kez geçiyorsa tahmin yok
-  const yer = (s) => s.replace(/ yakası\S*$/, "");
+  // Eki kesme işaretsiz şehir adını ("kayseriden") jarvis-el çözer: komutla yazılanda da aynı kural geçerli
+  const yer = (s) => s.replace(/ yakası\S*$/, "").replace(/(anadolu|avrupa)['’]?(?:ya|dan)$/, "$1");
   return `bilet ${yer(m[2])} ${yer(m[3])} ${m[1] ?? m[4]} ${m[5]}`;
 }
