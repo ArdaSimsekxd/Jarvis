@@ -93,6 +93,35 @@ test("hub: uygulamaya haber verir, bilgisayarla karıştırmaz", async () => {
   assert.deepEqual(JSON.parse(app.sent.at(-1)), { tip: "pc", online: false });
 });
 
+test("hub: ses programı (jarvis-ses) anahtarla bağlanır, panele haber verilir", async () => {
+  const state = fakeState(), Old = { pair: globalThis.WebSocketPair, res: globalThis.Response };
+  state.acceptWebSocket = (ws, tags) => { ws.tags = tags; state.sockets.push(ws); };
+  globalThis.WebSocketPair = class { constructor() { this[0] = {}; this[1] = fakeWs([]); } };
+  globalThis.Response = class extends Old.res { constructor(b, i) { super(b, i?.status === 101 ? {} : i); if (i?.status === 101) Object.defineProperty(this, "status", { value: 101 }); } };
+  try {
+    const hub = new PcHub(state, { KV: { get: async (k) => (k === "panel:key" ? "anahtar" : null) } });
+    const live = async (q, key) => (await hub.fetch(new Request(`https://x/panel/live${q}`, { headers: { Upgrade: "websocket", ...(key ? { Authorization: `Bearer ${key}` } : {}) } }))).status;
+    assert.equal(await live("?ses=1"), 401);
+    assert.equal(await live("?ses=1", "yanlis"), 401);
+    assert.equal(state.sockets.length, 0);
+    assert.equal(await live("?k=anahtar"), 101);
+    const [app] = state.sockets, last = () => JSON.parse(app.sent.at(-1));
+    assert.deepEqual(last(), { tip: "ses", acik: false });
+    assert.equal(await live("?ses=1", "anahtar"), 101);
+    assert.deepEqual(last(), { tip: "ses", acik: true });
+    const first = state.sockets[1];
+    assert.equal(await live("?ses=1", "anahtar"), 101);
+    assert.equal(first.closed, 4000, "tek ses programı");
+    await hub.webSocketClose(first, 4000, "");
+    assert.deepEqual(last(), { tip: "ses", acik: true }, "yenisi bağlıyken kapandı denmez");
+    state.sockets.splice(1, 1);
+    assert.equal((await call(hub, "status")).online, false, "ses programı bilgisayar ajanı sayılmaz");
+    await hub.webSocketClose(state.sockets[1], 1000, "");
+    state.sockets.splice(1);
+    assert.deepEqual(last(), { tip: "ses", acik: false });
+  } finally { globalThis.WebSocketPair = Old.pair; globalThis.Response = Old.res; }
+});
+
 test("hub: giriş kodu her cihazda geçer, art arda 10 yanlışta giriş kilitlenir", async () => {
   const hub = new PcHub(fakeState(), {});
   const told = [];

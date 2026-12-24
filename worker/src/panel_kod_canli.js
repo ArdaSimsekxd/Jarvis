@@ -42,6 +42,7 @@ export const PANEL_JS_CANLI = String.raw`  // Otobüs ve Tramvay düğmeleri: o 
       try { d = JSON.parse(ev.data); } catch (e) { return; }
       if (d.tip === "live-notice") { displayLiveNotice(d); return; }
       if (d.tip === "yenile") { if (loading) refreshQueued = true; else load(); }
+      if (d.tip === "ses") uyYield(d.acik === true);
       if (d.tip === "bulundu") note("Telefon bulundu, bildirimler durdu.");
       if (d.tip === "pc") {
         renderPc({ pc: { paired: true, online: d.online } });

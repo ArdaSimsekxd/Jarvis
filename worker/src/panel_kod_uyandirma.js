@@ -2,8 +2,17 @@
 // panel_page.js'deki PANEL_HTML'in bir parçası; olduğu gibi yerine konur. String.raw: `${` yalnız parça eklemek için.
 export const PANEL_JS_UYANDIRMA = String.raw`  // ---------- uyandırma sözü: masaüstünde açık sekmede "Jarvis" denince konuşma modu başlar; ses tarayıcıdan çıkmaz ----------
   var UY = "jarvis-uyandirma", uyOn = false, uyTried = false, uyDet = null, uyKeep = [], uyKeepN = 0, uyClip = null, uyTimer = null;
-  var uyStream = null, uyAc = null, uyProc = null, uyResume = null, uyGen = 0;
-  function uyLabel() { $("wakeBtn").textContent = "Uyandırma sözü: " + (uyOn ? "açık" : "kapalı"); }
+  var uyStream = null, uyAc = null, uyProc = null, uyResume = null, uyGen = 0, uySes = false;
+  function uyLabel() { $("wakeBtn").textContent = "Uyandırma sözü: " + (uySes ? "ses programında" : uyOn ? "açık" : "kapalı"); }
+  // jarvis-ses bağlıyken "Jarvis"i o dinler; sayfa susar ki aynı söze iki cevap gelmesin. Program kapanınca seçim geri gelir.
+  function uyYield(on) {
+    if (on === uySes) return;
+    uySes = on;
+    if (on) { if (uyOn) uyStop(); else uyLabel(); return; }
+    var saved = null;
+    try { saved = localStorage.getItem(UY); } catch (e) {}
+    if (saved === "1" && uyDet) uyStart(); else uyLabel();
+  }
   function uyHideWrong() { clearTimeout(uyTimer); $("wakeWrong").hidden = true; }
   function uyStop() {
     uyOn = false; uyGen++; uyLabel(); uyHideWrong();
@@ -59,6 +68,7 @@ export const PANEL_JS_UYANDIRMA = String.raw`  // ---------- uyandırma sözü: 
     });
   }
   $("wakeBtn").addEventListener("click", function () {
+    if (uySes) { note("\"Jarvis\" sözünü bilgisayardaki ses programı dinliyor."); return; }
     if (uyOn) uyStop(); else uyStart();
     try { localStorage.setItem(UY, uyOn ? "1" : "0"); } catch (e) {}
   });
@@ -91,7 +101,7 @@ export const PANEL_JS_UYANDIRMA = String.raw`  // ---------- uyandırma sözü: 
         $("wakeBtn").hidden = false; uyLabel();
         var saved = null;
         try { saved = localStorage.getItem(UY); } catch (e) {}
-        if (saved === "1") uyStart();
+        if (saved === "1" && !uySes) uyStart();
       })
       .catch(function () {});
   }

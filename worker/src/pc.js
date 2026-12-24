@@ -433,6 +433,7 @@ export class PcHub {
     if ((this.state.getTags?.(ws) ?? []).includes("pc") && this.sockets("pc").filter((s) => s !== ws).length === 0) {
       this.broadcast({ tip: "pc", online: false });
     }
+    if ((this.state.getTags?.(ws) ?? []).includes("ses") && this.sockets("ses").filter((s) => s !== ws).length === 0) this.broadcast({ tip: "ses", acik: false });
   }
 
   // Açık Jarvis uygulamalarına haber verir
@@ -547,15 +548,23 @@ export class PcHub {
   // Telefondaki uygulamanın canlı bağlantısı. Tarayıcı başlık ekleyemediği için anahtar adresle gelir (?k=).
   async live(request) {
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return json({ error: "WebSocket bekleniyordu" }, 426);
-    const key = new URL(request.url).searchParams.get("k") ?? "";
+    const q = new URL(request.url).searchParams;
     const real = await this.env.KV?.get(PANEL_KEY);
-    if (!(await sameKey(key, real))) return json({ error: "yetkisiz" }, 401);
+    if (!(await sameKey(q.get("k") ?? bearer(request), real))) return json({ error: "yetkisiz" }, 401);
+    if (q.get("ses") === "1") {   // jarvis-ses (bilgisayardaki ses programı): anahtar başlıkta gelir, tek bağlantı tutulur
+      const old = this.sockets("ses"), pair = new WebSocketPair();
+      this.state.acceptWebSocket(pair[1], ["ses"]);
+      for (const ws of old) try { ws.close(4000, "yeni bağlantı"); } catch { /* kapalı */ }
+      this.broadcast({ tip: "ses", acik: true });
+      return new Response(null, { status: 101, webSocket: pair[0] });
+    }
     const open = this.sockets("app");
     for (const ws of open.slice(0, Math.max(0, open.length - 4))) {   // en fazla 5 açık uygulama
       try { ws.close(4000, "çok bağlantı"); } catch { /* kapalı */ }
     }
     const pair = new WebSocketPair();
     this.state.acceptWebSocket(pair[1], ["app"]);
+    try { pair[1].send(JSON.stringify({ tip: "ses", acik: this.sockets("ses").length > 0 })); } catch { /* kapandı */ }
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
 
