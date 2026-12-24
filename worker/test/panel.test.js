@@ -1714,7 +1714,7 @@ test("panel: uyandırma modeli KV'den gelir", async () => {
 
 const WAKE_FIXTURE = JSON.parse(fs.readFileSync(new URL("./fixtures/uyandirma.json", import.meta.url), "utf8")).model;
 
-async function wakePage({ model = WAKE_FIXTURE, hover = true, ctxState = "running", defer = false, reject = null } = {}) {
+async function wakePage({ model = WAKE_FIXTURE, hover = true, ctxState = "running", defer = false, reject = null, WebSocket } = {}) {
   const { ctx } = panelCtx();
   if (model) await ctx.kv.put(WAKE_KEY, JSON.stringify(model));
   const fetched = [], urls = [], media = [], contexts = [], streams = [], pending = [];
@@ -1736,6 +1736,7 @@ async function wakePage({ model = WAKE_FIXTURE, hover = true, ctxState = "runnin
   const page = runPage({
     stored: "dogru-anahtar",
     extra: {
+      ...(WebSocket ? { WebSocket } : {}),
       navigator, AudioContext, Blob, Float32Array, Float64Array, Int16Array, Uint8Array, Uint16Array, DataView, ArrayBuffer, atob, performance: { now: Date.now },
       matchMedia: (q) => ({ matches: q === "(hover: hover)" && hover }),
       URL: { createObjectURL: (b) => { urls.push(b); return "blob:x"; } },
@@ -1756,6 +1757,27 @@ test("uyandırma: model yoksa düğme gizli", async () => {
   const w = await wakePage({ model: null });
   assert.equal(w.page.el("wakeBtn").hidden, true);
   assert.ok(w.fetched.includes("/panel/uyandirma"));
+});
+
+test("uyandırma: bilgisayardaki ses programı bağlıyken sayfa dinlemez, program kapanınca seçim geri gelir", async () => {
+  const socks = [];
+  class WebSocket { constructor(url) { this.url = url; this.readyState = 1; socks.push(this); } send() {} close() {} }
+  const w = await wakePage({ WebSocket });
+  const tell = (acik) => socks[0].onmessage({ data: JSON.stringify({ tip: "ses", acik }) });
+  w.fire("wakeBtn", "click");
+  await settle();
+  assert.equal(w.media.length, 1);
+  tell(true);
+  assert.equal(w.contexts[0].closed, true, "mikrofon bırakılır");
+  assert.equal(w.page.el("wakeBtn").textContent, "Uyandırma sözü: ses programında");
+  w.fire("wakeBtn", "click");
+  await settle();
+  assert.equal(w.media.length, 1, "program açıkken sayfa mikrofonu açmaz");
+  assert.equal(w.page.store.get("jarvis-uyandirma"), "1", "seçim unutulmaz");
+  tell(false);
+  await settle();
+  assert.equal(w.media.length, 2);
+  assert.equal(w.page.el("wakeBtn").textContent, "Uyandırma sözü: açık");
 });
 
 test("uyandırma: bozuk model düğmeyi gizler", async () => {
