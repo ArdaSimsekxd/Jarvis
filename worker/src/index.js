@@ -13,7 +13,7 @@ import { MAX_NOTES, addNote, cmdHafiza, cmdNot, loadMemory, makeNote, noteData }
 import { cmdTarihler, scanDates } from "./dates.js";
 import { cmdAra, cmdOzetle } from "./web.js";
 import { cmdEl, elRequest } from "./el.js";
-import { PC_FILE, WHERE_HEADER, cmdPc, placeOf } from "./pc.js";
+import { PC_FILE, WHERE_HEADER, cmdPc, pcRequest, placeOf } from "./pc.js";
 import { closedPanel, cmdBul, cmdPanel, handlePanel, homeworkItems, panelClosed, plainText } from "./panel.js";
 import { checkQuakes, cmdDeprem } from "./quake.js";
 import { cmdIslemler, historyQuestion, withJournal } from "./islemler.js";
@@ -47,7 +47,11 @@ import { worldReader } from "./dunya.js";
 import { checkWeather, cmdHava } from "./hava.js";
 import { sendNem } from "./nemlendirici.js";
 import { cmdKestirme, cmdSiri, handleAsk, handleKestirme } from "./kestirme.js";
-import { cmdEkran, screenRequest } from "./ekran.js";
+import { cameraRequest, cmdEkran, cmdKamera, screenRequest } from "./ekran.js";
+import { arastirRequest, cmdArastir } from "./arastir.js";
+import { checkIzleme, cmdIzle, izleRequest } from "./izle.js";
+import { checkSesli, cmdSesli, sesGonder, sesliAcik, sesliRequest } from "./sesli.js";
+import { cmdIzin } from "./izin.js";
 import { belgeMi, cmdDosya, dosyaGeldi, dosyaRequest } from "./dosya.js";
 import { cmdRutin, proposeRoutine, routineDefinition, routineNamed } from "./rutin.js";
 import { cmdGmail, gmailRequest, gmailSocket } from "./gmail.js";
@@ -715,6 +719,11 @@ async function executeCommand(cmd, ctx) {
   if (["pc", "bilgisayar"].includes(cmd.command)) return cmdPc(cmd.args, ctx);
   if (cmd.command === "el") return cmdEl(cmd.args, ctx);
   if (cmd.command === "ekran") return cmdEkran(cmd.args, ctx);
+  if (cmd.command === "kamera") return cmdKamera(cmd.args, ctx);
+  if (["arastir", "araştır", "arastirma"].includes(cmd.command)) return cmdArastir(cmd.args, ctx);
+  if (["izle", "izleme"].includes(cmd.command)) return cmdIzle(cmd.args, ctx);
+  if (["sesli", "brifing"].includes(cmd.command)) return cmdSesli(cmd.command === "brifing" ? "ozet" : cmd.args, ctx);
+  if (["izin", "izinler"].includes(cmd.command)) return cmdIzin(cmd.args, ctx);
   if (["dosya", "dosyalar"].includes(cmd.command)) return cmdDosya(cmd.args, ctx);
   if (cmd.command === "pilot") return cmdPilot(cmd.args, ctx);
   if (cmd.command === "kumanda") return cmdKumanda(cmd.args, ctx);
@@ -863,6 +872,11 @@ async function processMessage(message, ctx) {
     if (heard.error) return void await ctx.send(heard.error);
     text = heard.text;
     await ctx.send(`🎙 <i>${esc(text.slice(0, 500))}</i>`);   // ne duyduğunu göster: yanlış anlaşıldıysa hemen görülür
+    if (ctx.telegram && await sesliAcik(ctx)) {   // sesli mesaja, yazının ardından sesli cevap (/sesli)
+      const said = [];
+      await processMessage({ chat: message.chat, text }, { ...ctx, send: async (t, opts) => { said.push(t); return ctx.send(t, opts); } });
+      return void await sesGonder(ctx, said);
+    }
   }
   const bus = (ctx.panelChat || ctx.telegram) && !ctx.panelOff && busIntent(text);
   if (bus) {
@@ -921,7 +935,7 @@ async function processMessage(message, ctx) {
   if (define) return void await deliver(ctx, [await proposeRoutine(define, ctx, (istek) => planCommands(ctx, istek))]);
   // Açık cümleler model ve kota harcamadan komuta gider; komut kendi denetimlerini yapar.
   for (const [match, run] of [[odakRequest, cmdOdak], [cikisRequest, cmdCikis], [finalRequest, cmdFinal], [devamRequest, cmdDevamsizlik], [harcamaRequest, cmdHarcama],
-    [screenRequest, cmdEkran], [gmailRequest, cmdGmail], ...(ctx.calendar ? [[takvimRequest, cmdTakvim]] : [])]) {
+    [screenRequest, cmdEkran], [cameraRequest, cmdKamera], [arastirRequest, cmdArastir], [izleRequest, cmdIzle], [sesliRequest, cmdSesli], ...(ctx.pc ? [[pcRequest, cmdPc]] : []), [gmailRequest, cmdGmail], ...(ctx.calendar ? [[takvimRequest, cmdTakvim]] : [])]) {
     const args = match(text);
     if (args !== null) return void await deliver(ctx, [await run(args, ctx)]);
   }
@@ -1211,6 +1225,8 @@ function context(env, now = Date.now(), origin = null) {
     cargoKey: env.TRACK17_KEY || null,
     // Panelin sesi (Google Chirp 3 HD Türkçe). Anahtar yoksa panel telefonun kendi sesiyle okur.
     tts: env.GOOGLE_TTS_KEY ? (text, voice) => cloudSpeech(fetch, env.GOOGLE_TTS_KEY, text, voice) : null,
+    // Telegram'a sesli mesaj (base64 MP3)
+    sendVoice: (audio) => telegramUpload(env, "sendVoice", "voice", new Blob([Uint8Array.from(atob(audio), (ch) => ch.charCodeAt(0))], { type: "audio/mpeg" }), "jarvis.mp3"),
     // Bilgisayar bağlantısı (Windows'taki Jarvis programı)
     pc: env.PC ? {
       call: (op, body) => pcCall(env, op, body),
@@ -1344,6 +1360,9 @@ export default {
       runFitness(tagged(c, "fitness")).catch((err) => console.error("fitness çalışmadı", err?.message)),
       scanDates(tagged(c, "tarih", 12 * 3600)).catch((err) => console.error("tarihler okunamadı", err?.message)),
       scanOpportunities(tagged(c, "firsat")).catch((err) => console.error("fırsat taraması çalışmadı", err?.message)),
+      // Hata metni loglanmaz: kayıttaki konudan parça taşıyabilir
+      checkIzleme(tagged(c, "izleme")).catch(() => console.error("konu izleme çalışmadı")),
+      checkSesli(c).catch((err) => console.error("sesli özet gitmedi", err?.message)),
       checkQuakes(tagged(c, "deprem")).catch((err) => console.error("deprem kontrolü çalışmadı", err?.message)),
       checkCargo(tagged(c, "kargo")).catch((err) => console.error("kargo kontrolü çalışmadı", err?.message)),
       crawlBus(c).catch((err) => console.error("durak taraması çalışmadı", err?.message)),

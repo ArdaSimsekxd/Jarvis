@@ -6,7 +6,8 @@ import { loadItems } from "./aklimda.js";
 import { countdownText, daysLeft, examAt, examLabel, upcomingExams } from "./sinav.js";
 import { devamWarnings } from "./devam.js";
 import { freeDays, worldReader } from "./dunya.js";
-import { daySteps, placeSteps, stepTitle } from "./gorev.js";
+import { cmdGorev, daySteps, placeSteps, stepTitle } from "./gorev.js";
+import { izinli } from "./izin.js";
 import { fmtTl } from "./harcama.js";
 import { risks } from "./kurallar.js";
 import { onDate, readCalendar } from "./takvim.js";
@@ -145,13 +146,15 @@ export async function cmdGunum(args, ctx) {
   // başka bir onay beklemiyorsa. "evet" /gorev hatirlat'ı çalıştırır (yapay zekâsız da).
   const first = agendaTasks(data).find(it => it.at !== null);
   if (!first || first.step.hat || first.at < ctx.now + OFFER_LEAD * MIN) return text;
+  const job = `hatirlat ${first.task.id} ${first.step.n} ${time(first.at)}`;
   try {
+    if (await izinli(ctx.kv, "adim")) return `${text}\n${await cmdGorev(job, ctx)}`;
     if ((await ctx.kv.get(PENDING_KEY)) != null) return text;
-    await ctx.kv.put(PENDING_KEY, JSON.stringify({ command: "gorev", args: `hatirlat ${first.task.id} ${first.step.n} ${time(first.at)}` }), { expirationTtl: OFFER_TTL });
+    await ctx.kv.put(PENDING_KEY, JSON.stringify({ command: "gorev", args: job }), { expirationTtl: OFFER_TTL });
   } catch {
     return text;
   }
-  return `${text}\n⏰ «${label(stepTitle(first.task, first.step))}» · ${time(first.at)} için hatırlatayım mı? (<b>evet</b> / <b>hayır</b>)`;
+  return `${text}\n⏰ «${label(stepTitle(first.task, first.step))}» · ${time(first.at)} için hatırlatayım mı? (<b>evet</b> / <b>hayır</b> / <b>hep izin ver</b>)`;
 }
 
 // Dünya modelinin eksik adları → Günüm'deki ad. Ödeme satırı harcama ayı okunamazsa da eksik olabilir.

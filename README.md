@@ -102,10 +102,20 @@ En fazla 300 not saklanır. Fotoğrafların kendisi Telegram'da kalır; botun ke
 Jarvis güncel bilgi için internette arar: "yarın Kayseri'den Ankara'ya otobüs var mı?", "dolar bugün kaç TL?", "RTX 5070 fiyatları ne kadar?" gibi sorularda arama yapar, bulduğu sayfaları okuyup kısa bir cevap yazar ve altına tıklanabilir kaynakları koyar. Bir bağlantı atıp "bunu özetle" ya da "son başvuru ne zaman?" dersen sayfayı okuyup özetler.
 
 - **Komutla:** `/ara soru` ve `/ozetle bağlantı [istek]`.
+- **Derin araştırma (`/arastir konu`):** "LoRa ile NB-IoT farkını derinlemesine araştır" ya da "5G antenlerini araştırıp rapor yaz" de. Jarvis soruyu birkaç aramaya böler, eksik kalanı bir tur daha arar (en fazla 5 arama) ve kaynak numaralı bir rapor yazar; altında emin olmadığı noktalar ve bağlantılar durur. Yapay zekâ kotasının %70'i dolduysa tek arama yapar.
+- **Konu izleme (`/izle konu`):** "TEKNOFEST hakkında yeni bir şey çıkınca haber ver" de. En fazla 5 konuya her gün 12:20'den sonra bakar, yalnız yeni bir gelişme varsa yazar. `/izle` listeyi gösterir, `/izle sil 2` bırakır. Beş konu ayda yaklaşık 150 arama harcar.
 - **Kurulum:** [tavily.com](https://app.tavily.com)'a ücretsiz üye ol (kredi kartı istemez, ayda 1.000 arama), anahtarı GitHub'da `TAVILY_API_KEY` secret'ı olarak ekle ve **Botu kur**'u çalıştır.
 - Kendi bilgilerin (ödev, ders, hafıza) için internete çıkmaz; onları botun kendisinden okur.
 - Soru Tavily'ye, bulunan yazılar Cloudflare'in yapay zekâsına gider. Kişisel bir şey aratmadan önce bunu düşün.
 - Cevaplar internetten geldiği için yanlış ya da eski olabilir; fiyat ve saat gibi bilgileri kaynağından kontrol et. Sayfalardaki yazılar yalnızca veri olarak okunur, içlerindeki talimatlar uygulanmaz.
+
+## Sesli cevap (`/sesli`)
+
+`GOOGLE_TTS_KEY` ekliyse Telegram'da sesli mesaj attığında Jarvis yazılı cevabın ardından aynı cevabı sesli de gönderir (`/sesli kapat` ile kapanır). `/sesli ozet` ya da "günümü sesli anlat" günün özetini okur: hava, dersler, teslimler, hatırlatmalar. `/sesli sabah ac` dersen özet her sabah 08:00'de gelir (başta kapalıdır). Cevabın ilk 600 harfi okunur; giriş kodu, panel bağlantısı ve pano içeriği hiç seslendirilmez. Okunan yazı Google'ın ses servisine gider.
+
+## Sormadan yapılan işler (`/izin`)
+
+Jarvis bir tarihe ya da görev adımına "hatırlatayım mı?" diye sorduğunda **hep izin ver** yazarsan o tür hatırlatmayı bundan sonra sormadan kurar. Yalnız bu iki iş için geçerlidir. Silme, gönderme, bilgisayar ve para işleri her seferinde sorulur. `/izin` durumu gösterir, `/izin kaldir tarih` ya da `/izin kaldir adim` geri alır.
 
 ## Ders dosyaları (`/dosya`)
 
@@ -157,6 +167,10 @@ Güvenlik:
 - Çalındıysa önce polise başvur; fotoğrafları, konumu ve IP adresini onlara verebilirsin. Bilgisayarı kendin geri almaya çalışma.
 
 Kendi uygulamanı eklemek için `%LOCALAPPDATA%\Jarvis\config.json` içindeki `"uygulamalar"` bölümüne `"oyun": "C:\\Games\\oyun.exe"` gibi bir satır yaz. Başlat menüsündeki uygulamaları zaten adıyla açabilir.
+
+**Kameraya bakıp cevaplama (`/kamera`):** "Kameraya bak, elimdeki ne?" de. Bilgisayarın kamerasından tek bir fotoğraf çeker (fotoğraf sohbete de düşer) ve soruyu ona bakarak cevaplar. Yalnız sen isteyince çalışır, kişilerin kim olduğunu tahmin etmez.
+
+**Parlaklık, pano, temizlik:** "parlaklığı 40 yap" ya da `/pc parlaklık kıs` (yalnız dizüstünün kendi ekranı); "panoya … kopyala" ya da `/pc pano metin` yazıyı bilgisayarın panosuna koyar, `/pc pano` panodakini gösterir (panoda parola olabilir: yalnız bu komutla okunur, yapay zekâya gitmez). `/pc temizle` geçici klasörde 7 günden eski dosyaları sayar, `/pc temizle onayla` siler; silinen geri gelmez. Bilgisayar programının 12. sürümü gerekir (`/pc bağla`).
 
 **Ekranını yorumlama (`/ekran`):** "Ekranımda ne var?", "ekrandaki hata ne diyor?" de. Jarvis ekran görüntüsü alır (görüntü sohbete de düşer) ve Cloudflare'deki görüntü modeline okutur. Telegram görüntüyü küçülttüğü için çok küçük yazılar okunmayabilir.
 
@@ -347,6 +361,11 @@ Telegram'da Jarvis botuna yazılır:
 | `/hatalar öğret 1 /dersler yarın` | Aynı soruyu tekrar sorduğunda yarının derslerini doğrudan getirir. |
 | `/hatalar unut 1` | Eşleşmeyi kaldırır. `/hatalar sil` tüm hata kayıtlarını ve eşleşmeleri siler. |
 | `/dosya laplace nerede geçiyor` | Gönderdiğin ders dosyalarında arar, sayfa numarasıyla cevaplar; `/dosya` liste, `/dosya canvas EE201` Canvas dosyaları, `/dosya al 1 3`, `/dosya sil 3` |
+| `/arastir konu` | Derin araştırma: birkaç arama, kaynak numaralı rapor |
+| `/izle konu` | Konuya her gün bakar, yeni gelişme olunca yazar; `/izle`, `/izle sil 1` |
+| `/sesli` | Sesli mesaja sesli cevap; `/sesli ozet`, `/sesli sabah ac` |
+| `/izin` | Sormadan yapılan küçük işler; `/izin kaldir tarih` |
+| `/kamera elimdeki ne` | Bilgisayarın kamerasına bakıp cevaplar |
 | `/ekran bu hata ne diyor` | Ekran görüntüsü alır ve ne olduğunu anlatır ("ekranımda ne var?" de olur) |
 | `/rutin film zamanı = /pc aç netflix ; /pc ses 40` | Rutin kaydeder; sonra yalnız "film zamanı" yaz. `/rutin` listeler, `/rutin sil film zamanı` siler |
 | `/pilot hesap makinesi: 12 ile 7'yi çarp` | Açık bir uygulamayı adım adım kullanır. `/pilot onay KOD`, `/pilot dur` |
@@ -663,7 +682,11 @@ worker/src/kurallar.js        dünya modelinden çakışma ve risk kuralları (d
 worker/src/hava.js            Hava durumu (Open-Meteo): /hava, önemli durumlarda sabah ve akşam uyarısı
 worker/src/nemlendirici.js    Nemlendirici hatırlatması: her gün 09:00 ve 23:00 (salı/cuma +1, çarşamba +2)
 worker/src/kestirme.js        iPhone tetikleyicileri (Kestirmeler): alarm, okula varış, eve varış; "Hey Siri, Jarvis"
-worker/src/ekran.js           /ekran: ekran görüntüsünü görüntü modeline okutur
+worker/src/ekran.js           /ekran ve /kamera: ekran görüntüsünü ya da kamera fotoğrafını görüntü modeline okutur
+worker/src/arastir.js         /arastir: birkaç aramayla kaynaklı rapor
+worker/src/izle.js            /izle: konu izleme, günlük tarama
+worker/src/sesli.js           /sesli: Telegram'da sesli cevap ve sabah özeti
+worker/src/izin.js            /izin: "hep izin ver" denebilen iki hatırlatma işi
 worker/src/dosya.js           /dosya: ders PDF'leri ve slaytlarında kaynaklı soru-cevap, Canvas'tan alma
 worker/src/pc_is_dosya.js     ders dosyalarının metni, gömmeleri ve araması (PcHub)
 worker/src/pilot.js           /pilot: isteği bilgisayara iletir, sıradaki adımı yapay zekâya seçtirir (kurallar jarvis-el'de)

@@ -25,6 +25,7 @@ for (const table of [SOHBET_OPS, KAYIT_OPS, BILDIRIM_OPS, CIHAZ_OPS, TESLIM_OPS,
 export const PC_OPS = Object.freeze(Object.keys(OPS));
 
 export const PC_FILE = "pc/jarvis_pc.py";
+const MAX_PANO = 2000;
 const PAIR_TRIES = 10;                   // bu kadar yanlış denemeden sonra kod silinir
 const WAIT_MS = 9000;                    // bilgisayarın cevabı için beklenen süre (Telegram cevabı 30 saniyeye sığmalı)
 const SLOW_WAIT_MS = 15000;              // ekran görüntüsü gibi yavaş işler için
@@ -45,6 +46,8 @@ export const PC_HELP = [
   "<code>/pc ekran</code> ekran görüntüsü · <code>/pc kamera</code> kameradan fotoğraf · <code>/pc konum</code> bilgisayar nerede",
   "<code>/pc kayıp</code> kayıp/çalıntı modu: fotoğraf, konum, kilit; 15 dakikada bir tekrar. Bulunca <code>/pc bulundu</code>",
   "<code>/pc ses 40</code> · <code>/pc ses aç</code> · <code>/pc ses kıs</code> · <code>/pc ses kapat</code>",
+  "<code>/pc parlaklık 40</code> · <code>/pc pano metin</code> panoya koyar, <code>/pc pano</code> panodakini gösterir",
+  "<code>/pc temizle</code> 7 günden eski geçici dosyaları sayar; silmek için sorar",
   "<code>/pc müzik durdur</code> · <code>/pc müzik sonraki</code> · <code>/pc müzik önceki</code>",
   "<code>/pc aç spotify</code> uygulama, site ya da bağlantı açar; <code>/pc uygulamalar</code> tanıdıklarım",
   "<code>/pc dosyalar</code> İndirilenler ve Masaüstündeki son dosyalar; <code>/pc dosya 3</code> 3. dosyayı gönderir",
@@ -98,6 +101,18 @@ export function parsePc(args) {
     if (["kapat", "sessiz", "sustur", "sifir"].includes(rest[0])) return job("ses", "0");
     return { say: "Sesi nasıl ayarlayayım? Örnek: <code>/pc ses 40</code>, <code>/pc ses aç</code>, <code>/pc ses kıs</code>" };
   }
+  if (["parlaklik", "isik"].includes(first)) {
+    const n = /^\d{1,3}$/.test(rest[0] ?? "") ? Number(rest[0]) : null;
+    if (n !== null && n <= 100) return job("parlaklik", String(n));
+    if (["ac", "artir", "yukselt"].includes(rest[0])) return job("parlaklik", "ac");
+    if (["kis", "azalt", "dusur"].includes(rest[0])) return job("parlaklik", "kis");
+    return { say: "Parlaklığı nasıl ayarlayayım? Örnek: <code>/pc parlaklık 40</code>, <code>/pc parlaklık kıs</code>" };
+  }
+  if (first === "pano") {   // yazı verilirse panoya koyar (satırları korunur), verilmezse panodakini gösterir
+    const text = String(args).trim().replace(/^\S+\s*/, "");
+    return text.length > MAX_PANO ? { say: `Panoya en fazla ${MAX_PANO} karakter yazabilirim.` } : job("pano", text);
+  }
+  if (first === "temizle") return job("temizle", rest[0] === "onayla" ? "onayla" : "");   // onaysız yalnız sayar
   if (["muzik", "medya", "sarki", "video"].includes(first)) {
     if (["sonraki", "gec", "ileri", "atla"].includes(rest[0])) return job("medya", "sonraki");
     if (["onceki", "geri"].includes(rest[0])) return job("medya", "onceki");
@@ -120,6 +135,16 @@ export function parsePc(args) {
   }
   if (/^https?:\/\//i.test(raw)) return job("ac", raw.slice(0, 300));
   return { say: tail || first ? `Bunu bilgisayarda nasıl yapacağımı bilmiyorum.\n\n${PC_HELP}` : PC_HELP };
+}
+
+// "Parlaklığı 40 yap", "panoya merhaba yaz" → /pc argümanı. Panoyu okumak ve temizlik yalnız açık komutla.
+export function pcRequest(text) {
+  const raw = String(text ?? "").trim().replace(/^(?:hey )?jarvis,? /i, "");
+  const s = plain(raw).replace(/\s+/g, " ").replace(/[.!]+$/, "");
+  const m = /^(?:bilgisayarin |ekran(?:in)? )*parlakli(?:gi|gini|k) (?:%|yuzde )?(\d{1,3}|ac|artir|yukselt|kis|azalt|dusur)(?:['’]?(?:a|e|ya|ye))?(?: (?:yap|getir|ayarla|al))?$/.exec(s);
+  if (m) return `parlaklik ${m[1]}`;
+  const p = /^(?:(?:şunu|bunu) )?panoya (?:kopyala|yaz|koy): ?([^]+)$/iu.exec(raw) ?? /^panoya ([^]+?) (?:yaz|kopyala|koy)[.!]*$/iu.exec(raw);
+  return p ? `pano ${p[1].trim()}` : null;
 }
 
 const SETUP_CAPTION = [
@@ -612,7 +637,7 @@ export class PcHub {
     }
     // Ekran görüntüsü ve kamera fotoğrafı panelin sohbetine de düşer (Telegram'ın en büyük boyutunun kimliğiyle)
     const img = asPhoto ? (await res.json().catch(() => null))?.result?.photo?.at(-1)?.file_id : null;
-    if (typeof img === "string" && caption.startsWith("🖥 Ekran görüntüsü")) this.shot = img;   // /ekran bekliyorsa bunu yorumlar (yalnız bellekte)
+    if (typeof img === "string" && this.shotFrom && caption.startsWith(this.shotFrom)) this.shot = img;   // /ekran ya da /kamera bekliyorsa bunu yorumlar (yalnız bellekte)
     if (typeof img === "string") await this.internal("chatphoto", { img, t: caption }).catch((err) => console.error("fotoğraf sohbete yazılamadı", err?.message));
     return json({ ok: true });
   }

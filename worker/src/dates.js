@@ -4,6 +4,7 @@
 // Mail ve duyuru yazısı dışarıdan gelir: yalnızca veri olarak işlenir, modelden yalnızca olay adı ve tarih alınır.
 import { askJson, looseJson } from "./ai.js";
 import { MAIL_KEY, PENDING_KEY, WEEKDAYS, esc, fmtDateTime, isQuiet, plain, trParts, trToMs } from "./logic.js";
+import { izinli } from "./izin.js";
 import { addNotes, loadMemory, makeNote, words } from "./memory.js";
 import { daysLeft, examPassed, isExam } from "./sinav.js";
 
@@ -223,8 +224,12 @@ export async function processItem(item, ctx) {
     lines.push(`• <b>${esc(ev.what)}</b>: ${esc(whenText(ev))}${note ? "" : " (hafıza dolu olduğu için kaydedemedim)"}`);
   }
   // Komut ya da panel yerine soru: sıradaki "evet" hatırlatmaları kurar (brain.js resolvePending)
-  const offered = ids.length > 0 && (await offerReminders(ctx, ids));
-  const offer = offered ? `\n\n${ids.length > 1 ? "Bunları" : "Bunu"} hatırlatayım mı? <b>Evet</b> dersen 3 gün, 1 gün ve 2 saat önce haber veririm.` : "";
+  // "Hep izin ver" denmişse sorulmaz, hatırlatmalar hemen kurulur (/izin)
+  const auto = ids.length > 0 && ctx.reminders && (await izinli(ctx.kv, "tarih"));
+  const set = [];
+  if (auto) for (const id of ids) set.push(await remindNote(ctx, id).then((r) => r.error ?? remindedText(r), () => "Hatırlatmayı kuramadım; /tarihler ile bakabilirsin."));
+  const offered = ids.length > 0 && !auto && (await offerReminders(ctx, ids));
+  const offer = offered ? `\n\n${ids.length > 1 ? "Bunları" : "Bunu"} hatırlatayım mı? <b>Evet</b> dersen 3 gün, 1 gün ve 2 saat önce haber veririm; <b>hep izin ver</b> dersen bir daha sormam.` : set.length ? `\n\n${set.join("\n")}` : "";
   const head = item.source === "mail" ? "📅 <b>Mailde tarih buldum</b>" : "📅 <b>Duyuruda tarih buldum</b>";
   await ctx.send(`${head}\n<i>${esc(source.slice(0, 200))}</i>\n\n${lines.join("\n")}${offer}`);
   return events.length;

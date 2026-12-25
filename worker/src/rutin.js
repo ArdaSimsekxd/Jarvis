@@ -10,7 +10,7 @@ const MAX_ROUTINES = 15, MAX_STEPS = 6, MAX_NAME = 40, MAX_STEP = 200, PENDING_S
 const SAFE = new Set(["kumanda", "gunum", "simdi", "dersler", "yemek", "odevler", "notlar", "mailler", "gmail", "takvim", "hatirlatmalar", "hava", "otobus", "tramvay",
   "eczane", "cikis", "odak", "ekran", "aklimda", "kota", "varlik", "pc"]);
 const READ_ONLY = new Set(["gmail", "aklimda", "otobus", "cikis"]);   // bu komutların argümanı kayıt değiştirebilir: rutinde yalnız argümansız (otobüste durak numarası)
-const SAFE_PC = new Set(["ses", "medya", "ac", "kilitle", "ekran", "durum", "uyku"]);
+const SAFE_PC = new Set(["ses", "parlaklik", "medya", "ac", "kilitle", "ekran", "durum", "uyku"]);
 const RESERVED = /^(?:evet|hayir|tamam|olur|onayla|iptal|vazgec|sil|yardim|liste|bitti|selam|merhaba)$/;
 
 export const RUTIN_HELP = ["🎬 <b>Rutinler</b>", "Kur: <code>/rutin film zamanı = /pc aç netflix ; /pc ses 40</code>",

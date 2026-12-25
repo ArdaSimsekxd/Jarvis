@@ -146,6 +146,8 @@ export function toSteps(actions, nowMs, message = "") {
         steps.push({ type: "confirm", command: "pc", args: first, label });
       } else if (["ayir", "kaldir", "unut"].includes(first)) {
         steps.push({ type: "confirm", command: "pc", args: "ayir", label: "Bilgisayarın Jarvis bağlantısını kaldır" });
+      } else if (/^(?:pano|temizle)/.test(first)) {
+        steps.push({ type: "say", text: "Panoya bakmayı ve geçici dosyaları temizlemeyi yalnız sen <code>/pc pano</code> ya da <code>/pc temizle</code> yazınca yaparım." });
       } else {
         steps.push({ type: "private", label: "bilgisayar", command: "pc", args: job });
       }
