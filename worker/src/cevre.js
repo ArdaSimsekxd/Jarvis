@@ -135,13 +135,9 @@ function birthdayOf(text, nowMs) {
 
 // ---------- Kişi adı ----------
 
-// Eki kesme işaretsiz yazılınca "koraya" Koray'a, "ayşeye" Ayşe'ye demektir: y ve n ile biten yaygın adlar
-const YN_NAMES = new Set(`koray tugay eray olcay nuray gulay ilkay altay tuncay gunay senay umay akay aktay balkay berkay birkay ergunay gokay
-hasan kaan can cihan ceren eren baran beren ozan orhan burhan erkan serkan furkan volkan gurkan hakan okan sinan selin yasin emin metin aydin
-nurhan ayhan ilhan erhan gokhan batuhan oguzhan emirhan kagan dogan aslan arslan turan kenan adnan osman suleyman numan ramazan irfan burcin
-evren devran ekin engin ergin cetin tekin nilgun nurten gulsen sukran canan handan neslihan perihan aylin pelin ezgin deren
-derin defin duran boran tarkan atakan alican mertcan ayten birsen nermin yasemin nesrin sezen suzan huseyin muhsin sahin`.split(/\s+/));
 const TITLES = "abla|abi|agabey|hoca|teyze|amca|dayi|hala|yenge|bey|hanim|dede|nine|usta|kaptan";
+// Kesme işaretsiz ve kayıtsız bir kelime ancak buysa kişidir: "hocaya", "anneme", "kardeşimle". "kahveye", "partiye" değildir.
+const KIN = new RegExp(`^(?:(?:${TITLES}|anne|baba|anneanne|babaanne|kardes|kuzen|yegen)(?:[iu]?m)?|esim|nisanlim|sevgilim)$`);
 // Kişi olmayan sık kelimeler: soru sorulmaz, mesaj sohbete gider
 const NOT_PERSON = new Set(`ben bana ban sen sana san o on ona biz bize siz size onlar bun buna sun suna kendi kendim kendin herkes kimse kim kimi hepsi biri ev okul ders is sinav yurt
 kutuphane toplanti spor fitness market durak sehir sinema kampus staj proje odev kurs hastane doktor eczane banka kargo berber kuafor tatil gezi mac film konser
@@ -150,19 +146,16 @@ seninle benim senin onun bizim sizin bunun kimin telefon mesaj mail arkadas arka
 sey boyle soyle oyle kolay guzel oncelik sira hedef plan is yer`.split(/\s+/));
 const SUFFIX = { e: /^[yn]?[ae]$/, le: /^y?l[ae]$/, in: /^n?[iu]n$/ };
 
-// "ahmete" + "e" -> { ad: "ahmet", sure: false }. sure: kesme işareti ya da kayıtlı bir kişi
+// "Ahmet'e" + "e" -> { ad: "Ahmet", sure: true }. sure: kesme işareti ya da kayıtlı bir kişi; yakınlık sözünde false
 function bareName(word, kind, known) {
   const p = plain(word), cut = word.indexOf("'");
   if (/\d/.test(p)) return null;
   if (cut >= 2) return SUFFIX[kind].test(p.slice(cut + 1)) && !NOT_PERSON.has(p.slice(0, cut)) ? { ad: word.slice(0, cut), sure: true } : null;
   const one = known.map((ad) => plain(ad).split(" ").at(-1)).filter((ad) => p.startsWith(ad) && SUFFIX[kind].test(p.slice(ad.length))).sort((a, b) => b.length - a.length)[0];
   if (one) return { ad: word.slice(0, one.length), sure: true };
-  const vowel = { e: /^(.+[aeiou])y[ae]$/, le: /^(.+[aeiou])yl[ae]$/, in: /^(.+[aeiou])n[iu]n$/ }[kind].exec(p)?.[1];
-  let base = vowel;
-  if (vowel && YN_NAMES.has(vowel + (kind === "in" ? "n" : "y"))) base = p.slice(0, vowel.length + 1);
-  base ??= { e: /^(.+[^aeiou])[ae]$/, le: /^(.+[^aeiou])l[ae]$/, in: /^(.+[^aeiou])[iu]n$/ }[kind].exec(p)?.[1];
-  if (!base || base.length < 2 || NOT_PERSON.has(base) || NOT_PERSON.has(p)) return null;
-  return { ad: word.slice(0, base.length), sure: false };
+  const base = { e: /^(.+?)y?[ae]$/, le: /^(.+?)y?l[ae]$/, in: /^(.+?)n?[iu]n$/ }[kind].exec(p)?.[1];
+  const kin = [base, `${base}y`].find((b) => KIN.test(b));   // "beye": y ekin değil adın
+  return kin ? { ad: word.slice(0, kin.length), sure: false } : null;
 }
 
 const capital = (w) => /^\p{Lu}/u.test(w);
@@ -172,7 +165,9 @@ const nice = (name) => name.split(" ").map((w) => w.charAt(0).toLocaleUpperCase(
 function findPerson(words, kind, known) {
   const ps = words.map(plain), title = new RegExp(`^(?:${TITLES})$`);
   const at = (i) => {
-    if (kind === "le" && ps[i + 1] === "ile" && !NOT_PERSON.has(ps[i]) && !/\d/.test(ps[i])) return { ad: words[i], sure: true, size: 2 };
+    // "Ahmet ile": büyük harfli, yakınlık sözü ya da kayıtlı; "tatil planı ile ilgili" kişi değildir
+    if (kind === "le" && ps[i + 1] === "ile" && ps[i + 2] !== "ilgili" && !NOT_PERSON.has(ps[i]) && !/\d/.test(ps[i])
+      && (capital(words[i]) || KIN.test(ps[i]) || known.some((k) => plain(k).split(" ").at(-1) === ps[i]))) return { ad: words[i], sure: true, size: 2 };
     const hit = bareName(words[i], kind, known);
     return hit && { ...hit, size: 1 };
   };

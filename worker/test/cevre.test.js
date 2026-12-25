@@ -30,13 +30,15 @@ const stored = (ctx) => JSON.parse(ctx.kv.values.get(CEVRE_KEY) ?? "null");
 const person = (over = {}) => ({ id: 1, ad: "Ahmet", sozler: [], konusma: [], ...over });
 const record = (...kisiler) => ({ next: 50, kisiler });
 
-test("çevre: söz cümleleri kesme işaretli ve işaretsiz tanınır", () => {
+test("çevre: söz cümleleri kesme işareti, unvan ya da yakınlık sözüyle tanınır", () => {
   for (const [text, ask] of [
     ["Ahmet'e cuma kitabı götüreceğim dedim", "soz Ahmet | kitabı götüreceğim | 2026-12-25"],
-    ["ahmete cuma kitabı götüreceğim dedim.", "soz Ahmet | kitabı götüreceğim | 2026-12-25"],
+    ["hocaya yarın ödevi atacağım dedim", "soz Hoca | ödevi atacağım | 2026-12-25"],
+    ["kardeşime cuma kitabı götüreceğim dedim.", "soz Kardeşim | kitabı götüreceğim | 2026-12-25"],
+    ["ali beye yarın uğrayacağım dedim", "soz Ali Bey | uğrayacağım | 2026-12-25"],
     ["Ahmet’e cuma günü kitabı götüreceğime söz verdim", "soz Ahmet | kitabı götüreceğim | 2026-12-25"],
-    ["ayşeye yarın ararım dedim", "soz Ayşe | ararım | 2026-12-25"],
-    ["koraya 26.12'de notları atacağım dedim", "soz Koray | notları atacağım | 2026-12-26"],
+    ["Ayşe'ye yarın ararım dedim", "soz Ayşe | ararım | 2026-12-25"],
+    ["Koray'a 26.12'de notları atacağım dedim", "soz Koray | notları atacağım | 2026-12-26"],
     ["yarın anneme markete uğrayacağım diye söz verdim", "soz Annem | markete uğrayacağım | 2026-12-25"],
     ["Ahmet'e söz verdim, 3 ocakta taşınmasına yardım edeceğim", "soz Ahmet | taşınmasına yardım edeceğim | 2027-01-03"],
     ["Elif ablaya haftaya salı uğrayacağım dedim", "soz Elif Abla | uğrayacağım | 2026-12-29"],
@@ -50,17 +52,17 @@ test("çevre: söz cümleleri kesme işaretli ve işaretsiz tanınır", () => {
 test("çevre: konuşma ve doğum günü cümleleri", () => {
   for (const [text, want] of [
     ["Ahmet'le dün staj hakkında konuştuk", { ask: "konusma Ahmet | staj hakkında | 2026-12-23" }],
-    ["ayşeyle tatil planını konuştuk", { ask: "konusma Ayşe | tatil planını | 2026-12-24" }],
+    ["babamla tatil planını konuştuk", { ask: "konusma Babam | tatil planını | 2026-12-24" }],
     ["bugün Ahmet ile projeyi konuştum", { ask: "konusma Ahmet | projeyi | 2026-12-24" }],
-    ["selinle geçen cuma sinemayı konuştuk", { ask: "konusma Selin | sinemayı | 2026-12-18" }],
+    ["Selin'le geçen cuma sinemayı konuştuk", { ask: "konusma Selin | sinemayı | 2026-12-18" }],
     ["Ahmet'le en son ne konuştuk?", { run: "son Ahmet" }],
-    ["ahmetle en son ne zaman görüştük", { run: "son Ahmet" }],
+    ["Ahmet'le en son ne zaman görüştük", { run: "son Ahmet" }],
     ["kime ne söz verdim?", { run: "sozler" }],
     ["Ahmet'e ne söz verdim?", { run: "sozler Ahmet" }],
-    ["ahmete verdiğim sözü tuttum", { run: "tamam Ahmet" }],
+    ["Ahmet'e verdiğim sözü tuttum", { run: "tamam Ahmet" }],
     ["Ahmet'in doğum günü 3 Mart", { ask: "dogum Ahmet | 3 Mart" }],
-    ["hasanın doğum günü 3 martta", { ask: "dogum Hasan | 3 Mart" }],
-    ["ayşenin doğum günü 29.02", { ask: "dogum Ayşe | 29 Şubat" }],
+    ["annemin doğum günü 3 martta", { ask: "dogum Annem | 3 Mart" }],
+    ["Ayşe'nin doğum günü 29.02", { ask: "dogum Ayşe | 29 Şubat" }],
     ["yarın Ahmet'in doğum günü", { ask: "dogum Ahmet | 25 Aralık" }],
     ["Ahmet'in doğum günü 3 Mart, kaydet", { run: "dogum Ahmet | 3 Mart" }],
     ["Ahmet'in doğum günü ne zamandı?", { birthday: "Ahmet" }],
@@ -68,6 +70,8 @@ test("çevre: konuşma ve doğum günü cümleleri", () => {
   ]) assert.deepEqual(parseSentence(text, [], NOW), want, text);
   // Kayıtlı kişi, ekin belirsiz olduğu yerde de doğru bulunur
   assert.deepEqual(parseSentence("mirayla dün işi konuştuk", ["Miray"], NOW), { ask: "konusma Miray | işi | 2026-12-23" });
+  assert.deepEqual(parseSentence("ahmete cuma kitabı götüreceğim dedim", ["Ahmet"], NOW), { ask: "soz Ahmet | kitabı götüreceğim | 2026-12-25" });
+  assert.deepEqual(parseSentence("ahmet ile işi konuştuk", ["Ahmet"], NOW), { ask: "konusma Ahmet | işi | 2026-12-24" });
 });
 
 test("çevre: başka cümleler yutulmaz", () => {
@@ -76,6 +80,8 @@ test("çevre: başka cümleler yutulmaz", () => {
     "Ahmet'e cuma kitabı götüreceğim dedim mi?", "Ahmet'e söz vermedim", "Ahmet'e gelmeyeceğim dedim", "Ahmet'e yarın kitabı götürmemi hatırlat", "ne dedim ben",
     "seninle en son ne konuştuk?", "Ahmet'le konuşmadık", "Ahmet'le konuştuk", "doğum günüm 3 mart", "Ahmet'in doğum günü için ne alsam", "Ahmet'in doğum günü 31 şubat",
     "EE452'ye yarın çalışacağım dedim", "okula yarın gideceğim dedim", "telefonla konuştuk", "söz", "bugün çok yoruldum", "/cevre", "Ahmet'e a | b yapacağım dedim",
+    "kahveye gideceğim dedim", "Partiye geleceğim dedim", "Yarın denize gideceğim dedim", "diyete başlayacağım dedim", "köpeğe mama alacağım dedim",
+    "grupla projeyi konuştuk", "Arkadaşımla tatili konuştuk", "tatil planı ile ilgili konuştuk", "Tatil ile ilgili planı konuştuk", "ahmete cuma kitabı götüreceğim dedim", "filmin doğum günü 3 Mart",
   ]) assert.equal(parseSentence(text, [], NOW), null, text);
 });
 
