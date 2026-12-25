@@ -76,6 +76,18 @@ export function mentionedLine(text) {
   return LINE_MENTION.exec(plain(text).replace(/['’]/g, " ").replace(/\s+/g, " "))?.[1] ?? null;
 }
 
+// Durağı belli bir cümlede kalan sayı hattır: "4. durakta 292 var mı", "292 otobüsü 4. durağa kaçta gelir". Süre, saat, uzaklık
+// ve adet sayılmaz; tek haneli sayı yalnız "5 nolu", "5 hattı" diye yazılınca hattır. Dönen: hat ya da null.
+const UNIT = "(?:dk|dakika|saat|sn|saniye|km|metre|m|kisi|tane|kez|defa|dura[kg]|tl|lira|gun|hafta)";
+const LINE_LEFT = new RegExp(`(?<![\\w.,:]|saat )(?:(\\d{3})(?![\\w.:])(?! ${UNIT})|(\\d{2})(?![\\w.:])(?! (?:${UNIT}|[dt][ea]\\b|gibi|bucuk))|(\\d)(?= (?:nolu|numarali|hat)))`);
+export function lineAtStop(text) {
+  let s = plain(text).replace(/['’]/g, " ").replace(/\s+/g, " ");
+  const stop = STOP_MENTION.map((re) => re.exec(s)).find(Boolean);
+  if (stop) s = `${s.slice(0, stop.index)} ${s.slice(stop.index + stop[0].length)}`;
+  const m = LINE_LEFT.exec(s);
+  return m ? m[1] ?? m[2] ?? m[3] : null;
+}
+
 const getHeaders = () => { const { "Content-Type": _, ...h } = HEADERS; return h; };
 const arrivalsUrl = (id) => `${BASE}/OtobusTramvayHatlari/DurakDetay?DurakID=${encodeURIComponent(String(id))}`;
 const SEARCH_URL = `${BASE}/DurakListInp/`;   // adla arama (11 Aralık'ta buraya taşındı, numarayla boş döner)
