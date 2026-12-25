@@ -26,7 +26,7 @@ from pathlib import Path
 
 # Telegram'dan gelen dosyada Jarvis bir sonraki satırı doldurur (tek kullanımlık eşleştirme kodu).
 PAIRING = ""
-VERSION = 10
+VERSION = 11
 # Cloudflare, Python'un varsayılan tanıtımıyla ("Python-urllib") gelen istekleri engelliyor (HTTP 403, hata 1010).
 USER_AGENT = f"JarvisPC/{VERSION} (Windows)"
 
@@ -904,6 +904,77 @@ def start_pilot(cfg, line):
     return "🕹 Başlıyorum. Fareye ve klavyeye dokunma; dokunursan dururum. Durdurmak için: /pilot dur"
 
 
+# Kumanda: öndeki pencereyi söylenen sözle kullanma. Tıklama, yazma ve kurallar jarvis-el'de (el/kumanda.py); süreç açık kalır ki
+# ekrandaki numaralar ve onay bekleyen adım bir sonraki sözde dursun. Adımlar ve ekrandaki yazılar loglanmaz.
+HAND_WAIT = 12
+HAND_LOCAL = ("ac", "ses", "medya")   # programın zaten bildiği işler
+hand_lock = threading.Lock()
+hand_proc = None
+
+
+def ask_hand(message):
+    """jarvis-el'e bir satır, bir cevap. Cevap gelmezse süreç kapatılır; yarım kalan iş sonra kendiliğinden sürmez."""
+    global hand_proc
+    if hand_proc is None or hand_proc.poll() is not None:
+        hand_proc = subprocess.Popen([str(EL_DIR / ".venv" / "Scripts" / "python.exe"), "-m", "el", "kumanda-uzak"], cwd=EL_DIR, stdin=subprocess.PIPE,
+                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=CREATE_NO_WINDOW)
+    proc = hand_proc
+    alarm = threading.Timer(HAND_WAIT, proc.kill)
+    alarm.start()
+    try:
+        proc.stdin.write((json.dumps(message) + "\n").encode())
+        proc.stdin.flush()
+        out = json.loads(proc.stdout.readline())
+        return {"metin": str(out["metin"]), **({"kod": str(out["kod"])} if out.get("kod") else {})}
+    finally:
+        alarm.cancel()
+
+
+def hand_job(arg, cfg):
+    """{"adimlar": [...]} ya da {"onayla": kod} -> {"metin", "kod"?} (JSON yazı)"""
+    def answer(text, **more):
+        return json.dumps({"metin": text, **more}, ensure_ascii=False)
+    try:
+        message = json.loads(arg)
+        steps = message.get("adimlar", [])
+        if not all(isinstance(s, list) and s and all(isinstance(x, str) for x in s) for s in steps):
+            raise ValueError
+    except (ValueError, AttributeError, TypeError):
+        return answer("Bu isteği anlayamadım.")
+    groups = [] if steps else [message]
+    for step in steps:
+        if step[0] in HAND_LOCAL:
+            groups.append(step)
+        elif groups and isinstance(groups[-1], dict):
+            groups[-1]["adimlar"].append(step)
+        else:
+            groups.append({"adimlar": [step]})
+    if any(isinstance(g, dict) for g in groups) and not ((EL_DIR / "el" / "kumanda.py").exists() and (EL_DIR / ".venv" / "Scripts" / "python.exe").exists()):
+        return answer("Sesli kumanda bu bilgisayarda kurulu değil: jarvis-el klasörünü güncelle (git pull).")
+    if not hand_lock.acquire(timeout=5):
+        return answer("Önceki komut hâlâ sürüyor.")
+    done = []
+    try:
+        for n, group in enumerate(groups):
+            if isinstance(group, list):
+                done.append(do_job({"is": group[0], "arg": group[1] if len(group) > 1 else ""}, cfg))
+                if group[0] == "ac" and n + 1 < len(groups):
+                    time.sleep(3)   # pencere öne gelsin
+                continue
+            out = ask_hand(group)
+            done.append(out["metin"])
+            if out.get("kod"):
+                if n + 1 < len(groups):
+                    done.append("Sonraki adımları onaydan sonra yeniden söyle.")
+                return answer(" ".join(done), kod=out["kod"])
+        return answer(" ".join(done))
+    except Exception as err:   # noqa: BLE001
+        log(f"kumanda işi yapılamadı: {type(err).__name__}")
+        return answer(" ".join([*done, "Bunu yapamadım."]))
+    finally:
+        hand_lock.release()
+
+
 def el_tick(cfg):
     """Zamanı gelen fiyatlara bakar. Haber ancak Jarvis aldıktan sonra teslim edilmiş sayılır."""
     if not (EL_DIR / "data" / "el.db").exists() or not el_busy.acquire(blocking=False):
@@ -945,6 +1016,8 @@ def do_job(job, cfg):
         return stop_focus()
     if what == "el":
         return start_el(cfg, arg)
+    if what == "kumanda":
+        return hand_job(arg, cfg)
     if what == "pilot":
         return start_pilot(cfg, arg)
     if what == "durum":

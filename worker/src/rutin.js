@@ -1,12 +1,13 @@
 // Rutinler (/rutin): bir ad, birkaç komut. "film zamanı" yazınca ya da söyleyince adımlar sırayla çalışır.
 // Adım yalnız SAFE listesindeki komutlardan olabilir: silen, para ya da kayıt yazan, bilgisayarı kapatan komut rutine giremez,
 // çünkü rutin tek sözle, onay sormadan çalışır. Kayıt KV "rutin"de: { items: [{ ad, adimlar: ["/pc ses 40"] }] }.
+import { kumandaRequest } from "./kumanda.js";
 import { PENDING_KEY, esc, parseCommand, plain } from "./logic.js";
 import { parsePc } from "./pc.js";
 
 export const RUTIN_KEY = "rutin";
 const MAX_ROUTINES = 15, MAX_STEPS = 6, MAX_NAME = 40, MAX_STEP = 200, PENDING_S = 600;
-const SAFE = new Set(["gunum", "simdi", "dersler", "yemek", "odevler", "notlar", "mailler", "gmail", "takvim", "hatirlatmalar", "hava", "otobus", "tramvay",
+const SAFE = new Set(["kumanda", "gunum", "simdi", "dersler", "yemek", "odevler", "notlar", "mailler", "gmail", "takvim", "hatirlatmalar", "hava", "otobus", "tramvay",
   "eczane", "cikis", "odak", "ekran", "aklimda", "kota", "varlik", "pc"]);
 const READ_ONLY = new Set(["gmail", "aklimda", "otobus", "cikis"]);   // bu komutların argümanı kayıt değiştirebilir: rutinde yalnız argümansız (otobüste durak numarası)
 const SAFE_PC = new Set(["ses", "medya", "ac", "kilitle", "ekran", "durum", "uyku"]);
@@ -37,6 +38,7 @@ export function stepError(step) {
   const shown = `<code>${esc(String(step).slice(0, 60))}</code>`;
   if (!c || step.length > MAX_STEP) return `${shown} bir komut değil. Adımlar / ile başlamalı.`;
   if (!SAFE.has(c.command)) return `${shown} rutine eklenemez.`;
+  if (c.command === "kumanda" && !kumandaRequest(c.args)) return `${shown} rutine eklenemez.`;   // "onayla" da giremez
   if (c.command === "pc" && !SAFE_PC.has(parsePc(c.args).job?.is)) return `${shown} rutine eklenemez.`;
   if (READ_ONLY.has(c.command) && c.args && !(c.command === "otobus" && /^\d{1,5}(?: \w{1,6})?$/.test(c.args))) return `${shown} rutine eklenemez (yalnız bilgi veren hâli eklenebilir).`;
   return "";

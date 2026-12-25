@@ -155,6 +155,18 @@ Kendi uygulamanı eklemek için `%LOCALAPPDATA%\Jarvis\config.json` içindeki `"
 - Gönder, sil, tamam, kapat gibi düğmeler, Enter, senin yazmadığın bir metin ve dolu bir alanın üzerine yazmak tek kullanımlık kod ister: `/pilot onay 123456`. Ödeme ve giriş adımlarını hiç yapmaz, şifre alanlarını okumaz.
 - Fareye ya da klavyeye dokunman, `/pilot dur`, 15 adım ya da 4 dakika onu durdurur. Bir iş kotanın kabaca onda birine kadar harcar; kota %70 dolduysa başlamaz.
 
+## Sesli kumanda (`/kumanda`)
+
+Bilgisayarda öndeki pencereyi, tarayıcı dahil, sözle kullan. "Jarvis" de ya da yaz; `/kumanda` yazman gerekmez:
+
+- **Tıklama:** "kaydete tıkla", "ikinci videoya tıkla". Adı olmayan düğme için "numaraları göster", sonra "7'ye tıkla". Aynı adlı birkaç düğme varsa Jarvis onları kendisi numaralar.
+- **Yazma ve arama:** "arama kutusuna kedi videoları yaz ve enter'a bas", "buraya merhaba yaz", "google'da hava durumu ara", "youtube'da barış manço ara".
+- **Gezinme:** "aşağı kaydır", "en üste çık", "geri git", "yeni sekme aç", "sekmeyi kapat", "sonraki sekmeye geç", "pencereyi büyüt".
+- **Video:** "tam ekran yap", "tam ekrandan çık", "videoyu 1.5 hıza al", "30 saniye ileri sar", "altyazıyı aç", "sesi 0 yap".
+- **Peş peşe:** "youtube'u aç, sonra kedi videoları ara", "tam ekran yap, sesi 50 yap ve videoyu 1.5 hıza al".
+
+jarvis-el'de çalışır (`el/kumanda.py`), bilgisayar programının 11. sürümü gerekir (`/pc bağla`). Cümleyi anlamak için yapay zekâ kullanılmaz; ekrandaki yazılar bilgisayardan çıkmaz, yalnız bastığı düğmenin adı ("Bastım: Kaydet") cevapta gelir. Terminal, kod düzenleyici, dosya gezgini, ayarlar, şifre uygulamaları ve Telegram kapalıdır. Gönder, sil, paylaş, giriş gibi düğmelerden, mesaj alanında Enter'dan ve pencere kapatmadan önce "evet" bekler. Şifre ve kart yazmaz, ödeme düğmesine basmaz. Adı olmayan bir düğmenin ne yaptığını bilemez; numarayla seçince doğrudan basar. Oyunlarda ve çizim alanlarında düğme bulamaz. Hız ayarı YouTube'un menüsüyle denendi.
+
 ## Rutinler
 
 Tek sözle birkaç iş: "film zamanı deyince netflix'i aç, sesi 40 yap" de, Jarvis adımları gösterip sorar, "evet" deyince kaydeder. Sonra yalnız "film zamanı" yaz ya da söyle. Komutla: `/rutin film zamanı = /pc aç netflix ; /pc ses 40`, liste `/rutin`, silme `/rutin sil film zamanı`. Silen, para ya da yoklama kaydeden, bilgisayarı kapatan ve onay isteyen komutlar rutine giremez.
@@ -326,6 +338,7 @@ Telegram'da Jarvis botuna yazılır:
 | `/ekran bu hata ne diyor` | Ekran görüntüsü alır ve ne olduğunu anlatır ("ekranımda ne var?" de olur) |
 | `/rutin film zamanı = /pc aç netflix ; /pc ses 40` | Rutin kaydeder; sonra yalnız "film zamanı" yaz. `/rutin` listeler, `/rutin sil film zamanı` siler |
 | `/pilot hesap makinesi: 12 ile 7'yi çarp` | Açık bir uygulamayı adım adım kullanır. `/pilot onay KOD`, `/pilot dur` |
+| `/kumanda` | Öndeki pencereyi sözle kullanma örnekleri: "kaydete tıkla", "aşağı kaydır", "videoyu 1.5 hıza al" |
 | `/gmail` | Gmail: `/gmail oku 2`, `/gmail taslak 2 katılamayacağımı söyle` (taslak kaydeder, göndermez) |
 | `/takvim` | Google Takvim: bugün, `/takvim yarın`, `/takvim hafta` |
 | `/el takip https://… 1500` | Jarvis'in eli: fiyat hedefin altına inince ekran görüntüsüyle haber verir. `/el ara kablosuz kulaklık` ve `/el bilet kayseri istanbul cuma otobüs` (ya da uçak) birkaç kaynaktan üç seçenek ve bağlantı getirir; İstanbul otobüslerinde iki yakaya da bakar. `/el form …` bir formu doldurur ve son düğmede onayını bekler (`/el onay 123456`, `/el vazgec`). `/el liste`, `/el kontrol 2`, `/el devam 2`, `/el sil 2` |
@@ -640,6 +653,7 @@ worker/src/nemlendirici.js    Nemlendirici hatırlatması: her gün 09:00 ve 23:
 worker/src/kestirme.js        iPhone tetikleyicileri (Kestirmeler): alarm, okula varış, eve varış; "Hey Siri, Jarvis"
 worker/src/ekran.js           /ekran: ekran görüntüsünü görüntü modeline okutur
 worker/src/pilot.js           /pilot: isteği bilgisayara iletir, sıradaki adımı yapay zekâya seçtirir (kurallar jarvis-el'de)
+worker/src/kumanda.js         /kumanda: "kaydete tıkla" gibi cümleleri adımlara çevirir, bilgisayara iletir (kurallar jarvis-el'de)
 worker/src/rutin.js           /rutin: tek sözle birkaç güvenli komut
 worker/src/gmail.js           /gmail: IMAP ile okuma ve taslak (göndermez)
 worker/src/takvim.js          /takvim: Google Takvim'in gizli iCal adresini okur, tekrarları hesaplar

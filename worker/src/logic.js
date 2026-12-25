@@ -653,6 +653,7 @@ const HELP_LINES = [
   "/ekran — ekranında ne olduğunu söylerim: \"ekranımdaki hata ne diyor?\" (<code>/ekran soru</code>)",
   "/rutin — tek sözle birkaç iş: <code>/rutin film zamanı = /pc aç netflix ; /pc ses 40</code>, sonra yalnız <code>film zamanı</code>",
   "/pilot — açık bir uygulamada düğmelere senin yerine basarım: <code>/pilot hesap makinesi: 12 ile 7'yi çarp</code> (<code>/pilot dur</code>)",
+  "/kumanda — öndeki pencereyi konuşarak kullan: \"aşağı kaydır\", \"kaydete tıkla\", \"arama kutusuna kedi yaz\", \"videoyu 1.5 hıza al\", \"numaraları göster\"",
   "/gmail — Gmail'ini okurum, cevap taslağı yazarım ama göndermem (<code>/gmail oku 2</code>, <code>/gmail taslak 2 katılamayacağımı söyle</code>)",
   "/takvim — Google Takvim'indeki etkinlikler (<code>/takvim yarın</code>, <code>/takvim hafta</code>)",
   "/pc — bilgisayarın (kilitle, uyku, ekran, kamera, konum, ses, uygulama aç; dosya: <code>/pc getir devre raporu</code>; çalınırsa <code>/pc kayıp</code>; ayrıntı: <code>/pc yardım</code>, ilk kez: <code>/pc bağla</code>)",

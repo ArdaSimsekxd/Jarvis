@@ -52,6 +52,7 @@ import { cmdRutin, proposeRoutine, routineDefinition, routineNamed } from "./rut
 import { cmdGmail, gmailRequest, gmailSocket } from "./gmail.js";
 import { calendarUrl, cmdTakvim, fetchCalendar, takvimRequest } from "./takvim.js";
 import { cmdPilot, pilotDecide } from "./pilot.js";
+import { cmdKumanda, kumandaRequest } from "./kumanda.js";
 import { loopAllowed } from "./beyin_dongu.js";
 import { GROQ_CHAT_MODEL, GROQ_MODEL, askGroq } from "./groq.js";
 import { cleanTranscript, cloudSpeech, goodbyeReply, isGoodbye, sayText, speechHint } from "./ses.js";
@@ -680,6 +681,7 @@ async function executeCommand(cmd, ctx) {
   if (cmd.command === "el") return cmdEl(cmd.args, ctx);
   if (cmd.command === "ekran") return cmdEkran(cmd.args, ctx);
   if (cmd.command === "pilot") return cmdPilot(cmd.args, ctx);
+  if (cmd.command === "kumanda") return cmdKumanda(cmd.args, ctx);
   if (["rutin", "rutinler"].includes(cmd.command)) return cmdRutin(cmd.args, ctx, (c) => runCommand(c, ctx));
   if (cmd.command === "gmail") return cmdGmail(cmd.args, ctx);
   if (cmd.command === "takvim") return cmdTakvim(cmd.args, ctx);
@@ -868,6 +870,11 @@ async function processMessage(message, ctx) {
   if (/^(?:fitness (?:randevum|randevularim) (?:dersimle|derslerimle) cakisiyor mu|fitness icin alternatif saat oner|fitness cakismalarini goster)[.!?]*$/.test(plain(text))) {
     return void await deliver(ctx, [await cmdFitness("öneri", ctx)]);
   }
+  // Bilgisayar kumandası ("aşağı kaydır", "kaydete tıkla"): yapay zekâsız ve en önce, çünkü sesle peş peşe söylenir
+  const steps = ctx.pc ? kumandaRequest(text) : null;
+  // "Google'da … ara" bilgisayar kapalıyken Jarvis'in kendi aramasına kalır
+  const own = steps?.length === 1 && steps[0][0] === "ara" && !(await ctx.pc.call("status").catch(() => null))?.online;
+  if (steps && !own) return void await deliver(ctx, [await cmdKumanda(text, ctx)]);
   // Rutin: mesaj kayıtlı bir rutinin adıysa adımları çalışır; "X deyince … yap" yeni rutin önerir (kayıt "evet"ten sonra)
   const routine = await routineNamed(text, ctx.kv);
   if (routine) return void await deliver(ctx, [await runCommand({ command: "rutin", args: routine }, ctx)]);
