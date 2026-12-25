@@ -187,7 +187,7 @@ export async function converse(input, ctx, run, { context = "", quiet = false, s
   const messages = [{ role: "system", content: plannerPrompt(ctx.now, history, persona) }, { role: "user", content }];
   let plan;
   try {
-    // Yedek (Gemini) yalnızca kullanıcının yazdıklarını görür; fotoğraf içeriği varsa hiç sorulmaz
+    // Yedek (Groq) yalnızca kullanıcının yazdıklarını görür; fotoğraf içeriği varsa hiç sorulmaz
     const yedek = context || !ctx.ai.yedek ? null
       : [{ role: "system", content: plannerPrompt(ctx.now, ownTurns(history), persona) }, { role: "user", content: message }];
     plan = parsePlan(await askJson(ctx, messages, PLAN_SCHEMA, 700, yedek));

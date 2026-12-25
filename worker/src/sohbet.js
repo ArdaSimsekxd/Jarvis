@@ -186,7 +186,7 @@ export function pastTurns(history) {
 
 export const OWN_TURN = "(Jarvis kendiliğinden yazdı)";   // geçmişte kullanıcının yazmadığı tur (rememberOwn)
 
-// Yedek modele (gemini.js) gidebilecek geçmiş: yalnızca kullanıcının yazdıkları. Jarvis'in cevapları not, mail ya da ödevden
+// Yedek modele (groq.js) gidebilecek geçmiş: yalnızca kullanıcının yazdıkları. Jarvis'in cevapları not, mail ya da ödevden
 // bilgi taşıyabilir; kendiliğinden yazdığı mesajlar da öyle.
 export function ownTurns(history) {
   return (Array.isArray(history) ? history : []).filter((h) => h?.u && h.u !== OWN_TURN).map((h) => ({ u: h.u, a: "", t: h.t }));
@@ -246,7 +246,7 @@ export async function chatAnswer(ctx, { message, content, history, persona = "",
     return await ctx.ai.yedek([
       { role: "system", content: chatPrompt(ctx.now, "", persona, "", ctx.voice, sinceLast(own, ctx.now)) },
       ...pastTurns(own), { role: "user", content: message },
-    ], { maxTokens: CHAT_MAX_TOKENS, timeoutMs: left - 1000 });
+    ], { maxTokens: CHAT_MAX_TOKENS, timeoutMs: left - 1000, sohbet: true });
   } catch (err) {
     console.error("yedek sohbet cevabı yazılamadı", err?.message);
     return "";

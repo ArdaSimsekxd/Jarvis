@@ -38,7 +38,7 @@ const BACKUP_BUDGET_MS = 14000;   // asıl model bu süreyi yediyse yedek denenm
 const BACKUP_MIN_MS = 3000;
 
 // JSON kalıbıyla sorar; model kalıbı tutturamazsa kalıpsız bir kez daha sorar.
-// yedek: Workers AI cevap veremezse Gemini'ye gidecek, özel veri içermeyen mesajlar (gemini.js). Verilmezse yedeğe sorulmaz.
+// yedek: Workers AI cevap veremezse Groq'a gidecek, özel veri içermeyen mesajlar (groq.js). Verilmezse yedeğe sorulmaz.
 export async function askJson(ctx, messages, schema, maxTokens, yedek = null) {
   const started = Date.now();
   try {

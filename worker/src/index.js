@@ -47,7 +47,7 @@ import { worldReader } from "./dunya.js";
 import { checkWeather, cmdHava } from "./hava.js";
 import { sendNem } from "./nemlendirici.js";
 import { cmdKestirme, cmdSiri, handleAsk, handleKestirme } from "./kestirme.js";
-import { askGemini } from "./gemini.js";
+import { GROQ_CHAT_MODEL, GROQ_MODEL, askGroq } from "./groq.js";
 import { cleanTranscript, cloudSpeech, goodbyeReply, isGoodbye, sayText, speechHint } from "./ses.js";
 import { muted, muteRequest, muteToday } from "./rehber.js";
 import { bagFor, ozet, pushMessage } from "./teslim.js";
@@ -1084,7 +1084,7 @@ function context(env, now = Date.now(), origin = null) {
     ai: env.AI ? {
       chat: (messages, options) => aiChat(env, messages, options),
       talk: (messages, options) => aiTalk(env, messages, options),
-      ...(env.GEMINI_API_KEY ? { yedek: (messages, options) => askGemini(fetch, env.GEMINI_API_KEY, env.GEMINI_MODEL, messages, options) } : {}),
+      ...(env.GROQ_API_KEY ? { yedek: (messages, options) => askGroq(fetch, env.GROQ_API_KEY, options?.sohbet ? GROQ_CHAT_MODEL : GROQ_MODEL, messages, options) } : {}),
       transcribe: (fileId) => transcribe(env, fileId, speechHint(ctx.schedule)),
       see: (fileId) => see(env, fileId),
     } : null,

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { HISTORY_KEY, converse } from "../src/brain.js";
 import { cmdDurum } from "../src/durum.js";
-import { GEMINI_MODEL, askGemini } from "../src/gemini.js";
+import { GROQ_CHAT_MODEL, GROQ_MODEL, askGroq } from "../src/groq.js";
 import { trToMs } from "../src/logic.js";
 import { OWN_TURN, ownTurns } from "../src/sohbet.js";
 
@@ -19,37 +19,39 @@ function fakeCtx({ yedek, chat, talk } = {}) {
     ["mem:notes", JSON.stringify({ next: 2, notes: [{ id: 1, kind: "not", text: "GIZLI-NOT kuantum", at: NOW }] })],
     ["ai:tanima", JSON.stringify({ text: "GIZLI-PROFIL" })],
   ]);
-  const asked = [], fail = async () => { throw new Error(QUOTA); };
+  const asked = [], options = [], fail = async () => { throw new Error(QUOTA); };
   return {
-    now: NOW, asked, schedule: { 6: [{ start: "09:00", end: "10:50", code: "GIZLI101", room: "", note: "" }] },
+    now: NOW, asked, options, schedule: { 6: [{ start: "09:00", end: "10:50", code: "GIZLI101", room: "", note: "" }] },
     kv: { values, get: async (k) => values.get(k) ?? null, put: async (k, v) => { values.set(k, v); }, delete: async (k) => { values.delete(k); }, list: async () => ({ keys: [], list_complete: true }) },
     ai: {
       chat: chat ?? fail, talk: talk ?? fail,
-      ...(yedek ? { yedek: async (messages) => { asked.push(messages); return yedek[asked.length - 1]; } } : {}),
+      ...(yedek ? { yedek: async (messages, o) => { asked.push(messages); options.push(o); return yedek[asked.length - 1]; } } : {}),
     },
   };
 }
 const plan = (islemler, rest = {}) => JSON.stringify({ islemler, cevap: "", ...rest });
 
-test("gemini: istek biçimi, anahtar adreste değil başlıkta, hata metni gövdeyi taşımaz", async () => {
+test("groq: istek biçimi, anahtar adreste değil başlıkta, hata metni gövdeyi taşımaz", async () => {
   let got;
   const ok = async (url, init) => { got = { url, init }; return Response.json({ choices: [{ message: { content: " selam " } }] }); };
-  assert.equal(await askGemini(ok, "test-anahtar", "", [{ role: "user", content: "x" }], { maxTokens: 700 }), "selam");
+  assert.equal(await askGroq(ok, "test-anahtar", GROQ_MODEL, [{ role: "user", content: "x" }], { maxTokens: 700 }), "selam");
   assert.doesNotMatch(got.url, /test-anahtar/);
   assert.equal(got.init.headers.Authorization, "Bearer test-anahtar");
-  assert.deepEqual(JSON.parse(got.init.body), { model: GEMINI_MODEL, messages: [{ role: "user", content: "x" }], max_tokens: 2000 });
-  await assert.rejects(askGemini(async () => new Response("GIZLI", { status: 429 }), "k", "", []), (e) => e.message === "Gemini 429");
-  await assert.rejects(askGemini(async () => Response.json({ choices: [] }), "k", "", []), /boş/);
+  assert.deepEqual(JSON.parse(got.init.body), { model: GROQ_MODEL, messages: [{ role: "user", content: "x" }], max_completion_tokens: 1500, reasoning_effort: "low", include_reasoning: false });
+  await askGroq(ok, "k", GROQ_CHAT_MODEL, []);
+  assert.equal(JSON.parse(got.init.body).reasoning_effort, "none");
+  await assert.rejects(askGroq(async () => new Response("GIZLI", { status: 429 }), "k", "", []), (e) => e.message === "Groq 429");
+  await assert.rejects(askGroq(async () => Response.json({ choices: [] }), "k", "", []), /boş/);
 });
 
-test("gemini: kota dolunca iş de sohbet de yedekle sürer, özel veri gitmez", async () => {
+test("groq: kota dolunca iş de sohbet de yedekle sürer, özel veri gitmez", async () => {
   const work = fakeCtx({ yedek: [plan([{ ad: "yemek", tarih: "2026-11-14" }])] }), ran = [];
   await converse("bugün yemekte ne var", work, async (s) => { ran.push(s.command); return "Çorba"; });
   assert.deepEqual(ran, ["yemek"]);
 
   const chat = fakeCtx({ yedek: [plan([], { sohbet: "evet" }), "Kuantum **güzel** konu."] });
   assert.match((await converse("kuantum hakkında ne düşünüyorsun", chat, async () => "")).join(), /Kuantum <b>güzel<\/b> konu/);
-  assert.equal(chat.asked.length, 2);
+  assert.deepEqual(chat.options.map((o) => Boolean(o.sohbet)), [false, true], "sohbet ayrı modele gider");
   for (const messages of [...work.asked, ...chat.asked]) {
     const sent = JSON.stringify(messages);
     assert.doesNotMatch(sent, /GIZLI/);
@@ -58,7 +60,7 @@ test("gemini: kota dolunca iş de sohbet de yedekle sürer, özel veri gitmez", 
   assert.deepEqual(ownTurns(HISTORY).map((h) => [h.u, h.a]), [["dolabım kaçtı", ""]]);
 });
 
-test("gemini: okunan bilgi, fotoğraf ve taslak yedeğe gitmez; asıl model çalışıyorsa yedek hiç sorulmaz", async () => {
+test("groq: okunan bilgi, fotoğraf ve taslak yedeğe gitmez; asıl model çalışıyorsa yedek hiç sorulmaz", async () => {
   const read = fakeCtx({ yedek: [plan([{ ad: "odevler" }])] });
   assert.match((await converse("ödevlerim ne", read, async () => "GIZLI ödev")).join(), /GIZLI ödev/, "çıktı olduğu gibi gösterilir");
   assert.equal(read.asked.length, 1, "sonucu yedek anlatmaz");
@@ -76,16 +78,16 @@ test("gemini: okunan bilgi, fotoğraf ve taslak yedeğe gitmez; asıl model çal
   assert.equal(fine.asked.length, 0);
 });
 
-test("gemini: yedek de yoksa ya da bozuksa eski mesaj gider", async () => {
+test("groq: yedek de yoksa ya da bozuksa eski mesaj gider", async () => {
   for (const ctx of [fakeCtx(), fakeCtx({ yedek: [] })]) {
-    if (ctx.ai.yedek) ctx.ai.yedek = async () => { throw new Error("Gemini 429"); };
+    if (ctx.ai.yedek) ctx.ai.yedek = async () => { throw new Error("Groq 429"); };
     assert.match((await converse("nasılsın", ctx, async () => "")).join(), /Şu an düşünemiyorum/);
   }
 });
 
-test("gemini: /durum yedeği dener", async () => {
+test("groq: /durum yedeği dener", async () => {
   const base = { now: NOW, runs: null };
-  assert.match(await cmdDurum("", { ...base, ai: { chat: async () => "tamam", yedek: async () => "tamam" } }), /🛟 Yedek \(Gemini\): çalışıyor/);
-  assert.match(await cmdDurum("", { ...base, ai: { chat: async () => "tamam", yedek: async () => { throw new Error("Gemini 400"); } } }), /🛟 Yedek \(Gemini\): cevap vermedi/);
+  assert.match(await cmdDurum("", { ...base, ai: { chat: async () => "tamam", yedek: async () => "tamam" } }), /🛟 Yedek \(Groq\): çalışıyor/);
+  assert.match(await cmdDurum("", { ...base, ai: { chat: async () => "tamam", yedek: async () => { throw new Error("Groq 400"); } } }), /🛟 Yedek \(Groq\): cevap vermedi/);
   assert.doesNotMatch(await cmdDurum("", { ...base, ai: { chat: async () => "tamam" } }), /Yedek/);
 });

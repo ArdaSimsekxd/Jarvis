@@ -162,7 +162,7 @@ async function aiPart(ctx) {
   }
   if (ctx.ai.yedek) {
     const ok = await within(ctx.ai.yedek([{ role: "user", content: "Yalnızca \"tamam\" yaz." }]), AI_PROBE_MS).then(() => true, () => false);
-    line += ok ? "\n🛟 Yedek (Gemini): çalışıyor" : "\n🛟 Yedek (Gemini): cevap vermedi. Anahtarı ya da kotası sorunlu olabilir.";
+    line += ok ? "\n🛟 Yedek (Groq): çalışıyor" : "\n🛟 Yedek (Groq): cevap vermedi. Anahtarı ya da kotası sorunlu olabilir.";
   }
   if (!ctx.quota) return line;
   const use = await within(ctx.quota(), AI_PROBE_MS).catch(() => undefined);
