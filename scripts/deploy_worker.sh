@@ -89,6 +89,7 @@ curl -sS "$TG/setMyCommands" -H "Content-Type: application/json" -d '{"commands"
   {"command":"pc","description":"Bilgisayarın: /pc kilitle, /pc ekran, /pc kayıp, /pc bağla"},
   {"command":"el","description":"Fiyat takibi, ürün ve bilet karşılaştırma, form"},
   {"command":"ekran","description":"Ekranımda ne var: /ekran bu hata ne diyor"},
+  {"command":"dosya","description":"Ders dosyalarına sor: PDF ya da slayt gönder"},
   {"command":"rutin","description":"Tek sözle birkaç iş: film zamanı"},
   {"command":"pilot","description":"Bir uygulamayı senin yerine kullanır"},
   {"command":"kumanda","description":"Öndeki pencereyi sözle kullan"},

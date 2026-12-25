@@ -651,6 +651,7 @@ const HELP_LINES = [
   "",
   "/el — fiyat takibi ve karşılaştırma, bilgisayarında çalışır: <code>/el takip bağlantı 1500</code>, <code>/el ara kablosuz kulaklık</code>, <code>/el bilet kayseri istanbul cuma otobüs</code>; <code>/el form</code> formu doldurur, son düğmede onay kodu ister",
   "/ekran — ekranında ne olduğunu söylerim: \"ekranımdaki hata ne diyor?\" (<code>/ekran soru</code>)",
+  "/dosya — ders dosyaların: PDF, slayt ya da Word gönder, sonra sor; sayfasıyla cevaplarım: \"ders notlarımda laplace nerede geçiyor?\" (Canvas'tan: <code>/dosya canvas EE201</code>)",
   "/rutin — tek sözle birkaç iş: <code>/rutin film zamanı = /pc aç netflix ; /pc ses 40</code>, sonra yalnız <code>film zamanı</code>",
   "/pilot — açık bir uygulamada düğmelere senin yerine basarım: <code>/pilot hesap makinesi: 12 ile 7'yi çarp</code> (<code>/pilot dur</code>)",
   "/kumanda — öndeki pencereyi konuşarak kullan: \"aşağı kaydır\", \"kaydete tıkla\", \"arama kutusuna kedi yaz\", \"videoyu 1.5 hıza al\", \"numaraları göster\"",
