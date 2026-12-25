@@ -107,6 +107,17 @@ Jarvis güncel bilgi için internette arar: "yarın Kayseri'den Ankara'ya otobü
 - Soru Tavily'ye, bulunan yazılar Cloudflare'in yapay zekâsına gider. Kişisel bir şey aratmadan önce bunu düşün.
 - Cevaplar internetten geldiği için yanlış ya da eski olabilir; fiyat ve saat gibi bilgileri kaynağından kontrol et. Sayfalardaki yazılar yalnızca veri olarak okunur, içlerindeki talimatlar uygulanmaz.
 
+## Ders dosyaları (`/dosya`)
+
+Ders PDF'ini, slaytını (pptx) ya da Word dosyasını Telegram'dan Jarvis'e gönder. Açıklamasına ders kodunu yazarsan (`EE201`) o derse bağlanır; açıklamaya soru yazarsan ("bunu özetle") hemen cevaplar. Sonra sor:
+
+- "Ders notlarımda yakınsama bölgesi nerede geçiyor?", "slaytlarda vize yüzdesi kaç?" ya da `/dosya soru`. Dosya İngilizce olsa da Türkçe sorabilirsin. Cevap yalnız dosyalarında yazana dayanır ve altında dosya adıyla sayfa ya da slayt numarası yazar.
+- `/dosya 3: özetini çıkar` yalnız 3 numaralı dosyaya bakar. Soruda ders kodu geçerse yalnız o dersin dosyalarına bakılır.
+- **Canvas'tan almak:** `/dosya canvas EE201` dersin dosyalarını listeler, `/dosya al 1 3` seçtiklerini okur (bir seferde en fazla 3). Hoca dosyaları kapattıysa dosyayı indirip kendin gönder.
+- `/dosya` listeyi gösterir, `/dosya sil 3` siler. Aynı adla yeniden gönderilen dosya eskisinin yerine geçer.
+
+Sınırlar: dosya en fazla 15 MB, bir dosyadan yaklaşık 500 bölüm (sık yazılı 250 sayfa), toplam 60 dosya. Taranmış, yani fotoğraftan oluşan PDF okunamaz. PDF'teki formüller yazıya çevrilirken bozulabilir (kayıp eksi, üs, kesir), bu yüzden formülü gösterilen sayfadan kontrol et. Kotanın %70'i dolduysa arama anlamla değil yalnız kelimeyle yapılır. Dosyaların yazısı Cloudflare'deki kendi hesabında durur, yedeğe girmez.
+
 ## Bilgisayar (Windows)
 
 **Günlük karşılama** için panelde **Bilgisayar → Bağlanınca karşıla** seçeneğini aç. Varsayılan olarak kapalıdır. Tercih bu tarayıcıda saklanır. Windows ajanı bağlandığında, etkinleştirdiğin panellerden ana ekranı görünür olan ilkinde bir kart çıkar. Paneli sonradan açarsan bilgisayar hâlâ çevrimiçiyken aynı gün görebilirsin. Bu özellik tarayıcıyı açmaz, Telegram mesajı veya anlık bildirim göndermez.
@@ -335,6 +346,7 @@ Telegram'da Jarvis botuna yazılır:
 | `/hatalar` | “Yanlış anladın” dediğinde önceki soru ve yanıt kaydedilir. En yeni kayıt 1 numaradır. |
 | `/hatalar öğret 1 /dersler yarın` | Aynı soruyu tekrar sorduğunda yarının derslerini doğrudan getirir. |
 | `/hatalar unut 1` | Eşleşmeyi kaldırır. `/hatalar sil` tüm hata kayıtlarını ve eşleşmeleri siler. |
+| `/dosya laplace nerede geçiyor` | Gönderdiğin ders dosyalarında arar, sayfa numarasıyla cevaplar; `/dosya` liste, `/dosya canvas EE201` Canvas dosyaları, `/dosya al 1 3`, `/dosya sil 3` |
 | `/ekran bu hata ne diyor` | Ekran görüntüsü alır ve ne olduğunu anlatır ("ekranımda ne var?" de olur) |
 | `/rutin film zamanı = /pc aç netflix ; /pc ses 40` | Rutin kaydeder; sonra yalnız "film zamanı" yaz. `/rutin` listeler, `/rutin sil film zamanı` siler |
 | `/pilot hesap makinesi: 12 ile 7'yi çarp` | Açık bir uygulamayı adım adım kullanır. `/pilot onay KOD`, `/pilot dur` |
@@ -652,6 +664,8 @@ worker/src/hava.js            Hava durumu (Open-Meteo): /hava, önemli durumlard
 worker/src/nemlendirici.js    Nemlendirici hatırlatması: her gün 09:00 ve 23:00 (salı/cuma +1, çarşamba +2)
 worker/src/kestirme.js        iPhone tetikleyicileri (Kestirmeler): alarm, okula varış, eve varış; "Hey Siri, Jarvis"
 worker/src/ekran.js           /ekran: ekran görüntüsünü görüntü modeline okutur
+worker/src/dosya.js           /dosya: ders PDF'leri ve slaytlarında kaynaklı soru-cevap, Canvas'tan alma
+worker/src/pc_is_dosya.js     ders dosyalarının metni, gömmeleri ve araması (PcHub)
 worker/src/pilot.js           /pilot: isteği bilgisayara iletir, sıradaki adımı yapay zekâya seçtirir (kurallar jarvis-el'de)
 worker/src/kumanda.js         /kumanda: "kaydete tıkla" gibi cümleleri adımlara çevirir, bilgisayara iletir (kurallar jarvis-el'de)
 worker/src/rutin.js           /rutin: tek sözle birkaç güvenli komut

@@ -48,6 +48,7 @@ import { checkWeather, cmdHava } from "./hava.js";
 import { sendNem } from "./nemlendirici.js";
 import { cmdKestirme, cmdSiri, handleAsk, handleKestirme } from "./kestirme.js";
 import { cmdEkran, screenRequest } from "./ekran.js";
+import { belgeMi, cmdDosya, dosyaGeldi, dosyaRequest } from "./dosya.js";
 import { cmdRutin, proposeRoutine, routineDefinition, routineNamed } from "./rutin.js";
 import { cmdGmail, gmailRequest, gmailSocket } from "./gmail.js";
 import { calendarUrl, cmdTakvim, fetchCalendar, takvimRequest } from "./takvim.js";
@@ -194,6 +195,29 @@ async function canvasGet(env, path, read) {
   });
   if (!res.ok) throw new Error(`canvas ${res.status}`);
   return res.json();
+}
+
+// Canvas dosyasını indirir. Dosya adresi imzalıdır ve başka sunucuya yönlenir: Canvas anahtarı oraya gönderilmez.
+// İmzalı adres giriş sayfasına düşerse Canvas'ın public_url adresi denenir.
+async function canvasFile(env, read, info, maxBytes) {
+  const get = async (url) => {
+    if (!/^https:\/\//.test(String(url ?? ""))) return null;
+    const res = await fetch(url, { signal: AbortSignal.timeout(12000) });
+    if (res.ok && !/^text\/html/.test(res.headers.get("Content-Type") ?? "") && !(Number(res.headers.get("Content-Length")) > maxBytes)) return new Uint8Array(await res.arrayBuffer());
+    await res.body?.cancel();
+    return null;
+  };
+  const bytes = await get(info?.url) ?? await get((await canvasGet(env, `files/${Number(info?.id)}/public_url`, read)).public_url);
+  if (!bytes || bytes.length > maxBytes) throw new Error("Canvas dosyası indirilemedi");
+  return bytes;
+}
+
+// PDF, slayt ve belge → yazı (markdown). Blob türü boş olursa servis isteği reddeder; türü dosya adından kendisi bulur.
+async function belgeYazisi(env, ad, bytes) {
+  const r = await withTimeout(env.AI.toMarkdown({ name: ad, blob: new Blob([bytes], { type: "application/octet-stream" }) },
+    { conversionOptions: { pdf: { metadata: false } } }), 20000);
+  if (r?.format === "error" || typeof r?.data !== "string") throw new Error("dosya yazıya çevrilemedi");
+  return r.data;
 }
 
 // Aktif dersleri ve her dersin ödevlerini (teslim bilgisiyle) getirir.
@@ -691,6 +715,7 @@ async function executeCommand(cmd, ctx) {
   if (["pc", "bilgisayar"].includes(cmd.command)) return cmdPc(cmd.args, ctx);
   if (cmd.command === "el") return cmdEl(cmd.args, ctx);
   if (cmd.command === "ekran") return cmdEkran(cmd.args, ctx);
+  if (["dosya", "dosyalar"].includes(cmd.command)) return cmdDosya(cmd.args, ctx);
   if (cmd.command === "pilot") return cmdPilot(cmd.args, ctx);
   if (cmd.command === "kumanda") return cmdKumanda(cmd.args, ctx);
   if (["rutin", "rutinler"].includes(cmd.command)) return cmdRutin(cmd.args, ctx, (c) => runCommand(c, ctx));
@@ -822,11 +847,14 @@ async function processMessage(message, ctx) {
     catch { return void await ctx.send("Yedek dosyasını indiremedim (en fazla 1 MB). Biraz sonra yeniden gönderir misin?"); }
     return void await deliver(ctx, [await previewRestore(text, yedekCtx(ctx))]);
   }
+  if (message.document && !message.text && ctx.dosya && ctx.tgFile && belgeMi(message.document)) {
+    return void await deliver(ctx, [await dosyaGeldi(message.document, message.caption, ctx)]);
+  }
   if (message.document && !message.text) {
     const image = /^image\//.test(message.document.mime_type ?? "");
     return void await ctx.send(image
       ? "Fotoğrafı dosya olarak değil, normal fotoğraf olarak gönderir misin? O zaman okuyup hafızaya kaydedebilirim."
-      : "Dosyaları henüz saklayamıyorum. Fotoğraf, yazı, bağlantı ve sesli mesajları hafızaya kaydedebilirim.");
+      : "Dosyaları henüz saklayamıyorum (ders dosyası olarak yalnız PDF, pptx, docx, odt, odp, txt). Fotoğraf, yazı, bağlantı ve sesli mesajları hafızaya kaydedebilirim.");
   }
   let text = message.text;
   if (!text && (message.voice || message.audio)) {
@@ -897,6 +925,9 @@ async function processMessage(message, ctx) {
     const args = match(text);
     if (args !== null) return void await deliver(ctx, [await run(args, ctx)]);
   }
+  // "Ders notlarımda … nerede geçiyor?": yalnız kayıtlı ders dosyası varken
+  const dosya = await dosyaRequest(text, ctx).catch(() => null);
+  if (dosya) return void await deliver(ctx, [await runCommand({ command: "dosya", args: dosya }, ctx)]);
   // Kişi cümleleri: söz, doğum günü, son konuşma. Kayıt "kaydedeyim mi?" sorusuyla yapılır; mesajda başka cümle de varsa
   // önce o cevaplanır, soru sonda gelir.
   const person = await cevreRequest(text, ctx).catch(() => null);
@@ -1132,6 +1163,17 @@ function context(env, now = Date.now(), origin = null) {
     quota: env.AI && env.PC ? async () => (await pcCall(env, "aiget")).state ?? null : null,
     // Anlamsal bellek: gömme (kotalı) ve PcHub'daki gömme deposu. Biri yoksa kelime araması sürer.
     anlam: env.AI && env.PC ? { embed: (texts) => aiEmbed(env, texts), call: (op, body) => pcCall(env, op, body) } : null,
+    // Ders dosyaları: yazıya çevirme (toMarkdown; PDF ve belgede kota harcamaz), saklama ve arama PcHub'da
+    dosya: env.AI && env.PC ? {
+      call: (op, body) => pcCall(env, op, body),
+      oku: (ad, bytes) => belgeYazisi(env, ad, bytes),
+      indir: (info, maxBytes) => canvasFile(env, read, info, maxBytes),
+      gom: async () => {
+        const r = await pcCall(env, "dosyagom");
+        if (r?.kota) await countUse(env, r.kota);
+        return r;
+      },
+    } : null,
     problem: env.PC ? (item) => pcCall(env, "sorun", item) : null,
     tgFile: (fileId, maxBytes) => telegramFile(env, fileId, maxBytes),
     fetchMenu: () => fetchMenu(env, read),
