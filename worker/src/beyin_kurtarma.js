@@ -1,7 +1,7 @@
 // Planlayıcının cevabını denetler ve kurtarır: iç işlem adı sızıntısı, yapmadan yapılmış gibi konuşma, okuma isteği tahmini.
 // brain.js'ten taşındı; brain.js dışa aktarımlarını aynen sürdürür. Bu dosya brain.js'i içe almaz.
 import { DAY } from "./beyin_sabit.js";
-import { mentionedStop } from "./bus.js";
+import { lineAtStop, mentionedStop } from "./bus.js";
 import { dateKey, listNumber, plain, stems, trParts, trToMs } from "./logic.js";
 import { DISTRICTS } from "./pharmacy.js";
 
@@ -152,7 +152,7 @@ export function stopRescue(message, history = []) {
   const s = plain(message);
   if (CHANGES.test(s)) return null;
   const code = mentionedStop(s);
-  if (code) return BUS_TALK.test(s) || s.split(/\s+/).length <= 4 ? code : null;
+  if (code) return BUS_TALK.test(s) || lineAtStop(s) || s.split(/\s+/).length <= 4 ? code : null;
   const last = history.at(-1);
   if (shortYes(s) && offered(last)) return mentionedStop(last?.u ?? "");
   return null;

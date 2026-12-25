@@ -291,6 +291,20 @@ test("otobüs: cümledeki hat yakalanır, planlayıcı unutsa ya da durak sansa 
   assert.equal(toSteps([{ ad: "otobus", metin: "1 250 saatleri" }], NOW, hours)[0].args, "1 250");
 });
 
+test("otobüs: durakta sorulan hat, geliş sözcüğü olmasa da yakalanır", () => {
+  const args = (msg, metin = "4") => toSteps([{ ad: "otobus", metin }], NOW, msg)[0].args;
+  for (const msg of ["4. durakta 292 otobüsü", "4.durakta 292 var mı", "4. duraktayım 292 nerede", "292 4. durağa ne zaman gelir", "292 otobüsü 4. durağa kaç dakikada gelir",
+    "4. duraktaki 292 otobüsünü söyle", "4. durakta 292'yi bekliyorum", "4. durakta 292 de var mı", "durak 4 292 geldi mi"]) {
+    assert.deepEqual(["4", "4 292", "292", ""].map((metin) => args(msg, metin)), ["4 292", "4 292", "4 292", "4 292"], msg);
+  }
+  assert.equal(args("okul durağında 292 var mı", "okul"), "okul 292");
+  assert.equal(args("4. durakta 5 nolu otobüs var mı"), "4 5");
+  for (const msg of ["4. duraktayım", "4. durakta 15 dakika bekledim ne gelir", "4. durakta saat 15 gibi ne var", "4. durağa 15'te ne gelir", "4. durağa 14:30 da ne gelir", "4. durakta 3 otobüs var mı",
+    "4. durağa 300 metre kaldı", "4. duraktan 10 durak sonra ineceğim"]) assert.equal(args(msg), "4", msg);
+  assert.equal(args("7548'e hangi otobüsler geliyor", "7548"), "7548");
+  assert.equal(args("123'e hangi otobüsler gelir", "123"), "123", "durak numarası hat sayılmaz");
+});
+
 test("otobüs: kaydet, adla sor, sil", async () => {
   const ctx = fakeCtx();
   assert.match(await cmdOtobus("ekle 7548 okul", ctx), /okul durağını kaydettim: 7548 \(Erkilet Bulv\. AGÜ 1\)\.\nSormak için: <code>\/otobus 7548<\/code>/);

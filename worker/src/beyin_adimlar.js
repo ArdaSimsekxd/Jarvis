@@ -3,7 +3,7 @@
 import { MAX_DAYS, DAY } from "./beyin_sabit.js";
 import { mailNumber } from "./beyin_kurtarma.js";
 import { two, parseIsoDay } from "./beyin_istem.js";
-import { mentionedLine, mentionedStop, splitLine, stopCode } from "./bus.js";
+import { lineAtStop, mentionedLine, mentionedStop, splitLine, stopCode } from "./bus.js";
 import { WEEKDAYS, WEEKDAY_KEYS, dateKey, esc, listNumber, parseDay, plain, trParts, trToMs } from "./logic.js";
 
 // Saati açık hatırlatma istekleri modele sorulmaz: şemalı planlayıcı bunları "hava"ya çevirebiliyor (eval: hat-01).
@@ -161,7 +161,8 @@ export function toSteps(actions, nowMs, message = "") {
       let args = stopCode(stop) ?? (stop || said || "");
       // Belli bir hat sorulduysa ("1. duraktan 250 ne zaman geçer?") o duraktan yalnız o hat, durak yoksa hattın tarifesi;
       // planlayıcı hattı unutsa ya da durak sansa da. Metinde "saat 250" varsa ve durak söylenmediyse 250 hattır.
-      const line = mentionedLine(message) ?? (words.some(timetable) && !said ? stopCode(stop) : null);
+      const left = said || args ? lineAtStop(message) : null;   // durak belliyse cümlede kalan sayı: "4. durakta 292 var mı"
+      const line = mentionedLine(message) ?? (left && (said || left !== args) ? left : null) ?? (words.some(timetable) && !said ? stopCode(stop) : null);
       if (line && line !== said && !splitLine(args)) args = args && args !== line ? `${args} ${line}` : said ? `${said} ${line}` : `saat ${line}`;
       steps.push({ type: "private", label: "otobüs", command: "otobus", args });
     } else if (a.ad === "tramvay") {
