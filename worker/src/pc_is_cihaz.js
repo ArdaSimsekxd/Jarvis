@@ -117,6 +117,15 @@ export const CIHAZ_OPS = {
     const devices = ((await storage.get("subs")) ?? []).length;   // Web Push aboneliği olan cihaz sayısı
     return { paired, online, devices, ...plans, ...resume, ...(welcome ? { welcome: true } : {}) };
   },
+  // Ekran görüntüsü aldırır ve Telegram'daki kimliğini döndürür (/ekran). Yalnız bu istek sırasında gelen görüntü sayılır.
+  async ekranoku(hub) {
+    if (!(await hub.state.storage.get("token"))) return { paired: false };
+    hub.shot = null;
+    const r = await hub.ask({ is: "ekran", arg: "" }, hub.slowWait);
+    const img = hub.shot;
+    hub.shot = null;
+    return { paired: true, ...r, img };
+  },
   async send(hub, body) {
     const storage = hub.state.storage;
     if (!(await storage.get("token"))) return { paired: false };

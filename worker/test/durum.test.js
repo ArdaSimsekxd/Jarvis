@@ -26,7 +26,7 @@ function healthy(over = {}) {
       runs: async (file) => runs[file],
       ai: { chat: async (messages, options) => { asked.push(options); return "tamam"; } },
       pc: { call: async (op) => (op === "status" ? { paired: true, online: true } : {}) },
-      canvas: () => {}, schedule: { 1: [{ start: "10:00" }] }, booked: {}, webKey: "k", cargoKey: "k", profile: "p",
+      canvas: () => {}, schedule: { 1: [{ start: "10:00" }] }, booked: {}, webKey: "k", cargoKey: "k", profile: "p", gmail: {}, calendar: () => {},
       ...over.ctx,
     },
   };
@@ -92,8 +92,8 @@ test("durum: yapay zekâ, bilgisayar ve eksik kurulumlar", async () => {
   assert.doesNotMatch(await cmdDurum("", healthy({ ctx: { pc: null } }).ctx), /Bilgisayar/);
   assert.match(await cmdDurum("", healthy({ ctx: { version: null } }).ctx), /🤖 Bot çalışıyor\n/);
 
-  const bare = { canvas: null, schedule: {}, booked: null, webKey: null, cargoKey: null, profile: "" };
-  assert.equal(missingSetup(bare).length, 6);
+  const bare = { canvas: null, schedule: {}, booked: null, webKey: null, cargoKey: null, profile: "", gmail: null, calendar: null };
+  assert.equal(missingSetup(bare).length, 8);
   const out = await cmdDurum("", healthy({ ctx: bare }).ctx);
   assert.match(out, /⚙️ Kurulu değil: Canvas \(<code>CANVAS_TOKEN<\/code>\), ders programı \(<code>DERS_PROGRAMI<\/code>\), fitness/);
   assert.match(out, /TAVILY_API_KEY.*TRACK17_KEY.*PROFIL/);

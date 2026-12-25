@@ -329,5 +329,48 @@ class HandTest(unittest.TestCase):
         self.assertEqual(self.calls, [])
 
 
+class PilotTest(unittest.TestCase):
+    """Ajan yalnız taşır: karar Jarvis'ten, onay kullanıcıdan. Sahte süreç; gerçek pencere yok."""
+
+    def go(self, messages, answers=(), news_error=None, stop=False):
+        import io
+        sent, news, asked = io.BytesIO(), [], []
+        out = io.BytesIO(b"".join(json.dumps(m).encode() + b"\n" for m in messages))
+        proc = mock.Mock(stdin=sent, stdout=out)
+        proc.poll.return_value = 0
+
+        def tell(cfg, text):
+            news.append(text)
+            if news_error and len(news) == 1:
+                raise news_error
+            for a in answers:
+                pc.start_pilot({}, a)
+        pc.pilot_busy.acquire()
+        pc.pilot_stop.set() if stop else pc.pilot_stop.clear()
+        with mock.patch.object(pc.subprocess, "Popen", return_value=proc) as popen, mock.patch.object(pc, "send_news", tell), mock.patch.object(pc, "log") as log, \
+                mock.patch.object(pc, "ask_pilot", lambda cfg, body: asked.append(body) or {"eylem": "bitti"}):
+            pc.el_pilot({}, "not: gizli iş")
+        self.assertFalse(pc.pilot_busy.locked())
+        self.assertNotIn("gizli", str(popen.call_args) + str(log.call_args_list))
+        return [json.loads(x) if x[:1] == b"{" else x.decode() for x in sent.getvalue().splitlines()], news, asked
+
+    def test_karar_ve_onay_tasinir(self):
+        sent, news, asked = self.go([{"tur": "sor", "govde": {"hedef": "x"}}, {"tur": "onay", "metin": "✋ kod"}, {"tur": "son", "metin": "🕹 bitti"}], ["onay 12", "onay 123 456"])
+        self.assertEqual(sent, ["not: gizli iş", {"eylem": "bitti"}, {"cevap": "123456"}])
+        self.assertEqual((news, asked), (["✋ kod", "🕹 bitti"], [{"hedef": "x"}]))
+
+    def test_soru_ulasmazsa_kod_beklenmez(self):
+        sent, news, _ = self.go([{"tur": "onay", "metin": "✋ kod"}], news_error=OSError())
+        self.assertEqual(sent, ["not: gizli iş"])
+        self.assertIn("yarıda", news[-1])
+
+    def test_dur_ve_bos_onay(self):
+        self.assertIn("yok", pc.start_pilot({}, "dur"))
+        self.assertIn("yok", pc.start_pilot({}, "onay 123456"))
+        sent, news, _ = self.go([{"tur": "onay", "metin": "✋ kod"}], ["dur"])
+        self.assertEqual(sent[-1], {"cevap": ""})
+        self.assertIn("Durdurdum", news[-1])
+
+
 if __name__ == "__main__":
     unittest.main()

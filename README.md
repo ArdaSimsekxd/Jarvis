@@ -147,6 +147,29 @@ Güvenlik:
 
 Kendi uygulamanı eklemek için `%LOCALAPPDATA%\Jarvis\config.json` içindeki `"uygulamalar"` bölümüne `"oyun": "C:\\Games\\oyun.exe"` gibi bir satır yaz. Başlat menüsündeki uygulamaları zaten adıyla açabilir.
 
+**Ekranını yorumlama (`/ekran`):** "Ekranımda ne var?", "ekrandaki hata ne diyor?" de. Jarvis ekran görüntüsü alır (görüntü sohbete de düşer) ve Cloudflare'deki görüntü modeline okutur. Telegram görüntüyü küçülttüğü için çok küçük yazılar okunmayabilir.
+
+**Pilot (`/pilot`):** Açık bir uygulamada düğmelere basar, alanlara yazar: `/pilot hesap makinesi: 12 ile 7'yi çarp`. jarvis-el'in içinde çalışır (`el/pilot.py`); bilgisayar programının 10. sürümü gerekir (`/pc bağla` ile yenile).
+
+- Yalnız adını yazdığın uygulamanın penceresinde çalışır. O penceredeki düğme ve yazılar, sıradaki adımı seçmesi için Cloudflare'deki yapay zekâya gider. Tarayıcı, terminal, dosya gezgini, ayarlar, şifre uygulamaları, kod düzenleyiciler ve Telegram kapalıdır.
+- Gönder, sil, tamam, kapat gibi düğmeler, Enter, senin yazmadığın bir metin ve dolu bir alanın üzerine yazmak tek kullanımlık kod ister: `/pilot onay 123456`. Ödeme ve giriş adımlarını hiç yapmaz, şifre alanlarını okumaz.
+- Fareye ya da klavyeye dokunman, `/pilot dur`, 15 adım ya da 4 dakika onu durdurur. Bir iş kotanın kabaca onda birine kadar harcar; kota %70 dolduysa başlamaz.
+
+## Rutinler
+
+Tek sözle birkaç iş: "film zamanı deyince netflix'i aç, sesi 40 yap" de, Jarvis adımları gösterip sorar, "evet" deyince kaydeder. Sonra yalnız "film zamanı" yaz ya da söyle. Komutla: `/rutin film zamanı = /pc aç netflix ; /pc ses 40`, liste `/rutin`, silme `/rutin sil film zamanı`. Silen, para ya da yoklama kaydeden, bilgisayarı kapatan ve onay isteyen komutlar rutine giremez.
+
+## Gmail ve Google Takvim
+
+- `/gmail` son mailleri, `/gmail oku 2` birini gösterir. `/gmail taslak 2 katılamayacağımı söyle` cevabı yazıp Gmail'deki Taslaklar'a koyar; Jarvis hiçbir maili göndermez, silmez ya da okundu yapmaz. Taslağı yazdırırken o mailin metni Cloudflare'deki yapay zekâya gider.
+- `/takvim`, `/takvim yarın`, `/takvim hafta` etkinliklerini gösterir. Etkinlikler Günüm'e de girer. Jarvis takvime yazamaz.
+
+Kurulum (ikisi ayrı ayrı kurulabilir):
+
+1. Gmail: Google hesabında 2 adımlı doğrulamayı aç, [uygulama şifreleri](https://myaccount.google.com/apppasswords) sayfasında bir şifre oluştur. GitHub'a `GMAIL_ADRES` ve `GMAIL_UYGULAMA_SIFRESI` secret'larını ekle. Bu şifre bütün posta kutusunu açar; kimseyle paylaşma, istediğin an aynı sayfadan iptal edebilirsin.
+2. Takvim: [Google Takvim](https://calendar.google.com/) → takvimin ayarları → **Takvimi entegre et** → **iCal biçimindeki gizli adres**. GitHub'a `GOOGLE_TAKVIM_ICS` secret'ı olarak ekle.
+3. Actions'ta **Botu kur**'u çalıştır.
+
 ## Jarvis paneli
 
 Bir cihazın ön paneli gibi tasarlandı (Teenage Engineering ve Nothing'in arayüzlerinden esinli): siyaha yakın zemin ve üstünde ince bir ızgara (bir HUD ekranı gibi), Warframe'deki Stalker'ın paletinden esinli koyu kızıl çizgiler ve tek bir kan kırmızısı vurgu (uyarılar turuncu), keskin köşeler; yazılar Saira (metin) ve HUD havasındaki Rajdhani (etiketler, tuşlar, rakamlar). Ortada kırmızı ışık şeritlerinden ve hareketli parçacıklardan oluşan bir küre var. İnce halkalar ve saniye yayı kürenin çevresinde döner. Ortada saat ve konuşma durumu görünür. İmleci (telefonda parmağını) üstünde gezdirince geçtiğin yerdeki parçacıklar savrulur, çekince yerlerine dönüp yeniden birleşir; parmakla oynamak konuşmayı başlatmaz. Jarvis'e dokununca parçacıklar dalga gibi dağılır, dakika değişince saatin parçacıkları yeni rakama akar. Jarvis yerinde donup kalmaz: bilgisayarda imleci ve üzerine geldiğin göstergeyi bir göz gibi takip eder (saat ve iç halkalar dıştakilerden çok kayar), dış halkadaki nişan işareti ve tarayan ışık o kutuya kilitlenir. Bir kutuya ya da tuşa basınca o yöne uzanır ve kutuya parçacık akıtır. Yazdığın mesaj yazma çubuğundan Jarvis'e, Jarvis'in cevabı Jarvis'ten yeni satıra akar. Hiçbir şeye bakmazken bakışı kendi kendine gezinir. Jarvis dinlerken mikrofona gelen gerçek sesle büyür, düşünürken hızlanır, konuşurken parlar; altındaki yazı (HAZIR, DİNLİYORUM…) ve üst şeritteki küçük Jarvis de birlikte değişir. Telefonda iki görünüm vardır: **Panel** (Jarvis ve göstergeler) ve **Konuşma**; en altta **Otobüs** ve **Tramvay** tuşları, yazma çubuğu ve büyük mikrofon tuşu her iki görünümde de durur. Bilgisayarda Jarvis ekranın ortasında büyük durur, göstergeler iki yanındaki sütunlardadır (solda beş, sağda beş); altta yalnızca sohbet çubuğu kalır (Otobüs, Tramvay, yazma çubuğu, mikrofon). Çubuğa basınca, yazmaya başlayınca ya da bir mesaj gönderince sohbet solda yoktan var olur, Jarvis de kenarından çözülüp bir parçacık akışı hâlinde sağ sütuna akar, yapı orada inen parçacıklarla küçük olarak yeniden kurulur; **Kapat** (ya da Esc) ile sohbet dağılır, Jarvis ortaya döner. Sohbet kapalıyken gelen cevapta yazma çubuğunun köşesinde nokta yanar. Her şey kaydırmadan sığar (ekran kısaysa Jarvis küçülür). Kaydırma çubukları hiç görünmez (Windows'un gri, oklu çubuğu koyu zemine uymuyordu); bölümler yine parmakla ya da fare tekerleğiyle kayar. Geçişler animasyonludur. Telefonda bir göstergeye basınca köşelerinde nişangâh işaretleri olan ince bir çerçeve oradan bölümün yerine uçar ve bölüm o çerçevenin içinden büyüyerek açılır (arkadaki panel küçülüp kararır); kapanınca bölüm aynı göstergeye geri küçülür. Bilgisayarda bölüm basılan göstergenin tarafında yerinde yoktan var olur (soldaki sütunun bölümleri solda, sağdakiler sağda): Jarvis basılan kutuya uzanır, kenarından çözülür, parçacıkları bir akış hâlinde öbür yandaki sütuna akar ve yapı orada inen parçacıklarla küçük olarak yeniden kurulur, o sütundaki göstergeler ve Jarvis'in altındaki hızlı işlem tuşları (Fitness, Ulaşım…) parçacıklara dağılır; parçacıkları bölümün yerinde belirip toplanır, kenarlarını, üst çizgisini ve köşe işaretlerini çizer, bu sırada bölüm yukarıdan aşağı belirir. Kapanınca bölüm yerinde parçacıklara dağılıp söner, Jarvis'in parçacıkları ortaya uçup yeniden birleşir göstergeler ve hızlı işlem tuşları parçacıklarla yeniden toplanır; bölümün ya da sohbetin içinde bir tuşa basınca parçacıklar yerinde kıvılcımlanır. Panel ile Konuşma arasında kayarak geçilir, sekme çizgisi seçilene kayar, seçilen göstergenin üstünde bir çizgi uzar, satırlar sırayla gelir, tuşlar basınca hafifçe çöker. Cihazda "Hareketi azalt" ya da Windows'ta "Animasyon efektleri" kapalı olsa da animasyonlar çalışır.
@@ -300,6 +323,11 @@ Telegram'da Jarvis botuna yazılır:
 | `/hatalar` | “Yanlış anladın” dediğinde önceki soru ve yanıt kaydedilir. En yeni kayıt 1 numaradır. |
 | `/hatalar öğret 1 /dersler yarın` | Aynı soruyu tekrar sorduğunda yarının derslerini doğrudan getirir. |
 | `/hatalar unut 1` | Eşleşmeyi kaldırır. `/hatalar sil` tüm hata kayıtlarını ve eşleşmeleri siler. |
+| `/ekran bu hata ne diyor` | Ekran görüntüsü alır ve ne olduğunu anlatır ("ekranımda ne var?" de olur) |
+| `/rutin film zamanı = /pc aç netflix ; /pc ses 40` | Rutin kaydeder; sonra yalnız "film zamanı" yaz. `/rutin` listeler, `/rutin sil film zamanı` siler |
+| `/pilot hesap makinesi: 12 ile 7'yi çarp` | Açık bir uygulamayı adım adım kullanır. `/pilot onay KOD`, `/pilot dur` |
+| `/gmail` | Gmail: `/gmail oku 2`, `/gmail taslak 2 katılamayacağımı söyle` (taslak kaydeder, göndermez) |
+| `/takvim` | Google Takvim: bugün, `/takvim yarın`, `/takvim hafta` |
 | `/el takip https://… 1500` | Jarvis'in eli: fiyat hedefin altına inince ekran görüntüsüyle haber verir. `/el ara kablosuz kulaklık` ve `/el bilet kayseri istanbul cuma otobüs` (ya da uçak) birkaç kaynaktan üç seçenek ve bağlantı getirir; İstanbul otobüslerinde iki yakaya da bakar. `/el form …` bir formu doldurur ve son düğmede onayını bekler (`/el onay 123456`, `/el vazgec`). `/el liste`, `/el kontrol 2`, `/el devam 2`, `/el sil 2` |
 | `/pc kilitle` | Bilgisayarı yönetir: `/pc`, `/pc ekran`, `/pc kamera`, `/pc konum`, `/pc getir devre raporu`, `/pc ses 30`, `/pc aç spotify`, `/pc dosyalar`; çalınırsa `/pc kayıp`, bulununca `/pc bulundu`; ilk kez `/pc bağla` |
 | `/yardim` | Komut listesi |
@@ -449,6 +477,8 @@ Repoda **Settings > Secrets and variables > Actions > New repository secret** il
 | `TRACK17_KEY` | 17track.net API'nin verdiği anahtar (isteğe bağlı: kargo takibi için) |
 | `PROFIL` | Fırsatların sana uygunluğu için kısa profilin (isteğe bağlı; bölüm, sınıf, beceriler, projeler, ne aradığın; telefon ve e-posta koyma) |
 | `GOOGLE_TTS_KEY` | Google Cloud'un Text-to-Speech anahtarı (isteğe bağlı: panelde cevapları Google'ın Türkçe sesi okusun diye; kurulumu aşağıda) |
+| `GMAIL_ADRES`, `GMAIL_UYGULAMA_SIFRESI` | Gmail adresin ve uygulama şifresi (isteğe bağlı: `/gmail`; yukarıda "Gmail ve Google Takvim") |
+| `GOOGLE_TAKVIM_ICS` | Takviminin gizli iCal adresi (isteğe bağlı: `/takvim` ve Günüm) |
 | `GROQ_API_KEY` | Groq'un verdiği anahtar (isteğe bağlı: Cloudflare kotası dolunca yedek model için; kurulumu aşağıda) |
 | `DISPATCH_TOKEN` | GitHub'da üretilen, yalnızca bu repoda "Actions: Read and write" izni olan anahtar (isteğe bağlı ama önerilir: kontrollerin zamanında çalışması için) |
 
@@ -608,6 +638,11 @@ worker/src/kurallar.js        dünya modelinden çakışma ve risk kuralları (d
 worker/src/hava.js            Hava durumu (Open-Meteo): /hava, önemli durumlarda sabah ve akşam uyarısı
 worker/src/nemlendirici.js    Nemlendirici hatırlatması: her gün 09:00 ve 23:00 (salı/cuma +1, çarşamba +2)
 worker/src/kestirme.js        iPhone tetikleyicileri (Kestirmeler): alarm, okula varış, eve varış; "Hey Siri, Jarvis"
+worker/src/ekran.js           /ekran: ekran görüntüsünü görüntü modeline okutur
+worker/src/pilot.js           /pilot: isteği bilgisayara iletir, sıradaki adımı yapay zekâya seçtirir (kurallar jarvis-el'de)
+worker/src/rutin.js           /rutin: tek sözle birkaç güvenli komut
+worker/src/gmail.js           /gmail: IMAP ile okuma ve taslak (göndermez)
+worker/src/takvim.js          /takvim: Google Takvim'in gizli iCal adresini okur, tekrarları hesaplar
 worker/src/groq.js            Yedek yapay zekâ: Workers AI cevap veremezse Groq (yalnız kullanıcının yazdıkları gider)
 worker/src/ses.js             Ses: Whisper ipuçları ve süzgeci, vedalaşma sözleri, cevabın sesli okunacak hâli, Google'ın Türkçe sesi
 worker/src/inisiyatif.js      İnisiyatif: günde 4 kez durumu gözden geçirir, gerekirse kendiliğinden yazar
