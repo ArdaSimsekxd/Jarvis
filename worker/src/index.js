@@ -6,7 +6,7 @@ import {
 } from "./logic.js";
 import { cmdFitness, moveRequest, previewMove, runFitness } from "./fitness.js";
 import { decisionRequest } from "./karar.js";
-import { advise, askConfirm, PENDING_KEY, resolvePending, MODEL, SPEECH_MODEL, VISION_FALLBACK, VISION_MODEL, cmdKisilik, cmdYeni, converse, parseSeen, personaOn, rememberOwn } from "./brain.js";
+import { advise, askConfirm, PENDING_KEY, resolvePending, MODEL, SPEECH_MODEL, VISION_FALLBACK, VISION_MODEL, cmdKisilik, cmdYeni, converse, parseSeen, planCommands, personaOn, rememberOwn } from "./brain.js";
 import { aiText } from "./ai.js";
 import { callNeurons, cmdKota, isQuotaError, quotaDay, quotaWarning } from "./kota.js";
 import { MAX_NOTES, addNote, cmdHafiza, cmdNot, loadMemory, makeNote, noteData } from "./memory.js";
@@ -47,6 +47,12 @@ import { worldReader } from "./dunya.js";
 import { checkWeather, cmdHava } from "./hava.js";
 import { sendNem } from "./nemlendirici.js";
 import { cmdKestirme, cmdSiri, handleAsk, handleKestirme } from "./kestirme.js";
+import { cmdEkran, screenRequest } from "./ekran.js";
+import { cmdRutin, proposeRoutine, routineDefinition, routineNamed } from "./rutin.js";
+import { cmdGmail, gmailRequest, gmailSocket } from "./gmail.js";
+import { calendarUrl, cmdTakvim, fetchCalendar, takvimRequest } from "./takvim.js";
+import { cmdPilot, pilotDecide } from "./pilot.js";
+import { loopAllowed } from "./beyin_dongu.js";
 import { GROQ_CHAT_MODEL, GROQ_MODEL, askGroq } from "./groq.js";
 import { cleanTranscript, cloudSpeech, goodbyeReply, isGoodbye, sayText, speechHint } from "./ses.js";
 import { muted, muteRequest, muteToday } from "./rehber.js";
@@ -324,14 +330,19 @@ async function appVoice(env, c, bytes) {
 
 // Fotoğrafı yapay zekâya okutur: { desc, text }. Asıl model hata verirse yedek modelle bir kez daha dener.
 async function see(env, fileId) {
+  return look(env, fileId, VISION_PROMPT, parseSeen);
+}
+
+// Telegram'daki bir görüntüyü verilen yönergeyle okutur (/ekran da kullanır)
+async function look(env, fileId, prompt, read = (text) => text) {
   const bytes = await telegramFile(env, fileId, MAX_PHOTO_BYTES);
   const messages = [{ role: "user", content: [
-    { type: "text", text: VISION_PROMPT },
+    { type: "text", text: prompt },
     { type: "image_url", image_url: { url: `data:image/jpeg;base64,${toBase64(bytes)}` } },
   ] }];
   const started = Date.now();
   const ask = (model) => withTimeout(aiRun(env, model, { messages, max_tokens: 900, temperature: 0.1 }), VISION_TIMEOUT_MS)
-    .then((out) => parseSeen(out?.response));
+    .then((out) => read(aiText(out)));
   try {
     return await ask(env.VISION_MODEL || VISION_MODEL);
   } catch (err) {
@@ -667,6 +678,11 @@ async function executeCommand(cmd, ctx) {
   if (["ozetle", "özetle", "oku"].includes(cmd.command)) return cmdOzetle(cmd.args, ctx);
   if (["pc", "bilgisayar"].includes(cmd.command)) return cmdPc(cmd.args, ctx);
   if (cmd.command === "el") return cmdEl(cmd.args, ctx);
+  if (cmd.command === "ekran") return cmdEkran(cmd.args, ctx);
+  if (cmd.command === "pilot") return cmdPilot(cmd.args, ctx);
+  if (["rutin", "rutinler"].includes(cmd.command)) return cmdRutin(cmd.args, ctx, (c) => runCommand(c, ctx));
+  if (cmd.command === "gmail") return cmdGmail(cmd.args, ctx);
+  if (cmd.command === "takvim") return cmdTakvim(cmd.args, ctx);
   if (["panel"].includes(cmd.command)) return cmdPanel(cmd.args, ctx);
   if (["deprem", "depremler"].includes(cmd.command)) return cmdDeprem(cmd.args, ctx);
   if (["kargo", "kargolar", "kargom"].includes(cmd.command)) return cmdKargo(cmd.args, ctx);
@@ -852,8 +868,14 @@ async function processMessage(message, ctx) {
   if (/^(?:fitness (?:randevum|randevularim) (?:dersimle|derslerimle) cakisiyor mu|fitness icin alternatif saat oner|fitness cakismalarini goster)[.!?]*$/.test(plain(text))) {
     return void await deliver(ctx, [await cmdFitness("öneri", ctx)]);
   }
+  // Rutin: mesaj kayıtlı bir rutinin adıysa adımları çalışır; "X deyince … yap" yeni rutin önerir (kayıt "evet"ten sonra)
+  const routine = await routineNamed(text, ctx.kv);
+  if (routine) return void await deliver(ctx, [await runCommand({ command: "rutin", args: routine }, ctx)]);
+  const define = ctx.ai ? routineDefinition(text) : null;
+  if (define) return void await deliver(ctx, [await proposeRoutine(define, ctx, (istek) => planCommands(ctx, istek))]);
   // Açık cümleler model ve kota harcamadan komuta gider; komut kendi denetimlerini yapar.
-  for (const [match, run] of [[odakRequest, cmdOdak], [cikisRequest, cmdCikis], [finalRequest, cmdFinal], [devamRequest, cmdDevamsizlik], [harcamaRequest, cmdHarcama]]) {
+  for (const [match, run] of [[odakRequest, cmdOdak], [cikisRequest, cmdCikis], [finalRequest, cmdFinal], [devamRequest, cmdDevamsizlik], [harcamaRequest, cmdHarcama],
+    [screenRequest, cmdEkran], [gmailRequest, cmdGmail], ...(ctx.calendar ? [[takvimRequest, cmdTakvim]] : [])]) {
     const args = match(text);
     if (args !== null) return void await deliver(ctx, [await run(args, ctx)]);
   }
@@ -1087,6 +1109,7 @@ function context(env, now = Date.now(), origin = null) {
       ...(env.GROQ_API_KEY ? { yedek: (messages, options) => askGroq(fetch, env.GROQ_API_KEY, options?.sohbet ? GROQ_CHAT_MODEL : GROQ_MODEL, messages, options) } : {}),
       transcribe: (fileId) => transcribe(env, fileId, speechHint(ctx.schedule)),
       see: (fileId) => see(env, fileId),
+      look: (fileId, prompt) => look(env, fileId, prompt),
     } : null,
     quota: env.AI && env.PC ? async () => (await pcCall(env, "aiget")).state ?? null : null,
     // Anlamsal bellek: gömme (kotalı) ve PcHub'daki gömme deposu. Biri yoksa kelime araması sürer.
@@ -1119,6 +1142,9 @@ function context(env, now = Date.now(), origin = null) {
     dropReminders: (noteId) => dropReminders(env.KV, noteId),
     // İnternette arama (Tavily). Anahtar yalnızca Cloudflare'deki gizli alanda durur.
     webKey: env.TAVILY_API_KEY || null,
+    // Gmail (IMAP, uygulama şifresi) ve Google Takvim (gizli iCal adresi): ikisi de yalnız Cloudflare'deki gizli alanda
+    gmail: env.GMAIL_ADRES && env.GMAIL_UYGULAMA_SIFRESI ? { user: env.GMAIL_ADRES.trim(), pass: env.GMAIL_UYGULAMA_SIFRESI.replace(/\s+/g, ""), connect: gmailSocket } : null,
+    calendar: calendarUrl(env.GOOGLE_TAKVIM_ICS) ? fetchCalendar(calendarUrl(env.GOOGLE_TAKVIM_ICS)) : null,
     profile: env.PROFIL || "",   // fırsat puanlaması için kısa öğrenci profili (yalnız secret'ta)
     webFetch: (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(10000) }),
     // Kargo takibi (17TRACK). Anahtar yalnızca Cloudflare'deki gizli alanda durur.
@@ -1157,6 +1183,19 @@ export default {
       headers.delete(WHERE_HEADER);
       if (url.pathname === "/pc/connect") headers.set(WHERE_HEADER, encodeURIComponent(JSON.stringify(placeOf(request))));
       return env.PC.get(env.PC.idFromName("pc")).fetch(new Request(request, { headers }));
+    }
+    // Pilot'un sonraki adımı: kimliği PcHub doğrular, karar burada verilir (kota sayılsın diye), kurallar jarvis-el'de uygulanır
+    if (url.pathname === "/pc/pilot" && request.method === "POST") {
+      if (!env.PC || !env.AI) return new Response("yok", { status: 404 });
+      const raw = await request.text();
+      if (raw.length > 40000) return Response.json({ hata: "istek büyük" }, { status: 413 });
+      const allowed = await env.PC.get(env.PC.idFromName("pc")).fetch(new Request(request.url, { method: "POST", headers: { Authorization: request.headers.get("Authorization") ?? "" } }));
+      if (!allowed.ok) return allowed;
+      let body = null;
+      try { body = JSON.parse(raw); } catch { /* aşağıda 400 */ }
+      const c = context(env);
+      const r = await pilotDecide(body, c.ai.chat, () => loopAllowed(c, Date.now()));
+      return Response.json(r.data, { status: r.status });
     }
     // Sorun listesi: yalnız SORUN_KEY ile okunur (günlük Claude görevi, sorunlar.js)
     if (url.pathname === "/sorunlar") return serveProblems(request, env, (since) => pcCall(env, "sorunlar", { since }));

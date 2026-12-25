@@ -122,6 +122,12 @@ export async function advise(ctx, request) {
   return chatParts(answer.text);
 }
 
+// Bir isteği komut adımlarına çevirir, hiçbirini çalıştırmaz (rutin kurma, rutin.js)
+export async function planCommands(ctx, text) {
+  const plan = parsePlan(await askJson(ctx, [{ role: "system", content: plannerPrompt(ctx.now, [], false) }, { role: "user", content: text }], PLAN_SCHEMA, 700));
+  return toSteps(plan.actions, ctx.now, text);
+}
+
 export async function converse(input, ctx, run, { context = "", quiet = false, skip = [] } = {}) {
   const started = Date.now();   // sohbet modeli Telegram'ın süresine sığsın diye
   const message = String(input ?? "").trim().slice(0, MAX_INPUT);

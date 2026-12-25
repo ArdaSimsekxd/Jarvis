@@ -1,6 +1,7 @@
 // Kişisel kayıtların yedeği: haftada bir (pazar 21:30'dan sonra) ve /yedek ile Telegram'a JSON dosyası olarak gider.
 // Yalnız aşağıdaki izin listesi okunur; erişim anahtarları (panel:key, kestirme:key), sohbet geçmişi, önbellekler ve
 // anı fotoğrafları listede olmadığı için yedeğe giremez. Hiçbir şey loglanmaz, repoya yazılmaz.
+import { RUTIN_KEY, validRoutines } from "./rutin.js";
 import { PENDING_KEY, dateKey, esc, fmtDateTime, isQuiet, trParts } from "./logic.js";
 import { BUTCE_KEY, HARCAMA_PREFIX, MAX_BUDGET_CATS, TTL as HARCAMA_TTL } from "./harcama.js";
 import { WEIGHT_PREFIX } from "./final.js";
@@ -19,6 +20,7 @@ const KEYS = [
   ["fit:state", "fitness", (v) => (v?.rules ? { rules: v.rules } : null)], ["ai:tanima", "tanima", withoutLog], ["takip", "takip"],
   ["ani", "ani_defteri"], ["mail:mute", "susturulan_mailler"], ["kargo", "kargo"], ["otobus", "duraklar"], [BUTCE_KEY, "harcama_butce"], [ODEME_KEY, "duzenli_odemeler"],
   [GOREV_KEY, "gorevler"], [CEVRE_KEY, "cevre"],
+  [RUTIN_KEY, "rutinler"],
   [ODAK_KEY, "odak_oturumlari", (v) => (Array.isArray(v?.gecmis) ? { gecmis: v.gecmis } : null)],   // açık oturum yedeğe girmez
 ];
 
@@ -106,7 +108,7 @@ const MAX_RESTORE_REMINDERS = 200;
 const LABELS = {
   hafiza: "Hafıza", aklimda: "Aklımda", devamsizlik: "Devamsızlık", cikis: "Çıkış ayarı", fitness: "Fitness istekleri",
   tanima: "Tanıma notu", takip: "Takipler", ani_defteri: "Anı defteri", susturulan_mailler: "Susturulan mailler",
-  kargo: "Kargolar", duraklar: "Kayıtlı duraklar", harcama_butce: "Harcama bütçesi", duzenli_odemeler: "Düzenli ödemeler", gorevler: "Görevler", cevre: "Çevrem", odak_oturumlari: "Odak oturumları",
+  kargo: "Kargolar", duraklar: "Kayıtlı duraklar", harcama_butce: "Harcama bütçesi", duzenli_odemeler: "Düzenli ödemeler", gorevler: "Görevler", cevre: "Çevrem", rutinler: "Rutinler", odak_oturumlari: "Odak oturumları",
 };
 const BY_NAME = Object.fromEntries(KEYS.map(([key, name]) => [name, key]));
 
@@ -151,6 +153,8 @@ export function parseBackup(text) {
         || items.filter((x) => !x.bitti).length > MAX_OPEN) return { error: "Görevler beklenen biçimde değil." };
     } else if (name === "cevre") {
       if (!validCevre(value)) return { error: "Kişi kayıtları beklenen biçimde değil." };
+    } else if (name === "rutinler") {
+      if (!validRoutines(value)) return { error: "Rutinler beklenen biçimde değil." };
     } else if (name === "odak_oturumlari") {
       const day = (d) => /^\d{4}-\d{2}-\d{2}$/.test(String(d));
       const ok = (x) => x && day(x.gun) && Number.isFinite(x.bas) && Number.isInteger(x.dk) && x.dk >= 0 && x.dk <= 180 && Number.isInteger(x.plan)

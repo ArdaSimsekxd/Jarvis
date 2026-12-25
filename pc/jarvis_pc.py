@@ -26,7 +26,7 @@ from pathlib import Path
 
 # Telegram'dan gelen dosyada Jarvis bir sonraki satırı doldurur (tek kullanımlık eşleştirme kodu).
 PAIRING = ""
-VERSION = 9
+VERSION = 10
 # Cloudflare, Python'un varsayılan tanıtımıyla ("Python-urllib") gelen istekleri engelliyor (HTTP 403, hata 1010).
 USER_AGENT = f"JarvisPC/{VERSION} (Windows)"
 
@@ -795,6 +795,115 @@ def start_el(cfg, line):
     return "🦾 Bakıyorum, sonucu buraya yazacağım."
 
 
+# Pilot: açık bir uygulamada adım adım iş. Kurallar ve onay kodu jarvis-el'de (el/pilot.py); burası yalnız taşır: ekran öğeleri
+# karar için Jarvis'e gider, onay sorusu Telegram'a. Öğe adları, yazılar ve cevaplar loglanmaz.
+PILOT_ALIVE = 900     # en uzun iş (onay beklemeleri dahil, saniye)
+PILOT_WAIT = 300      # onay bekleme süresi
+pilot_busy = threading.Lock()
+pilot_waiting = threading.Event()
+pilot_stop = threading.Event()
+pilot_answer = queue.Queue(1)
+pilot_proc = None
+
+
+def ask_pilot(cfg, body):
+    req = urllib.request.Request(cfg["server"] + "/pc/pilot", data=json.dumps(body).encode(), method="POST", headers={
+        "Authorization": "Bearer " + cfg["token"], "User-Agent": USER_AGENT, "Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=40) as r:
+            return json.loads(r.read(20000))
+    except (OSError, ValueError):
+        return {"hata": "Jarvis'e ulaşamadım."}
+
+
+def pilot_reply(cfg, message):
+    """Pilot'un sorusuna cevap. Onay sorusu Telegram'a ulaşmadıysa kod hiç beklenmez."""
+    if message["tur"] == "sor":
+        return ask_pilot(cfg, message["govde"])
+    while not pilot_answer.empty():
+        pilot_answer.get_nowait()
+    pilot_waiting.set()
+    try:
+        send_news(cfg, message["metin"])
+        return {"cevap": pilot_answer.get(timeout=PILOT_WAIT)}
+    except queue.Empty:
+        return {"cevap": ""}
+    finally:
+        pilot_waiting.clear()
+
+
+def el_pilot(cfg, line):
+    """Arka planda çalışır; kilidi başlatan almıştır."""
+    global pilot_proc
+    text = ""
+    alarm = None
+    try:
+        pilot_proc = subprocess.Popen([str(EL_DIR / ".venv" / "Scripts" / "python.exe"), "-m", "el", "pilot-uzak"], cwd=EL_DIR, stdin=subprocess.PIPE,
+                                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=CREATE_NO_WINDOW)
+        alarm = threading.Timer(PILOT_ALIVE, pilot_proc.kill)
+        alarm.start()
+        if pilot_stop.is_set():
+            pilot_proc.kill()
+        pilot_proc.stdin.write((line + "\n").encode())
+        pilot_proc.stdin.flush()
+        for raw in pilot_proc.stdout:
+            message = json.loads(raw)
+            if message["tur"] == "son":
+                text = message["metin"]
+                break
+            pilot_proc.stdin.write((json.dumps(pilot_reply(cfg, message)) + "\n").encode())
+            pilot_proc.stdin.flush()
+    except Exception as err:   # noqa: BLE001
+        log(f"pilot işi yapılamadı: {type(err).__name__}")
+    finally:
+        if alarm:
+            alarm.cancel()
+        if pilot_proc and pilot_proc.poll() is None:
+            pilot_proc.kill()
+        pilot_proc = None
+        stopped = pilot_stop.is_set()
+        pilot_busy.release()
+    try:
+        send_news(cfg, text or ("🕹 Durdurdum." if stopped else "🕹 Pilot yarıda kaldı. Ekranın son hâlini kontrol et."))
+    except Exception as err:   # noqa: BLE001
+        log(f"pilot sonucu gönderilemedi: {type(err).__name__}")
+
+
+def start_pilot(cfg, line):
+    line = " ".join(line.split())
+    if line == "dur":
+        if not pilot_busy.locked():
+            return "🕹 Çalışan bir Pilot işi yok."
+        pilot_stop.set()
+        proc = pilot_proc
+        if proc:
+            proc.kill()
+        if pilot_waiting.is_set():
+            try:
+                pilot_answer.put_nowait("")
+            except queue.Full:
+                pass
+        return "🕹 Durduruyorum."
+    if line.startswith("onay"):
+        code = re.sub(r"\s", "", line[4:])
+        if not pilot_waiting.is_set():
+            return "🕹 Onay bekleyen bir adım yok."
+        if not re.fullmatch(r"[0-9]{6}", code):
+            return "🕹 6 haneli kodu da yaz: /pilot onay 123456"
+        try:
+            pilot_answer.put_nowait(code)
+        except queue.Full:
+            return "🕹 Cevabını zaten aldım."
+        return "🕹 Kodu ilettim."
+    if not (EL_DIR / "el" / "pilot.py").exists() or not (EL_DIR / ".venv" / "Scripts" / "python.exe").exists():
+        return "🕹 Pilot bu bilgisayarda kurulu değil: jarvis-el klasörünü güncelle (git pull, sonra pip install -r requirements.txt)."
+    if not pilot_busy.acquire(blocking=False):
+        return "🕹 Pilot zaten çalışıyor. Durdurmak için: /pilot dur"
+    pilot_stop.clear()
+    threading.Thread(target=el_pilot, args=(cfg, line), daemon=True).start()
+    return "🕹 Başlıyorum. Fareye ve klavyeye dokunma; dokunursan dururum. Durdurmak için: /pilot dur"
+
+
 def el_tick(cfg):
     """Zamanı gelen fiyatlara bakar. Haber ancak Jarvis aldıktan sonra teslim edilmiş sayılır."""
     if not (EL_DIR / "data" / "el.db").exists() or not el_busy.acquire(blocking=False):
@@ -836,6 +945,8 @@ def do_job(job, cfg):
         return stop_focus()
     if what == "el":
         return start_el(cfg, arg)
+    if what == "pilot":
+        return start_pilot(cfg, arg)
     if what == "durum":
         return f"🖥 Bilgisayar açık ({uptime_text()}). {battery()}".strip()
     if what == "kilitle":

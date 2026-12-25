@@ -9,6 +9,7 @@ import { freeDays, worldReader } from "./dunya.js";
 import { daySteps, placeSteps, stepTitle } from "./gorev.js";
 import { fmtTl } from "./harcama.js";
 import { risks } from "./kurallar.js";
+import { onDate, readCalendar } from "./takvim.js";
 
 const DIKKAT_MAX = 3;   // Dikkat bloğu en fazla bu kadar satır
 const TASK_MAX = 3;     // Görev adımları bloğu en fazla bu kadar satır
@@ -35,7 +36,7 @@ export function studyWindow(events, start, end) {
   return from + block <= end ? from : null;
 }
 
-export function agendaEvents({ day, now, lessons, fitness, reminders, homework, exams = [] }) {
+export function agendaEvents({ day, now, lessons, fitness, reminders, homework, exams = [], calendar = [] }) {
   const same = at => dateKey(at) === dateKey(day);
   const events = [];
   for (const l of lessons) {
@@ -53,7 +54,16 @@ export function agendaEvents({ day, now, lessons, fitness, reminders, homework, 
   for (const x of exams) {
     if (x.time && same(examAt(x)) && examAt(x) >= now) events.push({ at: examAt(x), exam: x, text: "🎓 " + label(examLabel(x)) });
   }
+  for (const c of calendar) {   // Google Takvim: gece yarısını aşan etkinlik o günün sınırında kesilir
+    if (!c.gun && c.end >= now) events.push({ at: Math.max(c.at, day), ...(c.end > c.at ? { end: Math.min(c.end, day + 24 * 60 * MIN) } : {}), text: "📆 " + label(c.ad) });
+  }
   return events.sort((a, b) => a.at - b.at);
+}
+
+// Görev bloklarından takvim etkinlikleri çıkarılır (dünya modeli takvimi okumaz)
+export function withoutCalendar(blocks, calendar) {
+  return calendar.filter(c => !c.gun).reduce((left, c) => left.flatMap(b => (c.end <= b.at || c.at >= b.end ? [b]
+    : [{ ...b, end: c.at }, { ...b, at: c.end }].filter(x => x.end - x.at >= 15 * MIN))), blocks);
 }
 
 // Çalışma önerisi (💡): 3 gün içindeki sınav, ondan önce teslimi olan bir ödev yoksa bloğu alır; blok sınav saatini
@@ -78,7 +88,7 @@ export function agendaTasks(data, events = agendaEvents(data)) {
 }
 
 export function formatAgenda(data) {
-  const { day, now, homework, missing = [], partial = [], exams = [], absences = [], payments = [], risks = [] } = data;
+  const { day, now, homework, missing = [], partial = [], exams = [], absences = [], payments = [], risks = [], calendar = [] } = data;
   const today = dateKey(day) === dateKey(now);
   const events = agendaEvents(data);
   const lines = [`<b>${today ? "Günün kalanı" : "Yarın"} · ${esc(fmtDate(day))}</b>`];
@@ -88,6 +98,7 @@ export function formatAgenda(data) {
   // Günün saatli akışında satırı olan sınav üstte tekrar yazılmaz; saatsiz ya da başka güne ait olanın geri sayımı kalır
   const inFlow = new Set(events.filter(e => e.exam).map(e => e.exam));
   for (const x of exams.filter(x => !inFlow.has(x)).slice(0, 3)) lines.push(`🎓 ${label(examLabel(x))} · ${countdownText(x, now)}`);
+  for (const c of calendar.filter(c => c.gun).slice(0, 5)) lines.push(`📆 Tüm gün · ${label(c.ad)}`);
   lines.push(...absences.map(esc));
   const todayKey = dateKey(now);
   for (const x of payments.slice(0, 3)) {
@@ -163,9 +174,13 @@ async function readAgenda(ctx, tomorrow = false) {
   // Satır kaynakları: okunamazsa sınav, devamsızlık ya da ödeme satırı sessizce kaybolmasın diye söylenir. Boş vakti
   // değiştirmedikleri için çalışma önerisini ve /simdi'yi engellemezler (missing'den ayrı).
   const partial = PARTIAL.filter(([names]) => names.some(n => eksik.includes(n))).map(([, label]) => label);
+  const cal = ctx.calendar ? await readCalendar(ctx).catch(() => null) : { items: [] };
+  if (!cal || cal.eksik) partial.push("Google Takvim");
+  const calendar = onDate(cal?.items ?? [], day);
+  const blocks = freeDays(world, ctx.schedule, ctx.now, dateKey(day), tomorrow ? 2 : 1)?.find(g => g.gun === dateKey(day))?.bloklar ?? null;
   const lastDay = dateKey(trToMs(y, m, d + 1));
   return { day, now: ctx.now, lessons: lessonsFor(ctx.schedule, day), fitness: k.fitness, reminders: k.reminders,
-    homework: k.odev?.items ?? [], missing, partial,
+    homework: k.odev?.items ?? [], missing, partial, calendar,
     // Hafıza okunamazsa yalnız sınav satırları eksik kalır; plan engellenmez.
     exams: upcomingExams(k.notes, ctx.now, 7),
     // bugün, yarın ve bu ay gecikenler (dünya 7 gün okur)
@@ -175,7 +190,7 @@ async function readAgenda(ctx, tomorrow = false) {
     risks: dikkat,
     // Görev adımları: kaynak okunamazsa blok yazılmaz (partial söyler); boş vakit bilinmiyorsa adımlar saatsiz
     tasks: eksik.includes("görevler") ? null : k.gorevler,
-    taskBlocks: freeDays(world, ctx.schedule, ctx.now, dateKey(day), tomorrow ? 2 : 1)?.find(g => g.gun === dateKey(day))?.bloklar ?? null };
+    taskBlocks: blocks && withoutCalendar(blocks, calendar) };
 }
 
 // Yalnızca açık, tek amaçlı sorular. İşlem isteklerini genel sohbetten devralma.

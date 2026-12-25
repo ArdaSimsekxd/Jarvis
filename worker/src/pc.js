@@ -307,6 +307,7 @@ export class PcHub {
       if (path === "/pc/connect") return await this.connect(request);
       if (path === "/pc/upload" && request.method === "POST") return await this.upload(request);
       if (path === "/pc/haber" && request.method === "POST") return await this.news(request);
+      if (path === "/pc/pilot" && request.method === "POST") return (await this.authorized(request)) ? json({ ok: true }) : json({ error: "yetkisiz" }, 401);   // karar index.js'te
       if (path === "/panel/live") return await this.live(request);
     } catch (err) {
       console.error("bilgisayar isteği işlenemedi", err?.message);
@@ -610,6 +611,7 @@ export class PcHub {
     }
     // Ekran görüntüsü ve kamera fotoğrafı panelin sohbetine de düşer (Telegram'ın en büyük boyutunun kimliğiyle)
     const img = asPhoto ? (await res.json().catch(() => null))?.result?.photo?.at(-1)?.file_id : null;
+    if (typeof img === "string" && caption.startsWith("🖥 Ekran görüntüsü")) this.shot = img;   // /ekran bekliyorsa bunu yorumlar (yalnız bellekte)
     if (typeof img === "string") await this.internal("chatphoto", { img, t: caption }).catch((err) => console.error("fotoğraf sohbete yazılamadı", err?.message));
     return json({ ok: true });
   }

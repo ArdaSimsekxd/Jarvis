@@ -48,6 +48,7 @@ jq -n --arg TELEGRAM_BOT_TOKEN "$TELEGRAM_BOT_TOKEN" --arg TELEGRAM_CHAT_ID "$TE
   --arg SCHEDULE "${DERS_PROGRAMI:-}" --arg BOOKED_USERNAME "${BOOKED_USERNAME:-}" --arg BOOKED_PASSWORD "${BOOKED_PASSWORD:-}" \
   --arg TAVILY_API_KEY "${TAVILY_API_KEY:-}" --arg TRACK17_KEY "${TRACK17_KEY:-}" --arg GOOGLE_TTS_KEY "${GOOGLE_TTS_KEY:-}" --arg SORUN_KEY "${SORUN_KEY:-}" \
   --arg PROFIL "${PROFIL:-}" --arg GROQ_API_KEY "${GROQ_API_KEY:-}" \
+  --arg GMAIL_ADRES "${GMAIL_ADRES:-}" --arg GMAIL_UYGULAMA_SIFRESI "${GMAIL_UYGULAMA_SIFRESI:-}" --arg GOOGLE_TAKVIM_ICS "${GOOGLE_TAKVIM_ICS:-}" \
   '$ARGS.named | with_entries(select(.value != ""))' > "$RUNNER_TEMP/secrets.json"
 npx --yes wrangler@4 secret bulk "$RUNNER_TEMP/secrets.json"
 rm -f "$RUNNER_TEMP/secrets.json"
@@ -87,6 +88,11 @@ curl -sS "$TG/setMyCommands" -H "Content-Type: application/json" -d '{"commands"
   {"command":"cevre","description":"Kişiler, sözlerin, doğum günleri, son konuşmalar"},
   {"command":"pc","description":"Bilgisayarın: /pc kilitle, /pc ekran, /pc kayıp, /pc bağla"},
   {"command":"el","description":"Fiyat takibi, ürün ve bilet karşılaştırma, form"},
+  {"command":"ekran","description":"Ekranımda ne var: /ekran bu hata ne diyor"},
+  {"command":"rutin","description":"Tek sözle birkaç iş: film zamanı"},
+  {"command":"pilot","description":"Bir uygulamayı senin yerine kullanır"},
+  {"command":"gmail","description":"Gmail: oku, cevap taslağı yaz"},
+  {"command":"takvim","description":"Google Takvim etkinliklerin"},
   {"command":"deprem","description":"Son depremler ve deprem uyarısı"},
   {"command":"kargo","description":"Kargo takibi: /kargo takip-numarası"},
   {"command":"eczane","description":"Bu gece nöbetçi eczaneler (Kayseri)"},
