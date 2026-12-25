@@ -7,7 +7,7 @@ import { changeGoal } from "./hedef.js";
 import { changeResume, RESUME_KEY } from "./resume.js";
 
 const PAIR_TTL_MS = 60 * 60 * 1000;      // eşleştirme kodu 1 saat geçerli
-const SLOW_JOBS = ["ekran", "kamera", "konum", "getir"];
+const SLOW_JOBS = ["ekran", "kamera", "konum", "getir", "kumanda"];
 const FIND_MS = 3 * 60 * 1000;           // telefonumu bul: 3 dakika boyunca
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";   // 32 harf: karışan 0/O, 1/I yok
 

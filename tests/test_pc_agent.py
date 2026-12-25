@@ -329,6 +329,50 @@ class HandTest(unittest.TestCase):
         self.assertEqual(self.calls, [])
 
 
+class KumandaTest(unittest.TestCase):
+    """Ajan yalnız böler ve taşır; süreç sahte, gerçek pencereye dokunulmaz."""
+
+    def go(self, message, answers=(), kurulu=True):
+        asked, jobs = [], []
+        left = list(answers)
+
+        def job(j, cfg):
+            jobs.append((j["is"], j["arg"]))
+            return j["is"] + " oldu."
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(pc, "EL_DIR", Path(d)), mock.patch.object(pc, "do_job", job), mock.patch.object(pc.time, "sleep"), \
+                mock.patch.object(pc, "ask_hand", lambda m: asked.append(m) or left.pop(0)):
+            for f in (["el/kumanda.py", ".venv/Scripts/python.exe"] if kurulu else []):
+                (Path(d) / f).parent.mkdir(parents=True, exist_ok=True)
+                (Path(d) / f).touch()
+            out = json.loads(pc.hand_job(message if isinstance(message, str) else json.dumps(message), {}))
+        self.assertFalse(pc.hand_lock.locked())
+        return out, asked, jobs
+
+    def test_adimlar_sirayla_bolunur(self):
+        out, asked, jobs = self.go({"adimlar": [["ac", "google"], ["yaz", "kedi", "arama"], ["tus", "enter"], ["ses", "0"]]}, [{"metin": "Yazdım."}])
+        self.assertEqual(asked, [{"adimlar": [["yaz", "kedi", "arama"], ["tus", "enter"]]}])
+        self.assertEqual(jobs, [("ac", "google"), ("ses", "0")])
+        self.assertEqual(out, {"metin": "ac oldu. Yazdım. ses oldu."})
+
+    def test_onay_isteyince_durur(self):
+        out, asked, jobs = self.go({"adimlar": [["tikla", "Sil"], ["ses", "0"]]}, [{"metin": "Yapayım mı?", "kod": "123456"}])
+        self.assertEqual((out["kod"], jobs), ("123456", []))
+        self.assertEqual(self.go({"onayla": "123456"}, [{"metin": "Bastım."}])[1], [{"onayla": "123456"}])
+
+    def test_bozuk_istek_ve_kurulu_degil(self):
+        for bad in ("bozuk", "[]", {"adimlar": ["x"]}, {"adimlar": [[1]]}):
+            self.assertEqual(self.go(bad)[1:], ([], []))
+        self.assertIn("kurulu değil", self.go({"adimlar": [["numara"]]}, kurulu=False)[0]["metin"])
+        self.assertEqual(self.go({"adimlar": [["ses", "0"]]}, kurulu=False)[2], [("ses", "0")])
+
+    def test_surec_cevap_vermezse(self):
+        import io
+        proc = mock.Mock(stdin=io.BytesIO(), stdout=io.BytesIO(b""))
+        proc.poll.return_value = None
+        with mock.patch.object(pc, "hand_proc", proc):
+            self.assertRaises(ValueError, pc.ask_hand, {"adimlar": [["numara"]]})
+
+
 class PilotTest(unittest.TestCase):
     """Ajan yalnız taşır: karar Jarvis'ten, onay kullanıcıdan. Sahte süreç; gerçek pencere yok."""
 

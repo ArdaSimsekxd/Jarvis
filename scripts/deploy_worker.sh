@@ -91,6 +91,7 @@ curl -sS "$TG/setMyCommands" -H "Content-Type: application/json" -d '{"commands"
   {"command":"ekran","description":"Ekranımda ne var: /ekran bu hata ne diyor"},
   {"command":"rutin","description":"Tek sözle birkaç iş: film zamanı"},
   {"command":"pilot","description":"Bir uygulamayı senin yerine kullanır"},
+  {"command":"kumanda","description":"Öndeki pencereyi sözle kullan"},
   {"command":"gmail","description":"Gmail: oku, cevap taslağı yaz"},
   {"command":"takvim","description":"Google Takvim etkinliklerin"},
   {"command":"deprem","description":"Son depremler ve deprem uyarısı"},
