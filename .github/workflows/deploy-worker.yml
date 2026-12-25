@@ -35,6 +35,7 @@ jobs:
       TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}   # isteğe bağlı: internette arama (/ara) için
       TRACK17_KEY: ${{ secrets.TRACK17_KEY }}         # isteğe bağlı: kargo takibi (/kargo) için
       GOOGLE_TTS_KEY: ${{ secrets.GOOGLE_TTS_KEY }}   # isteğe bağlı: panelde cevapları Google'ın Türkçe sesi okusun diye
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}   # isteğe bağlı: Workers AI kotası dolunca yedek model için
       SORUN_KEY: ${{ secrets.SORUN_KEY }}   # isteğe bağlı: günlük Claude görevi /sorunlar listesini okusun diye
     steps:
       - uses: actions/checkout@v7

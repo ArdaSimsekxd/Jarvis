@@ -160,6 +160,10 @@ async function aiPart(ctx) {
   } catch {
     line = "🧠 Yapay zekâ: cevap vermedi. Günlük ücretsiz kota dolmuş olabilir (gece 03:00'te yenilenir); komutlar yine çalışıyor.";
   }
+  if (ctx.ai.yedek) {
+    const ok = await within(ctx.ai.yedek([{ role: "user", content: "Yalnızca \"tamam\" yaz." }]), AI_PROBE_MS).then(() => true, () => false);
+    line += ok ? "\n🛟 Yedek (Groq): çalışıyor" : "\n🛟 Yedek (Groq): cevap vermedi. Anahtarı ya da kotası sorunlu olabilir.";
+  }
   if (!ctx.quota) return line;
   const use = await within(ctx.quota(), AI_PROBE_MS).catch(() => undefined);
   return use === undefined ? line : `${line}

@@ -34,13 +34,29 @@ export async function ask(ctx, messages, options) {
 // Ücretsiz günlük hak bittiğinde Workers AI'ın verdiği hata (kod 3036)
 export const isQuotaError = (err) => /\b3036\b|daily free allocation/i.test(String(err?.message ?? err ?? ""));
 
+const BACKUP_BUDGET_MS = 14000;   // asıl model bu süreyi yediyse yedek denenmez: Telegram'ın 30 saniyesi dolar
+const BACKUP_MIN_MS = 3000;
+
 // JSON kalıbıyla sorar; model kalıbı tutturamazsa kalıpsız bir kez daha sorar.
-export async function askJson(ctx, messages, schema, maxTokens) {
+// yedek: Workers AI cevap veremezse Groq'a gidecek, özel veri içermeyen mesajlar (groq.js). Verilmezse yedeğe sorulmaz.
+export async function askJson(ctx, messages, schema, maxTokens, yedek = null) {
+  const started = Date.now();
   try {
-    return await ask(ctx, messages, { schema, maxTokens });
+    try {
+      return await ask(ctx, messages, { schema, maxTokens });
+    } catch (err) {
+      if (isQuotaError(err)) throw err;
+      return await ask(ctx, messages, { maxTokens });
+    }
   } catch (err) {
-    if (isQuotaError(err)) throw err;
-    return ask(ctx, messages, { maxTokens });
+    const timeoutMs = BACKUP_BUDGET_MS - (Date.now() - started);
+    if (!yedek || !ctx.ai.yedek || timeoutMs < BACKUP_MIN_MS) throw err;
+    try {
+      return await ctx.ai.yedek(yedek, { maxTokens, timeoutMs });
+    } catch (err2) {
+      console.error("yedek model cevap vermedi", err2?.message);
+      throw err;
+    }
   }
 }
 
