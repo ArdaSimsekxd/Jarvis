@@ -55,6 +55,7 @@ import { calendarUrl, cmdTakvim, fetchCalendar, takvimRequest } from "./takvim.j
 import { cmdPilot, pilotDecide } from "./pilot.js";
 import { cmdKumanda, kumandaRequest } from "./kumanda.js";
 import { loopAllowed } from "./beyin_dongu.js";
+import { AYLIK_USD, askClaude, ayKey, claudeSuresi } from "./claude.js";
 import { GROQ_CHAT_MODEL, GROQ_MODEL, askGroq } from "./groq.js";
 import { cleanTranscript, cloudSpeech, goodbyeReply, isGoodbye, sayText, speechHint } from "./ses.js";
 import { muted, muteRequest, muteToday } from "./rehber.js";
@@ -314,6 +315,48 @@ export async function aiTalk(env, messages, { maxTokens = 1500, timeoutMs = AI_T
     console.error("sohbet modeli cevap vermedi", err?.message);
   }
   return until - Date.now() < 4000 ? "" : run(backup);
+}
+
+// Bu ayki Claude harcaması; usd verilirse önce ona eklenir. Sayaç okunamazsa null.
+async function claudeUse(env, usd = 0) {
+  if (!env.PC) return null;
+  try {
+    const now = Date.now(), r = await pcCall(env, "claudeuse", { ay: ayKey(now), usd });
+    if (r?.doldu) await panelSender(env)(`✨ <b>Claude'un bu ayki ${AYLIK_USD} dolarlık sınırı doldu.</b> Ay sonuna kadar cevapları ücretsiz model yazacak.`, { silent: isQuiet(now) });
+    return r?.state ?? null;
+  } catch (err) {
+    console.error("Claude harcaması sayılamadı", err?.message);
+    return null;
+  }
+}
+
+// Güçlü sohbet modeli (claude.js). Sayaç okunamıyorsa, aylık sınır dolduysa ya da süre yetmiyorsa Claude'a hiç sorulmaz;
+// sorulup cevap alınamazsa kalan sürede aiTalk (Workers AI) yazar.
+export async function strongTalk(env, messages, options = {}, fetchFn = fetch) {
+  const until = Date.now() + (options.timeoutMs ?? AI_TIMEOUT_MS);
+  const use = await claudeUse(env), ms = claudeSuresi(until - Date.now());
+  if (use && use.usd < AYLIK_USD && ms) {
+    let usd = 0;
+    try {
+      const r = await askClaude(fetchFn, env.ANTHROPIC_API_KEY, messages, { ...options, timeoutMs: ms });
+      usd = r.usd;
+      if (r.text) return r.text;
+      console.error("Claude boş cevap verdi");
+    } catch (err) {
+      usd = err?.usd ?? 0;
+      console.error("Claude cevap vermedi", err?.message);
+    } finally {
+      if (usd) await claudeUse(env, usd);
+    }
+  }
+  return aiTalk(env, messages, { ...options, timeoutMs: until - Date.now() });
+}
+
+// /durum'un deneme sorusu: anahtar ve kredi çalışıyor mu
+async function claudeDene(env) {
+  const { text, usd } = await askClaude(fetch, env.ANTHROPIC_API_KEY, [{ role: "user", content: "Yalnızca \"tamam\" yaz." }], { timeoutMs: 7000 });
+  await claudeUse(env, usd);
+  return Boolean(text);
 }
 
 function toBase64(bytes) {
@@ -1154,7 +1197,8 @@ function context(env, now = Date.now(), origin = null) {
     // Yapay zekâ bağlı değilse bot eskisi gibi yalnızca komutlarla çalışır.
     ai: env.AI ? {
       chat: (messages, options) => aiChat(env, messages, options),
-      talk: (messages, options) => aiTalk(env, messages, options),
+      talk: (messages, options) => (options?.guclu && env.ANTHROPIC_API_KEY ? strongTalk : aiTalk)(env, messages, options),
+      ...(env.ANTHROPIC_API_KEY ? { claude: { harcama: () => claudeUse(env), dene: () => claudeDene(env) } } : {}),
       ...(env.GROQ_API_KEY ? { yedek: (messages, options) => askGroq(fetch, env.GROQ_API_KEY, options?.sohbet ? GROQ_CHAT_MODEL : GROQ_MODEL, messages, options) } : {}),
       transcribe: (fileId) => transcribe(env, fileId, speechHint(ctx.schedule)),
       see: (fileId) => see(env, fileId),

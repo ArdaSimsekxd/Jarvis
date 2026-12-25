@@ -3,6 +3,7 @@
 // (bildirmezse yazının uzunluğu) Cloudflare'in fiyat tablosuyla çarpılır. Sayaç PcHub'da durur, KV'nin günlük yazma sınırını harcamaz.
 // Bütün yapay zekâ çağrıları index.js'teki aiRun'dan geçer.
 import { aiText } from "./ai.js";
+import { claudeLine } from "./claude.js";
 
 export const DAILY_NEURONS = 10000;
 export const WARN_SHARE = 0.8;    // bu orana gelince günde bir kez Telegram'dan uyarılır
@@ -103,7 +104,8 @@ export function quotaLine(state, nowMs) {
 export async function cmdKota(args, ctx) {
   if (!ctx.quota) return "📊 Kota sayılmıyor: yapay zekâ ya da sayacı kurulu değil.";
   const use = await ctx.quota().catch(() => undefined);
-  return use === undefined ? "📊 Kota sayacı şu an okunamadı, birazdan yeniden sorar mısın?" : quotaLine(use, ctx.now);
+  const line = use === undefined ? "📊 Kota sayacı şu an okunamadı, birazdan yeniden sorar mısın?" : quotaLine(use, ctx.now);
+  return ctx.ai?.claude ? `${line}\n${claudeLine(await ctx.ai.claude.harcama().catch(() => null))}` : line;
 }
 
 // %80'i geçince giden uyarı

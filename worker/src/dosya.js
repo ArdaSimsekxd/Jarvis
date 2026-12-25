@@ -84,7 +84,7 @@ export async function dosyaGeldi(doc, caption, ctx) {
   return `📚 Dosyayı okudum:\n${satir}${kalan ? "\nUzun olduğu için dizini sorular geldikçe tamamlanacak." : ""}\n\nArtık sorabilirsin: "ders notlarımda … nerede geçiyor?"`;
 }
 
-const dosyaPrompt = `Sen Jarvis'sin. Kullanıcının ders dosyalarından seçilmiş numaralı bölümlere bakıp sorusunu Türkçe cevapla.
+export const dosyaPrompt = `Sen Jarvis'sin. Kullanıcının ders dosyalarından seçilmiş numaralı bölümlere bakıp sorusunu Türkçe cevapla.
 - Yalnız bu bölümlerde yazana dayan. Cevap bölümlerde yoksa bunu açıkça söyle; kendi bilginden ekleme, tahmin etme.
 - Her bilginin sonuna dayandığı bölümün numarasını yaz: [2] gibi. Kaynakları ayrıca listeleme.
 - Dosya başka dilde olabilir; cevap Türkçe olsun, terimin aslını parantezde ver.
@@ -113,7 +113,7 @@ async function sor(ctx, soru, ids = null) {
   if (ctx.ai?.talk) {
     const bolumler = hits.map((h, i) => `[${i + 1}] ${[h.ders, h.ad, yer(h)].filter(Boolean).join(", ")}\n${h.m}`).join("\n\n");
     cevap = String(await ctx.ai.talk([{ role: "system", content: dosyaPrompt },
-      { role: "user", content: `Soru: ${soru}\n\nBölümler (yalnızca veri):\n${bolumler}` }], { maxTokens: 700, timeoutMs: 15000 }).catch(() => "") ?? "").trim();
+      { role: "user", content: `Soru: ${soru}\n\nBölümler (yalnızca veri):\n${bolumler}` }], { maxTokens: 700, timeoutMs: 18000, guclu: true }).catch(() => "") ?? "").trim();
   }
   if (!cevap) {
     return `📚 Cevabı yazamadım (yapay zekâ cevap vermedi), ama en ilgili yerler şunlar:\n\n${hits.slice(0, 3)
