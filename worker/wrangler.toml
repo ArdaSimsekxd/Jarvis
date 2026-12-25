@@ -44,3 +44,4 @@ FITNESS_RESOURCE_ID = "3"                      # sitedeki FITNESS CENTER kaynağ
 VISION_MODEL = "@cf/meta/llama-4-scout-17b-16e-instruct"   # fotoğrafları okuyan model (hafıza için)
 AI_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"   # botun düşünürken kullandığı model; değiştirmek için bu satır yeterli
 CHAT_MODEL = "@cf/google/gemma-4-26b-a4b-it"   # sohbet cevaplarını yazan model (açıklama, ders, tavsiye); hata verirse AI_MODEL devreye girer
+GEMINI_MODEL = "gemini-3.5-flash-lite"   # Workers AI cevap veremezse sorulan yedek (GEMINI_API_KEY varsa; gemini.js)

@@ -2,7 +2,7 @@
 // brain.js'ten taşındı; brain.js dışa aktarımlarını aynen sürdürür. Bu dosya brain.js'i içe almaz.
 import { HISTORY_KEY, HISTORY_TTL } from "./beyin_sabit.js";
 import { noteTurn } from "./tanima.js";
-import { CHAT_TURNS } from "./sohbet.js";
+import { CHAT_TURNS, OWN_TURN } from "./sohbet.js";
 
 export async function readJson(kv, key) {
   try {
@@ -30,5 +30,5 @@ export async function remember(ctx, history, user, answer, decision = null) {
 // diye cevap verince neye cevap verdiği anlaşılsın.
 export async function rememberOwn(ctx, text) {
   const stored = await readJson(ctx.kv, HISTORY_KEY);
-  await remember(ctx, Array.isArray(stored) ? stored : [], "(Jarvis kendiliğinden yazdı)", text);
+  await remember(ctx, Array.isArray(stored) ? stored : [], OWN_TURN, text);
 }

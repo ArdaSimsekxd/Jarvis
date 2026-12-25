@@ -184,6 +184,14 @@ export function pastTurns(history) {
     .filter((m) => m.content);
 }
 
+export const OWN_TURN = "(Jarvis kendiliğinden yazdı)";   // geçmişte kullanıcının yazmadığı tur (rememberOwn)
+
+// Yedek modele (gemini.js) gidebilecek geçmiş: yalnızca kullanıcının yazdıkları. Jarvis'in cevapları not, mail ya da ödevden
+// bilgi taşıyabilir; kendiliğinden yazdığı mesajlar da öyle.
+export function ownTurns(history) {
+  return (Array.isArray(history) ? history : []).filter((h) => h?.u && h.u !== OWN_TURN).map((h) => ({ u: h.u, a: "", t: h.t }));
+}
+
 // Yapılan işlerin (done) ve okunan bilgilerin (data) sonucunu sohbet modeline konuşma diliyle anlattırır. Hepsi düz yazıdır.
 // Model yoksa, cevap veremezse ya da süre yetmezse boş yazı döner; o zaman sonuçlar olduğu gibi gider.
 // elsewhere: ayrı mesajda, bu cevabın altında giden bilgilerin adları (otobüs, internet); model onları görmez
@@ -216,6 +224,7 @@ export async function speakResults(ctx, { message, done = [], data = [], elsewhe
 // draft: planlayıcının kısa cevabı (sohbet değilse; ör. eksik bilgiyi soran soru)
 export async function chatAnswer(ctx, { message, content, history, persona = "", started = Date.now(), draft = "" }) {
   if (!ctx.ai?.talk) return "";
+  let text = "";
   try {
     const about = await aboutUser(ctx, message).catch(() => "");
     const left = CHAT_BUDGET_MS - (Date.now() - started);
@@ -224,11 +233,22 @@ export async function chatAnswer(ctx, { message, content, history, persona = "",
       { role: "system", content: chatPrompt(ctx.now, about, persona, draft, ctx.voice, sinceLast(history, ctx.now)) },
       ...pastTurns(history), { role: "user", content: content ?? message },
     ];
-    const text = String((await ctx.ai.talk(messages, { maxTokens: CHAT_MAX_TOKENS, timeoutMs: left - 1000 })) ?? "").trim();
+    text = String((await ctx.ai.talk(messages, { maxTokens: CHAT_MAX_TOKENS, timeoutMs: left - 1000 })) ?? "").trim();
     if (!text) console.error("sohbet cevabı boş geldi");
-    return text;
   } catch (err) {
     console.error("sohbet cevabı yazılamadı", err?.message);
+  }
+  // Yedek model kullanıcı bilgisini (about), fotoğrafı ve taslağı görmez. Taslak varsa zaten o kısa cevap gider.
+  const left = CHAT_BUDGET_MS - (Date.now() - started);
+  if (text || draft || !ctx.ai.yedek || (content && content !== message) || left < MIN_CHAT_MS) return text;
+  try {
+    const own = ownTurns(history);
+    return await ctx.ai.yedek([
+      { role: "system", content: chatPrompt(ctx.now, "", persona, "", ctx.voice, sinceLast(own, ctx.now)) },
+      ...pastTurns(own), { role: "user", content: message },
+    ], { maxTokens: CHAT_MAX_TOKENS, timeoutMs: left - 1000 });
+  } catch (err) {
+    console.error("yedek sohbet cevabı yazılamadı", err?.message);
     return "";
   }
 }

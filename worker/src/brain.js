@@ -7,7 +7,7 @@ import { askJson, looseJson } from "./ai.js";
 import { PENDING_KEY, esc, fmtDateTime, plain } from "./logic.js";
 import { fitnessRequest, loadState } from "./fitness.js";
 import { loadMemory, matchNotes, nearData, nearLine, nearRecords, noteCaption, noteData, noteLine, pickNotes } from "./memory.js";
-import { chatAnswer, chatParts, speakResults } from "./sohbet.js";
+import { chatAnswer, chatParts, ownTurns, speakResults } from "./sohbet.js";
 import { addFollowup } from "./takip.js";
 import { isQuotaError } from "./kota.js";
 import { noteProblem } from "./sorunlar.js";
@@ -187,7 +187,10 @@ export async function converse(input, ctx, run, { context = "", quiet = false, s
   const messages = [{ role: "system", content: plannerPrompt(ctx.now, history, persona) }, { role: "user", content }];
   let plan;
   try {
-    plan = parsePlan(await askJson(ctx, messages, PLAN_SCHEMA, 700));
+    // Yedek (Gemini) yalnızca kullanıcının yazdıklarını görür; fotoğraf içeriği varsa hiç sorulmaz
+    const yedek = context || !ctx.ai.yedek ? null
+      : [{ role: "system", content: plannerPrompt(ctx.now, ownTurns(history), persona) }, { role: "user", content: message }];
+    plan = parsePlan(await askJson(ctx, messages, PLAN_SCHEMA, 700, yedek));
   } catch (err) {
     console.error("yapay zekâ cevap vermedi", err?.message);
     await noteProblem(ctx, { kind: isQuotaError(err) ? "ai-quota" : "ai-down", msg: message, detail: err?.message });
