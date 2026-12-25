@@ -9,6 +9,7 @@
 # çalınırsa sahibine (Telegram'daki "/pc kayıp") bilgisayarın yerini bulmak içindir. Rastgele komut çalıştırmaz. Bağlantı anahtarı yalnızca bu
 # bilgisayarda (config.json) ve Jarvis'te (özeti) durur. Kaldırmak için bu dosyayı yeniden açıp "kaldir" yaz.
 
+import base64
 import json
 import os
 import queue
@@ -26,7 +27,7 @@ from pathlib import Path
 
 # Telegram'dan gelen dosyada Jarvis bir sonraki satırı doldurur (tek kullanımlık eşleştirme kodu).
 PAIRING = ""
-VERSION = 11
+VERSION = 12
 # Cloudflare, Python'un varsayılan tanıtımıyla ("Python-urllib") gelen istekleri engelliyor (HTTP 403, hata 1010).
 USER_AGENT = f"JarvisPC/{VERSION} (Windows)"
 
@@ -269,10 +270,104 @@ def press(key, times=1):
         time.sleep(0.01)
 
 
-def powershell(script, timeout=30):
+def powershell(script, timeout=30, **env):
+    """env: betiğin $env: ile okuyacağı değerler; kullanıcı yazısı betiğin içine hiç konmaz."""
     return subprocess.run(
         ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script],
-        capture_output=True, text=True, timeout=timeout, creationflags=CREATE_NO_WINDOW)
+        capture_output=True, text=True, timeout=timeout, creationflags=CREATE_NO_WINDOW, env={**os.environ, **env})
+
+
+BRIGHT_PS = r"""
+$ErrorActionPreference = 'Stop'
+$now = (Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightness | Select-Object -First 1).CurrentBrightness
+$n = switch ($env:JARVIS_DEGER) { 'ac' { $now + 20 } 'kis' { $now - 20 } default { [int]$env:JARVIS_DEGER } }
+$n = [Math]::Max(0, [Math]::Min(100, $n))
+$m = Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods | Select-Object -First 1
+Invoke-CimMethod -InputObject $m -MethodName WmiSetBrightness -Arguments @{ Timeout = [uint32]1; Brightness = [byte]$n } | Out-Null
+"ok $n"
+"""
+
+
+def brightness(arg):
+    if arg not in ("ac", "kis") and not (re.fullmatch(r"[0-9]{1,3}", arg) and int(arg) <= 100):
+        return "Parlaklığı nasıl ayarlayacağımı anlamadım. Örnek: /pc parlaklık 40"
+    m = re.search(r"ok (\d+)", powershell(BRIGHT_PS, timeout=8, JARVIS_DEGER=arg).stdout or "")
+    return f"🔆 Parlaklık %{m.group(1)}." if m else "Parlaklığı değiştiremedim. Harici ekranlar buna izin vermez, yalnız dizüstünün kendi ekranı olur."
+
+
+MAX_CLIP = 2000
+CLIP_SET_PS = "$ErrorActionPreference = 'Stop'; Set-Clipboard -Value $env:JARVIS_METIN; 'ok'"
+# base64: Türkçe harfler PowerShell'in çıktı kodlamasında bozulmasın
+CLIP_GET_PS = "$t = [string](Get-Clipboard -Raw); [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($t))"
+
+
+def clipboard(text):
+    """Yazı verilirse panoya koyar, verilmezse panodaki yazıyı döndürür. İçerik loglanmaz."""
+    if text:
+        r = powershell(CLIP_SET_PS, timeout=8, JARVIS_METIN=text[:MAX_CLIP])
+        return "📋 Panoya koydum." if (r.stdout or "").strip() == "ok" else "Panoya yazamadım."
+    try:
+        found = base64.b64decode((powershell(CLIP_GET_PS, timeout=8).stdout or "").strip()).decode("utf-8")
+    except ValueError:
+        return "Panoyu okuyamadım."
+    if not found.strip():
+        return "Panoda yazı yok."
+    return "📋 Panoda:\n" + found[:MAX_CLIP] + ("\n… (devamı var)" if len(found) > MAX_CLIP else "")
+
+
+TEMP_DAYS = 7
+CLEAN_SECONDS = 10   # cevap 15 saniyede beklenir
+
+
+def old_temp_files(root, now, until):
+    """root altında TEMP_DAYS günden eski dosyalar: ([(yol, boyut)], bitti mi). Kısayol ve bağlantı klasörlerine girilmez."""
+    found, stack = [], [str(root)]
+    while stack:
+        if time.monotonic() > until:
+            return found, False
+        try:
+            entries = list(os.scandir(stack.pop(0)))   # önce sığ klasörler: süre dolarsa büyük bir ağaçta takılmasın
+        except OSError:
+            continue
+        for e in entries:
+            try:
+                st = e.stat(follow_symlinks=False)
+                if e.is_symlink() or getattr(st, "st_file_attributes", 0) & 0x400:   # bağlantı noktası: dışarıyı gösterebilir
+                    continue
+                if e.is_dir(follow_symlinks=False):
+                    stack.append(e.path)
+                elif max(st.st_mtime, st.st_ctime) < now - TEMP_DAYS * 86400:
+                    found.append((e.path, st.st_size))
+            except OSError:
+                continue
+    return found, True
+
+
+def clean_temp(confirmed):
+    """Kullanıcının geçici klasöründeki eski dosyalar: onaysız yalnız sayar. Açık (kilitli) dosyalar atlanır."""
+    base = os.environ.get("LOCALAPPDATA")
+    root = Path(base) / "Temp" if base else None
+    if not root or not root.is_dir():
+        return "Geçici dosya klasörünü bulamadım."
+    until = time.monotonic() + CLEAN_SECONDS
+    files, done = old_temp_files(root, time.time(), until - 3)
+    if not files:
+        return f"🧹 {TEMP_DAYS} günden eski geçici dosya yok."
+    if not confirmed:
+        more = "" if done else "En az "
+        return (f"🧹 {more}{len(files)} eski geçici dosya var ({human_size(sum(n for _, n in files))}, {TEMP_DAYS} günden eski). "
+                "Silinen dosya geri gelmez. Silmek için: /pc temizle onayla")
+    count = size = 0
+    for path, n in files:
+        if time.monotonic() > until:
+            done = False
+            break
+        try:
+            os.unlink(path)
+            count, size = count + 1, size + n
+        except OSError:
+            continue
+    return f"🧹 {count} eski geçici dosyayı sildim ({human_size(size)})." + ("" if done else " Kalanı için komutu yeniden yaz.")
 
 
 def battery():
@@ -1053,6 +1148,12 @@ def do_job(job, cfg):
         for key, times in presses:
             press(key, times)
         return "🔇 Sesi kapattım." if plain(arg) == "0" else f"🔊 Ses ayarlandı{' (%' + arg + ')' if arg.isdigit() else ''}."
+    if what == "parlaklik":
+        return brightness(arg)
+    if what == "pano":
+        return clipboard(arg)
+    if what == "temizle":
+        return clean_temp(arg == "onayla")
     if what == "medya":
         press({"sonraki": "sonraki", "onceki": "onceki"}.get(arg, "oynat"))
         return {"sonraki": "⏭ Sonraki parça.", "onceki": "⏮ Önceki parça."}.get(arg, "⏯ Oynat/durdur tuşuna bastım.")

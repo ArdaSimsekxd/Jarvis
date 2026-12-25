@@ -8,6 +8,7 @@ import { WEIGHT_PREFIX } from "./final.js";
 import { MAX_PAYMENTS, ODEME_KEY } from "./odeme.js";
 import { GOREV_KEY, MAX_OPEN, MAX_STEPS, KEEP_DONE } from "./gorev.js";
 import { CEVRE_KEY, validCevre } from "./cevre.js";
+import { IZLEME_KEY, validIzleme } from "./izle.js";
 import { KEEP as ODAK_KEEP, ODAK_KEY } from "./odak.js";
 
 export const YEDEK_KEY = "sched:yedek";   // son haftalık yedeğin günü
@@ -20,7 +21,7 @@ const KEYS = [
   ["fit:state", "fitness", (v) => (v?.rules ? { rules: v.rules } : null)], ["ai:tanima", "tanima", withoutLog], ["takip", "takip"],
   ["ani", "ani_defteri"], ["mail:mute", "susturulan_mailler"], ["kargo", "kargo"], ["otobus", "duraklar"], [BUTCE_KEY, "harcama_butce"], [ODEME_KEY, "duzenli_odemeler"],
   [GOREV_KEY, "gorevler"], [CEVRE_KEY, "cevre"],
-  [RUTIN_KEY, "rutinler"],
+  [RUTIN_KEY, "rutinler"], [IZLEME_KEY, "izlenen_konular"],
   [ODAK_KEY, "odak_oturumlari", (v) => (Array.isArray(v?.gecmis) ? { gecmis: v.gecmis } : null)],   // açık oturum yedeğe girmez
 ];
 
@@ -108,7 +109,7 @@ const MAX_RESTORE_REMINDERS = 200;
 const LABELS = {
   hafiza: "Hafıza", aklimda: "Aklımda", devamsizlik: "Devamsızlık", cikis: "Çıkış ayarı", fitness: "Fitness istekleri",
   tanima: "Tanıma notu", takip: "Takipler", ani_defteri: "Anı defteri", susturulan_mailler: "Susturulan mailler",
-  kargo: "Kargolar", duraklar: "Kayıtlı duraklar", harcama_butce: "Harcama bütçesi", duzenli_odemeler: "Düzenli ödemeler", gorevler: "Görevler", cevre: "Çevrem", rutinler: "Rutinler", odak_oturumlari: "Odak oturumları",
+  kargo: "Kargolar", duraklar: "Kayıtlı duraklar", harcama_butce: "Harcama bütçesi", duzenli_odemeler: "Düzenli ödemeler", gorevler: "Görevler", cevre: "Çevrem", rutinler: "Rutinler", izlenen_konular: "İzlenen konular", odak_oturumlari: "Odak oturumları",
 };
 const BY_NAME = Object.fromEntries(KEYS.map(([key, name]) => [name, key]));
 
@@ -153,6 +154,8 @@ export function parseBackup(text) {
         || items.filter((x) => !x.bitti).length > MAX_OPEN) return { error: "Görevler beklenen biçimde değil." };
     } else if (name === "cevre") {
       if (!validCevre(value)) return { error: "Kişi kayıtları beklenen biçimde değil." };
+    } else if (name === "izlenen_konular") {
+      if (!validIzleme(value)) return { error: "İzlenen konular beklenen biçimde değil." };
     } else if (name === "rutinler") {
       if (!validRoutines(value)) return { error: "Rutinler beklenen biçimde değil." };
     } else if (name === "odak_oturumlari") {

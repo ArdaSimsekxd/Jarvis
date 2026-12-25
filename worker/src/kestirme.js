@@ -139,7 +139,7 @@ export function homeText(d) {
 const BUILD = { uyandim: wakeText, okul: schoolText, ev: homeText };
 const NEEDS = { uyandim: ["homework"], okul: ["menu"], ev: ["homework"] };
 
-function within(promise, ms) {
+export function within(promise, ms) {
   let timer;
   return Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("zaman aşımı")), ms); })])
     .finally(() => clearTimeout(timer));

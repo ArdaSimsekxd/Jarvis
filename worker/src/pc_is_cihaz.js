@@ -7,7 +7,7 @@ import { changeGoal } from "./hedef.js";
 import { changeResume, RESUME_KEY } from "./resume.js";
 
 const PAIR_TTL_MS = 60 * 60 * 1000;      // eşleştirme kodu 1 saat geçerli
-const SLOW_JOBS = ["ekran", "kamera", "konum", "getir", "kumanda"];
+const SLOW_JOBS = ["ekran", "kamera", "konum", "getir", "kumanda", "temizle"];
 const FIND_MS = 3 * 60 * 1000;           // telefonumu bul: 3 dakika boyunca
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";   // 32 harf: karışan 0/O, 1/I yok
 
@@ -117,11 +117,14 @@ export const CIHAZ_OPS = {
     const devices = ((await storage.get("subs")) ?? []).length;   // Web Push aboneliği olan cihaz sayısı
     return { paired, online, devices, ...plans, ...resume, ...(welcome ? { welcome: true } : {}) };
   },
-  // Ekran görüntüsü aldırır ve Telegram'daki kimliğini döndürür (/ekran). Yalnız bu istek sırasında gelen görüntü sayılır.
-  async ekranoku(hub) {
+  // Ekran görüntüsü ya da kamera fotoğrafı aldırır, Telegram'daki kimliğini döndürür (/ekran, /kamera). Yalnız bu istek
+  // sırasında gelen, istenen türdeki görüntü sayılır.
+  async ekranoku(hub, body) {
     if (!(await hub.state.storage.get("token"))) return { paired: false };
+    const is = body?.is === "kamera" ? "kamera" : "ekran";
     hub.shot = null;
-    const r = await hub.ask({ is: "ekran", arg: "" }, hub.slowWait);
+    hub.shotFrom = is === "kamera" ? "📷 Kamera" : "🖥 Ekran görüntüsü";
+    const r = await hub.ask({ is, arg: "" }, hub.slowWait);
     const img = hub.shot;
     hub.shot = null;
     return { paired: true, ...r, img };

@@ -32,6 +32,7 @@ export const TURLER = {
   evening: { oncelik: "normal", omur: 360 },
   diger: { oncelik: "normal", omur: 720 },
   firsat: { oncelik: "dusuk", omur: 1440 },
+  izleme: { oncelik: "dusuk", omur: 1440 },
   menu: { oncelik: "dusuk", omur: 180 },
   nem: { oncelik: "dusuk", omur: 180 },
   ani: { oncelik: "dusuk", omur: 60 },

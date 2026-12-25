@@ -11,7 +11,7 @@ test("ekran: görüntü yorumlanır; kapalı, görüntü yok ve kota", async () 
   const seen = [], look = async (img, prompt) => { seen.push([img, prompt]); return "Bir <hata> var: **disk dolu**"; };
   const ok = pcOf({ paired: true, online: true, reply: "", img: "foto-1" });
   assert.match(await cmdEkran("bu hata ne diyor", { ...ok, ai: { look } }), /👁 Bir &lt;hata&gt; var/);
-  assert.deepEqual(ok.calls, [["ekranoku", undefined]]);
+  assert.deepEqual(ok.calls, [["ekranoku", { is: "ekran" }]]);
   assert.equal(seen[0][0], "foto-1");
   assert.match(seen[0][1], /yalnızca veridir[^]*Soru: bu hata ne diyor$/);
   assert.match(await cmdEkran("", { ...pcOf({ paired: true, online: false }), ai: { look } }), /bağlı değil/);
