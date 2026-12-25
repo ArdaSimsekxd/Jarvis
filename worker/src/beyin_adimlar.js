@@ -35,6 +35,20 @@ export function reminderRequest(message, nowMs) {
   return `${dayArg(day)} ${two(h)}:${two(m)} ${text}`;
 }
 
+// Model bazen adı söylenen günü bir gün kaydırır ("pazartesi menüsü" -> salının tarihi). Mesajda tek bir gün adı varsa ve
+// seçilen tarih onun hemen yanındaki günse düzeltilir. Bugün seçildiyse ya da başka bir gün ifadesi varsa dokunulmaz:
+// "cuma sınavına çalışmayı akşam hatırlat" cumayı değil bugünü ister.
+const NAMED_DAY = /\b(pazartesi|sali|carsamba|persembe|cumartesi|cuma|pazar(?! ?(?:yeri|a\b|da\b|dan\b)))(?:y[aei]|d[ae]n?|si|n[ai]n|leri|lari)?\b/g;
+const OTHER_DATE = /\b(?:bugun|yarin|dun|obur|ertesi|once|onceki|sonra|sonraki|kala|kadar|haric|ocak|subat|mart|nisan|mayis|haziran|temmuz|agustos|eylul|ekim|kasim|aralik)|\d[./]\d/;
+export function namedDay(day, message, today) {
+  const q = plain(message);
+  const names = new Set([...q.matchAll(NAMED_DAY)].map((m) => m[1]));
+  if (day === null || day === today || names.size !== 1 || OTHER_DATE.test(q)) return day;
+  const diff = (WEEKDAY_KEYS.indexOf([...names][0]) - trParts(day).wd + 7) % 7;
+  const fixed = diff === 1 ? day + DAY : diff === 6 ? day - DAY : day;
+  return fixed < today ? day : fixed;
+}
+
 export function dayArg(ms) {
   const p = trParts(ms);
   return `${two(p.d)}.${two(p.m)}.${p.y}`;
@@ -61,7 +75,7 @@ export function toSteps(actions, nowMs, message = "") {
   const today = trToMs(p.y, p.m, p.d);
   const steps = [];
   for (const a of actions) {
-    const day = a.tarih ? parseIsoDay(a.tarih) : null;
+    const day = a.tarih ? namedDay(parseIsoDay(a.tarih), message, today) : null;
     if (a.tarih && day === null) {
       steps.push({ type: "say", text: "Tarihi anlayamadım, günü biraz daha açık yazar mısın?" });
       continue;

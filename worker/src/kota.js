@@ -6,9 +6,9 @@ import { aiText } from "./ai.js";
 
 export const DAILY_NEURONS = 10000;
 export const WARN_SHARE = 0.8;    // bu orana gelince günde bir kez Telegram'dan uyarılır
-// Normal cümleyle yazılan bir mesajın kabaca maliyeti: planlayıcı (istemi uzun) + cevabı yazan sohbet modeli (ucuz).
+// Normal cümleyle yazılan bir mesajın kabaca maliyeti (Gemma): planlayıcı ~36 (istemi uzun) + cevabı yazan sohbet modeli ~20.
 // İş isteyen mesajın sonucu da sohbet modeliyle anlatıldığı için iki tür mesaj aşağı yukarı aynı tutar. Kalan mesaj sayısı için.
-export const MESSAGE_NEURONS = 120;
+export const MESSAGE_NEURONS = 60;
 
 // neuron / milyon token: [girdi, çıktı]. Kaynak: developers.cloudflare.com/workers-ai/platform/pricing (Kasım 2026).
 // wrangler.toml'da model değişirse buraya da eklenmeli (test denetler). Bilinmeyen model en pahalıyla sayılır.

@@ -244,17 +244,28 @@ async function countUse(env, use) {
 const noThinking = (model) => (/gemma-4|qwen3/.test(model) ? { chat_template_kwargs: { enable_thinking: false } } : {});
 
 // Yapay zekâ (Cloudflare Workers AI). schema verilirse cevap o JSON kalıbına zorlanır.
+// Gemma'ya kalıp gönderilmez: Cloudflare'in JSON kipi listesinde yok, istenen biçim her yönergede yazılı (looseJson okur).
 // Llama JSON kipinde response'u hazır nesne döner; diğer biçimlerin yazısı aiText ile alınır.
 export async function aiChat(env, messages, { schema, maxTokens = 500 } = {}) {
-  const model = env.AI_MODEL || MODEL;
-  const out = await withTimeout(aiRun(env, model, {
-    messages,
-    max_tokens: maxTokens,
-    temperature: 0.2,
-    ...noThinking(model),
-    ...(schema ? { response_format: { type: "json_schema", json_schema: schema } } : {}),
-  }), AI_TIMEOUT_MS);
-  return out?.response && typeof out.response === "object" ? out.response : aiText(out);
+  const until = Date.now() + AI_TIMEOUT_MS;
+  const run = async (model) => {
+    const out = await withTimeout(aiRun(env, model, {
+      messages,
+      max_tokens: maxTokens,
+      temperature: 0.2,
+      ...noThinking(model),
+      ...(schema && !/gemma-4/.test(model) ? { response_format: { type: "json_schema", json_schema: schema } } : {}),
+    }), until - Date.now());
+    return out?.response && typeof out.response === "object" ? out.response : aiText(out);
+  };
+  const first = env.AI_MODEL || MODEL;
+  try {
+    return await run(first);
+  } catch (err) {
+    if (first === MODEL || isQuotaError(err) || err?.message === "zaman aşımı" || until - Date.now() < 4000) throw err;
+    console.error("asıl model cevap vermedi, yedek deneniyor", err?.message);
+    return run(MODEL);
+  }
 }
 
 // Anlamsal bellek gömmeleri (anlam.js): her metne bir vektör; aiRun'dan geçtiği için kotaya sayılır
@@ -265,11 +276,11 @@ export async function aiEmbed(env, texts) {
 
 // Sohbet cevabı (sohbet.js): kalıpsız ve daha uzun. Model wrangler.toml'daki CHAT_MODEL; yoksa planlayıcının modeli.
 // Modeller cevabı farklı biçimde döndürdüğü için yazı aiText ile alınır.
-// Sohbet modeli hata verir ya da boş dönerse kalan sürede planlayıcının modeli denenir (süre dolduysa denenmez).
+// Sohbet modeli hata verir ya da boş dönerse kalan sürede başka bir model (AI_MODEL farklıysa o, değilse MODEL) denenir (süre dolduysa denenmez).
 export async function aiTalk(env, messages, { maxTokens = 1500, timeoutMs = AI_TIMEOUT_MS } = {}) {
   const until = Date.now() + Math.min(timeoutMs, AI_TIMEOUT_MS);
   const run = async (model) => aiText(await withTimeout(aiRun(env, model, { messages, max_tokens: maxTokens, temperature: 0.6, ...noThinking(model) }), until - Date.now()));
-  const first = env.CHAT_MODEL || env.AI_MODEL || MODEL, backup = env.AI_MODEL || MODEL;
+  const first = env.CHAT_MODEL || env.AI_MODEL || MODEL, backup = [env.AI_MODEL, MODEL].find((m) => m && m !== first) ?? first;
   try {
     const text = await run(first);
     if (text || first === backup) return text;
@@ -342,7 +353,7 @@ async function look(env, fileId, prompt, read = (text) => text) {
     { type: "image_url", image_url: { url: `data:image/jpeg;base64,${toBase64(bytes)}` } },
   ] }];
   const started = Date.now();
-  const ask = (model) => withTimeout(aiRun(env, model, { messages, max_tokens: 900, temperature: 0.1 }), VISION_TIMEOUT_MS)
+  const ask = (model) => withTimeout(aiRun(env, model, { messages, max_tokens: 900, temperature: 0.1, ...noThinking(model) }), VISION_TIMEOUT_MS)
     .then((out) => read(aiText(out)));
   try {
     return await ask(env.VISION_MODEL || VISION_MODEL);
