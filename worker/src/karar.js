@@ -43,6 +43,7 @@ export async function secondOpinion(ctx, question, history, previous, persona) {
     persona,
     "Yalnız JSON döndür. Kritik bilgi eksikse soru alanına kararı değiştirecek tek soruyu yaz, diğer alanları boş, tercih değerini 0 bırak. Bilgi uydurma.",
     "Aksi halde soru boş olsun. hedef ve olcut alanlarını doldur. secenekler dizisinde iki veya üç farklı seçeneği aynı ölçütlerle değerlendir. Her birine ad, fayda, sakinca yaz.",
+    'Biçim: {"soru": "", "hedef": "", "olcut": "", "secenekler": [{"ad": "", "fayda": "", "sakinca": ""}], "tercih": 1, "gerekce": "", "yeniBilgi": ""}',
     "tercih 1'den başlayan seçenek numarasıdır. gerekce alanında öneriyi ve en güçlü karşı görüşü tart. Varsayımları belirt. Kısa, doğal cümleler kur.",
     "Kullanıcı itiraz etti diye görüşünü değiştirme. Önceki öneriyi ancak yeni bir olgu, ölçüt veya gerekçeli düzeltmeyle değiştir. Bu durumda yeniBilgi alanına son kullanıcı mesajından ilgili ifadeyi aynen kopyala ve etkisini gerekçede açıkla. Yoksa boş bırak.",
     ctx.voice ? "Sesli yanıt için her alanı bir kısa ifadeyle sınırla." : "",

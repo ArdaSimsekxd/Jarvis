@@ -1,10 +1,10 @@
 // Beynin modelleri, anahtarları ve sınırları; bütün beyin_*.js dosyaları buradan alır.
 // brain.js'ten taşındı; brain.js dışa aktarımlarını aynen sürdürür. Bu dosya brain.js'i içe almaz.
 
-export const MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+export const MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";   // AI_MODEL yoksa ya da hata verirse kullanılan yedek
 export const SPEECH_MODEL = "@cf/openai/whisper-large-v3-turbo";
-export const VISION_MODEL = "@cf/meta/llama-4-scout-17b-16e-instruct";
-export const VISION_FALLBACK = "@cf/meta/llama-3.2-11b-vision-instruct";
+export const VISION_MODEL = "@cf/google/gemma-4-26b-a4b-it";
+export const VISION_FALLBACK = "@cf/meta/llama-4-scout-17b-16e-instruct";
 export const HISTORY_KEY = "ai:history";   // son mesajlar: "onu 4'e al" gibi devam cümleleri ve sohbetin akışı için
 export const PENDING_TTL = 10 * 60;
 export const HISTORY_TTL = 24 * 60 * 60;   // bir gün yazılmazsa konuşma kendiliğinden sıfırlanır (/yeni ile hemen)

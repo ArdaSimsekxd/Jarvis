@@ -5,7 +5,7 @@ import {
   DAILY_NEURONS, MESSAGE_NEURONS, PRICES, addUse, callNeurons, cmdKota, isQuotaError, quotaDay, quotaLine, quotaWarning,
 } from "../src/kota.js";
 import { MODEL, VISION_FALLBACK, VISION_MODEL } from "../src/brain.js";
-import { aiTalk } from "../src/index.js";
+import { aiChat, aiTalk } from "../src/index.js";
 import { cmdDurum } from "../src/durum.js";
 import { HELP, trToMs } from "../src/logic.js";
 
@@ -24,7 +24,7 @@ test("kota: token sayısı yoksa yazının uzunluğundan tahmin edilir", () => {
   const input = { messages: [{ role: "system", content: "a".repeat(3000) }, { role: "user", content: "b".repeat(300) }] };
   close(callNeurons(LLAMA, input, { response: "c".repeat(300) }), (1100 * 26668 + 100 * 204805) / 1e6);
   const photo = { messages: [{ role: "user", content: [{ type: "text", text: "a".repeat(30) }, { type: "image_url", image_url: { url: "data:..." } }] }] };
-  close(callNeurons(VISION_MODEL, photo, { response: "" }), (1610 * 24545) / 1e6);   // fotoğrafın base64'ü sayılmaz
+  close(callNeurons(VISION_MODEL, photo, { response: "" }), (1610 * PRICES[VISION_MODEL][0]) / 1e6);   // fotoğrafın base64'ü sayılmaz
   close(callNeurons(LLAMA, { messages: [] }, { response: { islemler: [] } }), (15 / 3) * 204805 / 1e6);   // JSON kalıbında cevap nesne
 });
 
@@ -67,11 +67,11 @@ test("kota: /durum satırı ve uyarı metni", () => {
   assert.match(quotaLine(null, now), /henüz harcanmadı \(günde 10\.000 neuron, gece 03:00'te yenilenir\)/);
   assert.match(quotaLine({ day: "2026-12-04", n: 9000, calls: 80 }, now), /henüz harcanmadı/);   // dünkü sayaç
   assert.equal(quotaLine({ day: DAY, n: 3412.6, calls: 27 }, now),
-    "📊 Bugünkü kota: yaklaşık %34 kullanıldı (3.413 / 10.000 neuron, 27 çağrı). Kalan: ~54 mesaj. Gece 03:00'te yenilenir.");
+    "📊 Bugünkü kota: yaklaşık %34 kullanıldı (3.413 / 10.000 neuron, 27 çağrı). Kalan: ~109 mesaj. Gece 03:00'te yenilenir.");
   assert.match(quotaLine({ day: DAY, n: 12000, calls: 90 }, now), /%100 kullanıldı \(10\.000 \/ 10\.000 neuron, 90 çağrı\)\. Kalan: ~0 mesaj/);
   assert.match(quotaLine({ day: DAY, n: 10, calls: 1, full: true }, now), /doldu\. Gece 03:00'te yenilenir; komutlar yine çalışıyor/);
   assert.equal(quotaWarning({ day: DAY, n: 8050, calls: 70 }),
-    "⚠️ <b>Yapay zekâ kotası azalıyor</b>: bugünkü ücretsiz hakkından yaklaşık %81 kullanıldı. Kalan: ~16 mesaj. Gece 03:00'te yenilenir; dolarsa komutlar yine çalışır. Ayrıntı: /durum");
+    "⚠️ <b>Yapay zekâ kotası azalıyor</b>: bugünkü ücretsiz hakkından yaklaşık %81 kullanıldı. Kalan: ~32 mesaj. Gece 03:00'te yenilenir; dolarsa komutlar yine çalışır. Ayrıntı: /durum");
 });
 
 test("kota: kullanılan her modelin fiyatı tabloda var", () => {
@@ -130,13 +130,13 @@ test("kota: /durum bugünkü harcamayı gösterir", async () => {
   const broken = await cmdDurum("", { ...ctx, quota: async () => { throw new Error("yok"); } });
   assert.doesNotMatch(broken, /📊/);
   assert.equal(DAILY_NEURONS, 10000);
-  assert.equal(MESSAGE_NEURONS, 120, "kısa planlayıcı istemiyle bir mesaj ~120 neuron");
+  assert.equal(MESSAGE_NEURONS, 60, "kısa planlayıcı istemiyle bir mesaj ~60 neuron");
 });
 
 test("kota: /kota yalnızca bugünkü harcamayı gösterir, yapay zekâya sormaz", async () => {
   const now = trToMs(2026, 12, 5, 14, 0);
   const ctx = { now, ai: { chat: async () => { throw new Error("sorulmamalı"); } }, quota: async () => ({ day: DAY, n: 2000, calls: 15 }) };
-  assert.match(await cmdKota("", ctx), /^📊 Bugünkü kota: yaklaşık %20 kullanıldı .* Kalan: ~66 mesaj/);
+  assert.match(await cmdKota("", ctx), /^📊 Bugünkü kota: yaklaşık %20 kullanıldı .* Kalan: ~133 mesaj/);
   assert.match(await cmdKota("", { ...ctx, quota: async () => { throw new Error("yok"); } }), /okunamadı/);
   assert.match(await cmdKota("", { now, quota: null }), /kurulu değil/);
 });
@@ -147,4 +147,21 @@ test("kota: /kota yardımda, komut menüsünde ve README'de", () => {
   const menu = /setMyCommands" -H "Content-Type: application\/json" -d '([^']*)'/.exec(readFileSync(new URL("scripts/deploy_worker.sh", root), "utf8"));
   assert.ok(JSON.parse(menu[1]).commands.some((c) => c.command === "kota"));
   assert.match(readFileSync(new URL("README.md", root), "utf8"), /\| `\/kota` \|/);
+});
+
+test("model: Gemma hata verirse Llama denenir; kotada ve zaman aşımında denenmez", async () => {
+  const calls = [];
+  const env = (fail) => ({ AI_MODEL: GEMMA, AI: { run: async (model, input) => {
+    calls.push({ model, input });
+    if (model === GEMMA) throw new Error(fail);
+    return { response: "yedek" };
+  } } });
+  assert.equal(await aiChat(env("3040: kapasite yok"), [], { schema: {} }), "yedek");
+  assert.deepEqual(calls.map((c) => c.model), [GEMMA, LLAMA]);
+  assert.equal(calls[0].input.response_format, undefined);   // Gemma'ya JSON kalıbı gönderilmez
+  assert.equal(calls[1].input.response_format.type, "json_schema");
+  await assert.rejects(aiChat(env("4006: you have used up your daily free allocation"), []), /4006/);
+  assert.equal(calls.length, 3);
+  // Sohbet modeli de planlayıcı da Gemma iken yedek yine Llama'dır
+  assert.equal(await aiTalk({ ...env("5007"), CHAT_MODEL: GEMMA }, []), "yedek");
 });
