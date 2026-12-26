@@ -138,7 +138,7 @@ export const PANEL_JS_TEPKI = String.raw`  // ---------- Jarvis kutulara tepki v
 
   // ---------- sesli komut: kayıt tarayıcıda WAV'a (16 kHz, tek kanal) çevrilir, Jarvis yazıya çevirip cevaplar ----------
   var rec = null, recStart = 0, MAX_REC_MS = 60000, convo = null, voiceBusy = false, dictated = false;
-  var QUICK_END_MS = 750, END_SILENCE_MS = 1000, NO_SPEECH_MS = 8000, VAD_MIN = 0.012;
+  var QUICK_END_MS = 750, END_SILENCE_MS = 1000, NO_SPEECH_MS = 8000, VAD_MIN = 0.012, OPEN_MS = 500;
   var CONVO_HINT = "Konuşma modu: dinliyorum… Bitirmek için mikrofona dokun ya da \"teşekkürler\" de.";
   var BARGE_HINT = "Konuşuyorum… Araya girmek için konuşman yeterli.";
   // Sesle araya girme: Jarvis konuşurken mikrofon açık kalır, konuşmaya başlayınca susar. iPhone'un kendi hoparlöründe

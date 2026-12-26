@@ -113,16 +113,28 @@ export const PANEL_JS_UYANDIRMA = String.raw`  // ---------- uyandırma sözü: 
     clearTimeout(noteTimer);
     noteTimer = setTimeout(function () { if ($("micState").textContent === t) micState(""); }, 9000);
   }
-  function wav(chunks, rate) {
+  // Kısık kaydı yükselten çarpan: Whisper'ın sessizlik süzgeci kısık sözü "boş" sayıp atıyor. Tek bir tıkırtı ölçüyü bozmasın
+  // diye tepe yerine örneklerin en yüksek binde birine bakılır. Sesi hiç kısmaz.
+  function gain(a) {
+    var s = new Float32Array(Math.ceil(a.length / 4)), i;
+    for (i = 0; i < s.length; i++) s[i] = Math.abs(a[i * 4]);
+    s.sort();
+    return Math.max(1, Math.min(20, 0.5 / Math.max(1e-6, s[Math.floor(s.length * 0.999)] || 0)));
+  }
+  function wav(chunks, rate, boost) {   // boost: konuşma kaydı; uyandırma örneği ve zil olduğu gibi kalır
     var n = 0, i, j;
     for (i = 0; i < chunks.length; i++) n += chunks[i].length;
     var all = new Float32Array(n), at = 0;
     for (i = 0; i < chunks.length; i++) { all.set(chunks[i], at); at += chunks[i].length; }
-    var ratio = rate / 16000, len = Math.floor(n / ratio), pcm = new Int16Array(len);
+    var ratio = rate / 16000, len = Math.floor(n / ratio), out = new Float32Array(len), pcm = new Int16Array(len);
     for (i = 0; i < len; i++) {
       var from = Math.floor(i * ratio), to = Math.min(n, Math.floor((i + 1) * ratio)), sum = 0, c = 0;
       for (j = from; j < to; j++) { sum += all[j]; c++; }
-      var v = Math.max(-1, Math.min(1, c ? sum / c : 0));
+      out[i] = c ? sum / c : 0;
+    }
+    var g = boost ? gain(out) : 1;
+    for (i = 0; i < len; i++) {
+      var v = Math.max(-1, Math.min(1, out[i] * g));
       pcm[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
     }
     var buf = new ArrayBuffer(44 + pcm.length * 2), d = new DataView(buf);
@@ -133,19 +145,23 @@ export const PANEL_JS_UYANDIRMA = String.raw`  // ---------- uyandırma sözü: 
     for (i = 0; i < pcm.length; i++) d.setInt16(44 + i * 2, pcm[i], true);
     return new Blob([buf], { type: "audio/wav" });
   }
-  // Kaydı 16 kHz'e tarayıcının kendi örnekleyicisiyle indirir (daha temiz ses, Whisper daha iyi anlar); olmazsa wav() ortalar
+  // Kaydı 16 kHz'e tarayıcının kendi örnekleyicisiyle indirir ve 90 Hz altındaki uğultuyu süzer (daha temiz ses, Whisper daha iyi
+  // anlar); olmazsa wav() ortalar
   function encode(chunks, rate) {
     var OAC = window.OfflineAudioContext;
-    if (!OAC || rate === 16000) return Promise.resolve(wav(chunks, rate));
+    if (!OAC) return Promise.resolve(wav(chunks, rate, true));
     try {
       var n = 0, at = 0, i;
       for (i = 0; i < chunks.length; i++) n += chunks[i].length;
       var oc = new OAC(1, Math.max(1, Math.ceil(n * 16000 / rate)), 16000), buf = oc.createBuffer(1, n, rate), ch = buf.getChannelData(0);
       for (i = 0; i < chunks.length; i++) { ch.set(chunks[i], at); at += chunks[i].length; }
       var s = oc.createBufferSource();
-      s.buffer = buf; s.connect(oc.destination); s.start(0);
-      return oc.startRendering().then(function (out) { return wav([out.getChannelData(0)], 16000); }, function () { return wav(chunks, rate); });
-    } catch (e) { return Promise.resolve(wav(chunks, rate)); }
+      s.buffer = buf;
+      var last = s;
+      for (i = 0; i < 2; i++) { var hp = oc.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = 90; last.connect(hp); last = hp; }
+      last.connect(oc.destination); s.start(0);
+      return oc.startRendering().then(function (out) { return wav([out.getChannelData(0)], 16000, true); }, function () { return wav(chunks, rate, true); });
+    } catch (e) { return Promise.resolve(wav(chunks, rate, true)); }
   }
   // Ses düzeyi (kök ortalama kare; her 4. örnek yeter)
   function level(data) {
@@ -154,6 +170,7 @@ export const PANEL_JS_UYANDIRMA = String.raw`  // ---------- uyandırma sözü: 
     return n ? Math.sqrt(s / n) : 0;
   }
   // Konuşma modunda sessizliği dinler. Eşik, kaydın en sessiz anına göre ayarlanır (oda gürültüsü).
+  // Mikrofon açılırken çıkan patlama (ilk OPEN_MS) söz sayılmaz.
   // Temiz sessizlikte erken bitir. Uzun duraksama veya arka plan sesi varsa bir saniyeyi koru.
   // İsteğe bağlı ölçüm. Yalnızca bu sayfanın belleğinde beş süre tutulur.
   var measure = null;
@@ -183,13 +200,20 @@ export const PANEL_JS_UYANDIRMA = String.raw`  // ---------- uyandırma sözü: 
   function vad(r, v, ms) {
     r.t += ms;
     r.floor = Math.min(r.floor, v);
-    if (v > Math.max(VAD_MIN, r.floor * 3)) {
+    var th = Math.max(VAD_MIN, r.floor * 3), open = r.t > OPEN_MS;
+    // Söz mikrofon açılır açılmaz başladıysa en sessiz an da sözdür ve eşik yüksek kalır; ilk gerçek sessizlikte geriye bakılır
+    if (open) r.best = Math.max(r.best || 0, Math.min(v, r.last || 0));
+    r.last = open ? v : 0;
+    if (v > th) {
       markSpeech(r);
       if (r.heard && r.quiet >= 400) r.pauses = true;
       r.run += ms;
-      if (r.run >= 150) r.heard = true;
+      if (r.run >= 150 && open) r.heard = true;
       r.quiet = 0;
-    } else { r.run = 0; r.quiet += ms; }
+    } else {
+      r.run = 0; r.quiet += ms;
+      if (!r.heard && r.best > th) { r.heard = true; r.quiet = 0; }
+    }
     r.silent = v < VAD_MIN / 2 ? (r.silent || 0) + ms : 0;
     if (r.heard && (r.quiet >= END_SILENCE_MS || (!r.pauses && r.silent >= QUICK_END_MS))) {
       // Yalnızca sondaki çok düşük seviyeli sesi kısalt. Son heceye en az 250 ms pay bırak.
@@ -211,7 +235,7 @@ export const PANEL_JS_UYANDIRMA = String.raw`  // ---------- uyandırma sözü: 
   function listen(r, heard) {
     r.barge = false;
     if (!heard) r.chunks = [];
-    r.t = 0; r.run = 0; r.quiet = 0; r.silent = 0; r.pauses = false; r.heard = !!heard;
+    r.t = 0; r.run = 0; r.quiet = 0; r.silent = 0; r.pauses = false; r.heard = !!heard; r.best = 0; r.last = 0;
     clearTimeout(r.timer);   // 1 dakikalık sınır Jarvis'in konuştuğu süreyi saymasın
     r.timer = setTimeout(function () { if (rec === r) stopRec(true); }, MAX_REC_MS);
     jarvis("listen");
@@ -401,6 +425,14 @@ export const PANEL_JS_UYANDIRMA = String.raw`  // ---------- uyandırma sözü: 
     Promise.race([response, deadline])
       .then(function (res) {
         waiting.remove();
+        // Boş kayıt (ör. söz başlamadan biten): konuşma hemen kapanmaz, bir kez daha dinlenir
+        if (res.text) c && (c.deaf = false);
+        else if (res.bos && c && convo === c && !c.deaf) {
+          c.deaf = true;
+          mine.remove();
+          setTimeout(function () { if (convo === c && !rec) { startRec(c.ac); micState("Seni duyamadım. Yeniden söyler misin?"); } }, 250);
+          return;
+        }
         if (res.text) { mine.txt.textContent = "🎙 " + res.text; remember("me", "🎙 " + res.text); } else mine.remove();
         (res.replies && res.replies.length ? res.replies : [res.error || "Tamam."]).forEach(function (h) { bubble("bot", h); remember("bot", h); });
         var live = c && convo === c;   // konuşma sürüyor mu (bu arada mikrofona dokunulup kapatılmadıysa)
