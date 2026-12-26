@@ -1049,7 +1049,7 @@ export async function handlePanel(request, ctx, src) {
       }
       const r = await src.voice(bytes);
       const spoke = Date.now();
-      if (!r.text) return json({ text: "", replies: [deaf] });
+      if (!r.text) return json({ text: "", replies: [deaf], bos: true });   // bos: panel bir kez daha dinler
       // İşlem sonucu kesinleştikten sonra seslendirme ve ortak geçmiş birbirini beklemez.
       const audio = withAudio(r, new URL(request.url).searchParams.get("ses"), ctx);
       const log = Promise.resolve().then(() => src.logVoice?.(r)).catch(() => console.error("Sesli tur kaydedilemedi"));

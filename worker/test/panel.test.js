@@ -1120,6 +1120,65 @@ test("konuşma: belirgin duraksamada ve ortam gürültüsünde bir saniye bekler
   }
 });
 
+test("konuşma: mikrofon açılırken çıkan patlama söz sayılmaz, hemen başlayan söz kaçmaz", async () => {
+  const start = async () => {
+    const v = voicePage([{ text: "saat kaç", replies: ["3"], say: "3" }]);
+    v.fire("core", "click");
+    await settle();
+    return v;
+  };
+  const v = await start();
+  v.feed(0.05, 4); v.feed(0.001, 25);   // patlama + 2 saniye bekleme
+  await settle();
+  assert.equal(v.sent.length, 0, "söz başlamadan boş kayıt gitmez");
+  assert.equal(v.streams[0].stopped, false);
+  v.sentence();
+  await settle();
+  assert.equal(v.sent.length, 1);
+  // Kayıt sözle başlıyor: en sessiz an da söz olduğundan eşik ancak sessizlikte iner
+  const w = await start();
+  w.feed(0.02, 12);
+  w.feed(0.001, 8);
+  await settle();
+  assert.equal(w.sent.length, 0, "sözün kendisi sessizlik sayılmaz");
+  w.feed(0.001, 6);
+  await settle();
+  assert.equal(w.sent.length, 1, "8 saniye beklenmeden gider");
+});
+
+test("konuşma: boş kayıtta bir kez daha dinler, art arda ikincide kapanır", async () => {
+  const bos = { text: "", replies: ["Ses kaydında bir şey duyamadım."], bos: true };
+  const v = voicePage([bos, { text: "saat kaç", replies: ["3"], say: "3" }, bos, bos]);
+  const talking = () => v.page.el("body").classList.contains("talking");
+  const again = async () => { v.runTimer(250); await settle(); };
+  v.fire("core", "click");
+  await settle();
+  v.sentence(); await settle();
+  assert.ok(talking(), "ilk boş kayıtta kapanmaz");
+  await again();
+  assert.match(v.page.el("micState").textContent, /Yeniden söyler misin/);
+  v.sentence(); await settle();
+  v.utters.at(-1).onend(); await again();
+  v.sentence(); await settle();
+  assert.ok(talking(), "anlaşılan söz sayacı sıfırlar");
+  await again();
+  v.sentence(); await settle();
+  assert.ok(!talking());
+  assert.match(v.page.el("micState").textContent, /konuşmayı kapattım/);
+});
+
+test("konuşma kaydı: kısık ses yükseltilir, yüksek ses ve uyandırma örneği değişmez", async () => {
+  const { PANEL_JS_UYANDIRMA } = await import("../src/panel_kod_uyandirma.js");
+  const cut = (n) => { const s = PANEL_JS_UYANDIRMA.replace(/\r/g, ""), a = s.indexOf(`  function ${n}(`); return s.slice(a, s.indexOf("\n  }\n", a) + 4); };
+  const wav = new Function(`${cut("gain")}\n${cut("wav")}\nreturn wav;`)();
+  const peak = async (a, boost) => Math.max(...new Int16Array(await wav([Float32Array.from({ length: 16000 }, (_, i) => a * Math.sin(i / 5))], 16000, boost).slice(44).arrayBuffer())) / 32767;
+  const near = (x, y) => assert.ok(Math.abs(x - y) < 0.02, `${x} ≈ ${y}`);
+  near(await peak(0.05, true), 0.5);
+  near(await peak(0.01, true), 0.2);   // en çok 20 kat
+  near(await peak(0.8, true), 0.8);
+  near(await peak(0.05), 0.05);
+});
+
 test("seslendirme ve geçmiş yazımı birlikte başlar, geçmiş hatası sesi kaybettirmez", async () => {
   const { ctx } = panelCtx();
   const started = [];
