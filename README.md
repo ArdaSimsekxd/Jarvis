@@ -74,7 +74,7 @@ Nasıl çalışır: yapay zekâ yalnızca ne istediğini anlar ve bunu aşağıd
 
 **Sohbet:** Bir iş istemeyen her mesaja (ders konusu, açıklama, hesap, tavsiye, fikir, muhabbet, eksik bilgiyi sorma) ayrı bir sohbet modeli Jarvis'in ağzından gerçek bir cevap yazar; hazır kalıp cümle gelmez. Jarvis bir komut botu gibi değil, bir konuşma arkadaşı gibi konuşur: ne demek istediğini ve mesajın altındaki duyguyu (yorgunluk, stres, sevinç) anlamaya çalışır, fikrin sorulunca kendi görüşünü gerekçesiyle söyler, bildiklerini konuya bağlar (ör. "çok yorgunum" dersen ve yarın sabah dersin varsa erken yatmanı önerir). Bir bilgiye bakıp anlattığında da işine yarayacaksa kısa bir yorum ya da öneri ekler. Açıklama gereken sorularda gerekirse adım adım ve örnekle, kalın yazı, madde ve kod bloğuyla yazar. Jarvis son 8 mesajı hatırlar, böylece "onu biraz aç" ya da "peki ikincisi?" diye devam edebilirsin. Konuşma bir gün saklanır: öğlen konuştuğun bir şeye akşam dönebilirsin; uzun bir aradan sonra yazınca Jarvis bunun yeni bir konu olabileceğini bilir. Bir gün yazmazsan konuşma kendiliğinden sıfırlanır; hemen sıfırlamak için `/yeni` ya da "yeni sohbet". Cevap verirken bugünkü ve sıradaki derslerini, bekleyen ödevlerini (Canvas'a en son baktığında gördüklerini: ödev ya da not sorduğunda ve günde 4 kez inisiyatifte tazelenir, 12 saat saklanır), Aklımda listeni ve soruyla ilgili hafıza notlarını bilir; ilgisizse anmaz. Güncel haber, fiyat ya da sefer saati bilemez; bilmediğini söyler ve internete bakmayı teklif eder, "evet" dersen bakar. Hatırlatma kurmak gibi bir işi de teklif edebilir; onaylarsan yapar. Sohbet modeli cevap veremezse kısa bir cevap gelir.
 
-Yapay zekâ Cloudflare Workers AI üzerinde, botla aynı yerde çalışır ve günlük ücretsiz kotayı kullanır: günde 10.000 "neuron", gece 03:00'te yenilenir. Kabaca bir iş ya da bilgi isteyen mesaj (anlama ve sonucu anlatma) de bir sohbet mesajı da ~60 neuron harcar, yani günde 160 civarı mesaj. Jarvis harcadığını kendisi sayar: `/kota` (ya da "kota ne durumda?") bugün ne kadar kullanıldığını ve kaç mesaj kaldığını gösterir, `/durum` da aynı satırı içerir; %80'e gelince Telegram'dan bir kez uyarır. Cloudflare anlık harcama bildirmediği için sayı modelin bildirdiği token sayısından hesaplanan bir tahmindir; Cloudflare "kota bitti" derse sayaç dolu görünür. Kota dolarsa komutlar çalışmaya devam eder. Yazdıkların ve cevap için gereken bilgiler (ör. ders programın) işlenmek üzere Cloudflare'in modeline gider. `GROQ_API_KEY` eklemediysen başka bir şirkete gitmez. Eklediysen Cloudflare cevap veremediğinde (kota dolunca ya da hata verince) mesajın ve o konuşmada daha önce yazdıkların Groq'a gider, Jarvis konuşmaya devam eder. Kaydettiğin notlar, mailler, ödevler, fotoğraf içeriği ve Jarvis'in eski cevapları Groq'a gönderilmez; bu yüzden yedekteyken bilgiler olduğu gibi listelenir, sohbet seni daha az tanır. Fotoğraf okuma ve sesi yazıya çevirme yedeğe geçmez. Modeller `worker/wrangler.toml` içinden değiştirilir: ne istediğini anlayan model `AI_MODEL`, sohbet cevaplarını yazan model `CHAT_MODEL` satırında (sohbet modeli hata verirse `AI_MODEL` cevap yazar).
+Yapay zekâ Cloudflare Workers AI üzerinde, botla aynı yerde çalışır ve günlük ücretsiz kotayı kullanır: günde 10.000 "neuron", gece 03:00'te yenilenir. Kabaca bir iş ya da bilgi isteyen mesaj (anlama ve sonucu anlatma) de bir sohbet mesajı da ~60 neuron harcar, yani günde 160 civarı mesaj. Jarvis harcadığını kendisi sayar: `/kota` (ya da "kota ne durumda?") bugün ne kadar kullanıldığını ve kaç mesaj kaldığını gösterir, `/durum` da aynı satırı içerir; %80'e gelince Telegram'dan bir kez uyarır. Cloudflare anlık harcama bildirmediği için sayı modelin bildirdiği token sayısından hesaplanan bir tahmindir; Cloudflare "kota bitti" derse sayaç dolu görünür. Kota dolarsa komutlar çalışmaya devam eder. Yazdıkların ve cevap için gereken bilgiler (ör. ders programın) işlenmek üzere Cloudflare'in modeline gider. `GROQ_API_KEY` ya da `ANTHROPIC_API_KEY` eklemediysen başka bir şirkete gitmez. `ANTHROPIC_API_KEY` eklediysen sohbet ve ders dosyası cevaplarını Claude yazar ve bunlar için gereken bilgiler Anthropic'e gider ([ayrıntı](#claude-sohbet-modeli-isteğe-bağlı-ücretli)). `GROQ_API_KEY` eklediysen Cloudflare cevap veremediğinde (kota dolunca ya da hata verince) mesajın ve o konuşmada daha önce yazdıkların Groq'a gider, Jarvis konuşmaya devam eder. Kaydettiğin notlar, mailler, ödevler, fotoğraf içeriği ve Jarvis'in eski cevapları Groq'a gönderilmez; bu yüzden yedekteyken bilgiler olduğu gibi listelenir, sohbet seni daha az tanır. Fotoğraf okuma ve sesi yazıya çevirme yedeğe geçmez. Modeller `worker/wrangler.toml` içinden değiştirilir: ne istediğini anlayan model `AI_MODEL`, sohbet cevaplarını yazan model `CHAT_MODEL` satırında (sohbet modeli hata verirse `AI_MODEL` cevap yazar).
 
 Aynı mesajda hem ödevlerini hem notlarını sorarsan Jarvis aynı Canvas verilerini bir kez alır. Sonraki mesajda güncel verileri yeniden ister.
 
@@ -523,6 +523,7 @@ Repoda **Settings > Secrets and variables > Actions > New repository secret** il
 | `GOOGLE_TTS_KEY` | Google Cloud'un Text-to-Speech anahtarı (isteğe bağlı: panelde cevapları Google'ın Türkçe sesi okusun diye; kurulumu aşağıda) |
 | `GMAIL_ADRES`, `GMAIL_UYGULAMA_SIFRESI` | Gmail adresin ve uygulama şifresi (isteğe bağlı: `/gmail`; yukarıda "Gmail ve Google Takvim") |
 | `GOOGLE_TAKVIM_ICS` | Takviminin gizli iCal adresi (isteğe bağlı: `/takvim` ve Günüm) |
+| `ANTHROPIC_API_KEY` | Claude API anahtarı (isteğe bağlı, ücretli: sohbet ve ders dosyası cevapları için; kurulumu aşağıda) |
 | `GROQ_API_KEY` | Groq'un verdiği anahtar (isteğe bağlı: Cloudflare kotası dolunca yedek model için; kurulumu aşağıda) |
 | `DISPATCH_TOKEN` | GitHub'da üretilen, yalnızca bu repoda "Actions: Read and write" izni olan anahtar (isteğe bağlı ama önerilir: kontrollerin zamanında çalışması için) |
 
@@ -536,6 +537,18 @@ Workers AI'da Türkçe konuşan bir ses modeli yok; paneldeki doğal Türkçe se
 2. **API'ler ve Hizmetler > Kitaplık**'ta **Cloud Text-to-Speech API**'yi etkinleştir.
 3. **API'ler ve Hizmetler > Kimlik bilgileri > Kimlik bilgisi oluştur > API anahtarı**. Anahtarı düzenle ve **API kısıtlamaları**'nda yalnızca **Cloud Text-to-Speech API**'yi seç.
 4. Anahtarı GitHub'da `GOOGLE_TTS_KEY` secret'ı olarak ekle ve **Botu kur**'u çalıştır. Panel açılınca menüdeki ses **Algieba (Google)** olur.
+
+#### Claude sohbet modeli (isteğe bağlı, ücretli)
+
+Sohbet ve ders dosyası (`/dosya`) cevaplarını Anthropic'in Claude Sonnet 5.6 modeli yazar. Ne istediğini anlamak, okunan bilgileri anlatmak ve fotoğraf okumak ücretsiz modelde kalır.
+
+1. Önce Gemma ile karşılaştır: `worker/eval/README.md` "Sohbet karşılaştırması". Fark sana küçük gelirse ekleme.
+2. [platform.claude.com](https://platform.claude.com)'da hesap aç, kredi yükle (otomatik yüklemeyi kapalı tut) ve bir anahtar oluştur. claude.ai Pro üyeliği bu krediyi içermez.
+3. Anahtarı GitHub'a `ANTHROPIC_API_KEY` secret'ı olarak ekle, **Botu kur**'u çalıştır. `/durum` "Claude (bu ay): … Çalışıyor." demeli.
+
+Harcama Jarvis'te ay ay sayılır (`/kota`, `/durum`) ve ayda yaklaşık 3 dolarda durur (`AYLIK_USD`, `worker/src/claude.js`). Sınır ya da kredi bitince, Claude cevap vermeyince ya da sayaç okunamayınca cevabı ücretsiz model yazar. Sayı token fiyatından hesaplanan bir tahmindir; kesin tutar Anthropic'in panelindedir.
+
+Anthropic'e gidenler: mesajın, son konuşmanız, derslerin, bekleyen ödevlerin, görevlerin, Aklımda listen, ilgili hafıza notların ve anı açıklamaların, Jarvis'in seni tanıma notu; `/dosya` sorusunda dosyanın ilgili parçaları. Mailler, harcamalar, Canvas puanların ve öteki okunan sonuçlar, fotoğraf içeriği, kişiler (`/cevre`) gitmez; ama bunları sohbette kendin yazarsan yazdığın gider. Kapatmak için Cloudflare'de `jarvis` botunun ayarlarından `ANTHROPIC_API_KEY`'i ve GitHub'daki secret'ı sil.
 
 #### Groq yedeği (isteğe bağlı)
 
@@ -694,6 +707,7 @@ worker/src/kumanda.js         /kumanda: "kaydete tıkla" gibi cümleleri adımla
 worker/src/rutin.js           /rutin: tek sözle birkaç güvenli komut
 worker/src/gmail.js           /gmail: IMAP ile okuma ve taslak (göndermez)
 worker/src/takvim.js          /takvim: Google Takvim'in gizli iCal adresini okur, tekrarları hesaplar
+worker/src/claude.js          Güçlü sohbet modeli: Claude Sonnet, aylık harcama sınırı
 worker/src/groq.js            Yedek yapay zekâ: Workers AI cevap veremezse Groq (yalnız kullanıcının yazdıkları gider)
 worker/src/ses.js             Ses: Whisper ipuçları ve süzgeci, vedalaşma sözleri, cevabın sesli okunacak hâli, Google'ın Türkçe sesi
 worker/src/inisiyatif.js      İnisiyatif: günde 4 kez durumu gözden geçirir, gerekirse kendiliğinden yazar

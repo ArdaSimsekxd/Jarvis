@@ -4,6 +4,7 @@
 // çalışıyorsa zamanlayıcı da çalışıyordur.
 import { dateKey, fmtDateTime, isQuiet, plain, trParts } from "./logic.js";
 import { loadState as fitnessState } from "./fitness.js";
+import { claudeLine } from "./claude.js";
 import { quotaLine } from "./kota.js";
 import { healthLines } from "./saglik.js";
 import { worldSummary } from "./dunya.js";
@@ -151,6 +152,7 @@ async function within(promise, ms) {
 // Ardından bugünkü harcamanın tahmini (kota.js) okunur; deneme sorusu da ona dahil olsun diye sonra.
 async function aiPart(ctx) {
   if (!ctx.ai) return "🧠 Yapay zekâ: kurulu değil, yalnızca komutlar çalışıyor";
+  const claude = ctx.ai.claude && within(ctx.ai.claude.dene(), AI_PROBE_MS).catch(() => false);   // ötekilerle aynı anda: süre uzamasın
   const start = Date.now();
   let line;
   try {
@@ -163,6 +165,11 @@ async function aiPart(ctx) {
   if (ctx.ai.yedek) {
     const ok = await within(ctx.ai.yedek([{ role: "user", content: "Yalnızca \"tamam\" yaz." }]), AI_PROBE_MS).then(() => true, () => false);
     line += ok ? "\n🛟 Yedek (Groq): çalışıyor" : "\n🛟 Yedek (Groq): cevap vermedi. Anahtarı ya da kotası sorunlu olabilir.";
+  }
+  if (ctx.ai.claude) {
+    const ok = await claude;
+    const use = await within(ctx.ai.claude.harcama(), AI_PROBE_MS).catch(() => null);
+    line += `\n${claudeLine(use)}${ok ? " Çalışıyor." : " Cevap vermedi: anahtarı ya da kredisi sorunlu olabilir, cevapları ücretsiz model yazıyor."}`;
   }
   if (!ctx.quota) return line;
   const use = await within(ctx.quota(), AI_PROBE_MS).catch(() => undefined);

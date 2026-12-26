@@ -436,7 +436,7 @@ test("PcHub işleri bölmeden önceki 33 iş, chatphoto ve akıllı teslim; bili
     "notices", "chatclear", "chatphoto", "cget", "cput", "aiuse", "aiget", "sorun", "sorunlar", "notify", "lcheck", "lreset",
     "vapid", "pushsub", "pushclear", "pushunsub", "push", "find", "findstop", "lost", "where", "welcome", "status", "send",
     "teslim", "gorundu", "teslimayar", "bosta", "anlamara", "anlamsil", "ekranoku",
-    "dosyaekle", "dosyaliste", "dosyasil", "dosyagom", "dosyaara"];
+    "dosyaekle", "dosyaliste", "dosyasil", "dosyagom", "dosyaara", "claudeuse"];
   assert.deepEqual([...PC_OPS].sort(), [...ops].sort());
   const hub = new PcHub(fakeState(), {});
   for (const op of ["yok", "toString", "constructor", "__proto__", "hasOwnProperty"]) {

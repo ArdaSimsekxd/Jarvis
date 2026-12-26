@@ -41,6 +41,19 @@ Her satır bir vaka:
 
 Başka bir modeli denemek için: `node eval/run.js --model @cf/google/gemma-4-26b-a4b-it`
 
+## Sohbet karşılaştırması (Gemma ve Claude)
+
+Sohbet ve ders dosyası cevaplarında 14 uydurma soruyu iki modele de sorar. Cevaplar A/B diye karışık yazılır, hangisinin kim olduğunu görmezsin. Claude tarafı gerçek para harcar: çalıştırma başına kabaca 0,1-0,2 dolar, 0,5 doları geçerse durur. Gemma tarafı günlük kotadan yaklaşık 500 neuron yer.
+
+Yukarıdaki iki Cloudflare değişkenine ek olarak:
+
+```powershell
+$env:ANTHROPIC_API_KEY="..."
+cd worker; node eval/sohbet.js
+```
+
+Yazdığı `eval/results/sohbet-….md` dosyasını aç, her sorunun altına tercihini (A, B ya da =) yaz, kaydet. Sonra ekranda verdiği `node eval/sohbet.js puan …` komutu tercihlerini, kolay denetlenen gerçekleri (ör. doğru sayı, doğru kaynak) ve süreleri özetler. `.md.json` dosyasını önceden açma: modellerin adı orada.
+
 ## Modelleri karşılaştırma
 
 Aynı vakaları birkaç modelde çalıştır, sonra hepsini tek tabloda gör:

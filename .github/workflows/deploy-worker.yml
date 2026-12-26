@@ -36,6 +36,7 @@ jobs:
       TRACK17_KEY: ${{ secrets.TRACK17_KEY }}         # isteğe bağlı: kargo takibi (/kargo) için
       GOOGLE_TTS_KEY: ${{ secrets.GOOGLE_TTS_KEY }}   # isteğe bağlı: panelde cevapları Google'ın Türkçe sesi okusun diye
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}   # isteğe bağlı: Workers AI kotası dolunca yedek model için
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}   # isteğe bağlı, ücretli: sohbet ve ders dosyası cevaplarını Claude yazsın diye
       GMAIL_ADRES: ${{ secrets.GMAIL_ADRES }}   # isteğe bağlı: /gmail için
       GMAIL_UYGULAMA_SIFRESI: ${{ secrets.GMAIL_UYGULAMA_SIFRESI }}
       GOOGLE_TAKVIM_ICS: ${{ secrets.GOOGLE_TAKVIM_ICS }}   # isteğe bağlı: takvimin gizli iCal adresi (/takvim, Günüm)

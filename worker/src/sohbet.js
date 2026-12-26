@@ -233,7 +233,9 @@ export async function chatAnswer(ctx, { message, content, history, persona = "",
       { role: "system", content: chatPrompt(ctx.now, about, persona, draft, ctx.voice, sinceLast(history, ctx.now)) },
       ...pastTurns(history), { role: "user", content: content ?? message },
     ];
-    text = String((await ctx.ai.talk(messages, { maxTokens: CHAT_MAX_TOKENS, timeoutMs: left - 1000 })) ?? "").trim();
+    // Güçlü model (claude.js) yalnız burada: fotoğraf içeriği ve okunan sonuçlar (speakResults) Workers AI'da kalır
+    const guclu = !content || content === message;
+    text = String((await ctx.ai.talk(messages, { maxTokens: CHAT_MAX_TOKENS, timeoutMs: left - 1000, guclu })) ?? "").trim();
     if (!text) console.error("sohbet cevabı boş geldi");
   } catch (err) {
     console.error("sohbet cevabı yazılamadı", err?.message);
