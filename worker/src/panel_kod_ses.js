@@ -27,15 +27,8 @@ export const PANEL_JS_SES = String.raw`  // ---------- konuşma modu: bir dokunu
   }
   // Mikrofon: dokun, konuş, yeniden dokun. Söylenen yazma çubuğuna yazılır; Jarvis'e ancak gönder'e basınca gider.
   // Konuşma modunda: Jarvis konuşurken dokunmak sözünü keser ve dinlemeye geçer; dinlerken ya da düşünürken dokunmak bitirir.
-  var sentAt = 0, micAt = 0;
-  // Kayıt bitince mikrofonun yerine gönder kayar; aynı dokunuş mesajı göndermesin
-  $("chatForm").addEventListener("click", function (ev) {
-    if (Date.now() - micAt < 700 && ev.target.closest(".send")) ev.preventDefault();
-  });
   $("mic").addEventListener("pointerdown", function (ev) {
     ev.preventDefault();
-    micAt = Date.now();
-    if (micAt - sentAt < 700) return;   // gönderince aynı yere mikrofon gelir; çift dokunuş kaydı başlatmasın
     if (convo) {
       if (talking) hush();   // okuma biter, konuşma modu yeniden dinler
       else endConvo("Konuşmayı kapattım.");
@@ -303,11 +296,9 @@ export const PANEL_JS_SES = String.raw`  // ---------- konuşma modu: bir dokunu
     var input = $("chatInput"), text = input.value.trim(), spoke = dictated && voiceOn;
     if (!text) return;
     dictated = false;
-    sentAt = Date.now();
     if (spoke) wakeSpeech();   // gönder dokunuşunun içinde: iPhone cevabı sonra sesli okuyabilsin
     input.value = "";
     input.placeholder = "Jarvis'e yaz…";
-    if (wide()) input.focus();   // gönder düğmesi gizlenince odak kaybolmasın; telefonda klavye açılmasın
     showChat();
     bubble("me", text); remember("me", text);
     if (core.shown()) core.absorb($("chatInput").getBoundingClientRect());

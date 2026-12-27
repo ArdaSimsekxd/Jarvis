@@ -728,11 +728,6 @@ test("panel: mikrofonla yazılan mesaj gönderilince cevap en iyi Türkçe sesle
   v.fire("voiceReply", "click");
   assert.equal(v.page.el("voiceReply").textContent, "Sesli cevap: kapalı");
   assert.equal(v.page.store.get("jarvis-ses"), "0");
-  const kayit = v.page.el("micState").textContent;
-  v.fire("mic", "pointerdown");
-  await settle();
-  assert.equal(v.page.el("micState").textContent, kayit, "gönderdikten hemen sonraki dokunuş (çift dokunuş) kaydı başlatmaz");
-  await new Promise((r) => setTimeout(r, 750));
   await v.dictate();
   v.fire("chatForm", "submit");
   await settle();
@@ -2568,20 +2563,9 @@ test("bildirim aboneliği Chrome'un kendi yeniden denemesini bekler", () => {
   assert.equal(PANEL_HTML.split("pushWait(manager.subscribe(options), SUBSCRIBE_MS)").length - 1, 2);
 });
 
-test("mikrofona basıp kaydı bitiren dokunuş mesajı göndermez", async () => {
-  const v = voicePage([]);
-  await settle();
-  let durdu = 0;
-  const tik = () => v.page.el("chatForm").listeners.click[0]({ target: { closest: (s) => s === ".send" }, preventDefault() { durdu += 1; } });
-  tik();
-  assert.equal(durdu, 0, "normal gönderme engellenmez");
-  v.fire("mic", "pointerdown");
-  tik();
-  assert.equal(durdu, 1);
-});
-
-test("gönder ile mikrofon yan yana durmaz: yazı varken gönder, kutu boşken mikrofon görünür", () => {
-  assert.match(PANEL_HTML, /<\/div>\s*<button type="submit" class="send"[\s\S]*?<\/button>\s*<button type="button" id="mic"/);
-  assert.match(PANEL_HTML, /\.composer:has\(#chatInput:placeholder-shown\) \.send \{ display: none; \}/);
-  assert.match(PANEL_HTML, /body:not\(\.talking\) \.composer:has\(#chatInput:not\(:placeholder-shown\)\) \.mic:not\(\.rec\) \{ display: none; \}/);
+test("mikrofon yazı satırında değil: kutunun yanında yalnız gönder durur", () => {
+  const form = PANEL_HTML.match(/<form class="composer"[\s\S]*?<\/form>/)[0];
+  assert.match(form, /class="send"/);
+  assert.doesNotMatch(form, /id="mic"/);
+  assert.match(PANEL_HTML, /<div class="tools">[\s\S]*?id="tram"[\s\S]*?id="mic"[\s\S]*?<form class="composer"/);
 });
