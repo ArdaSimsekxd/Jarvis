@@ -75,7 +75,7 @@ ${WAKE_DETECTOR}
 
     var gr = data.grades || {}, g0 = (gr.graded || [])[0], t0 = (gr.totals || [])[0], gShown = g0 ? g0.shown : t0 ? t0.shown : "";
     var gNew = Boolean(g0 && g0.at && Date.now() - g0.at < 864e5), gWas = $("kNot").textContent;
-    put("kNot", gShown || "Not yok", "big" + (gShown.length > 7 ? " word" : "") + (gShown ? "" : " dim"));
+    put("kNot", gShown || "Not yok", "big" + (!gShown || gShown.length > 6 ? " word" : gShown.length > 5 ? " mid" : "") + (gShown ? "" : " dim"));
     sub("kNotSub", (gNew ? "Yeni · " : "") + (g0 ? g0.course + " · " + g0.name : t0 ? t0.course + " ortalaması" : data.canvas ? "Henüz girilmiş not yok" : "Canvas'a ulaşılamadı"), gNew ? "yeni" : "");
     // Açıkken yeni not geldi: değer kutuda parçacıklarla kurulur
     if (gNew && gWas !== "-" && gWas !== $("kNot").textContent) { var nc = document.querySelector('.cell[data-go="s-notlar"]').getBoundingClientRect(); if (nc.width > 0) core.make(nc, 0, true); }
@@ -266,7 +266,7 @@ ${WAKE_DETECTOR}
       fetch(url, { method: method || "DELETE", headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" }, body: JSON.stringify(body) })
         .then(function (res) { if (!res.ok && res.status !== 404) throw new Error("http"); return res.json().catch(function () { return {}; }); })
         .then(function (r) { if (r && r.text) note(r.text); (after || load)(); })
-        .catch(function () { b.disabled = false; b.classList.remove("warn"); b.textContent = label; });
+        .catch(function () { b.disabled = false; b.classList.remove("warn"); b.textContent = label; note("Jarvis'e ulaşılamadı, yeniden dener misin?"); });
     });
     return b;
   }
@@ -501,10 +501,11 @@ ${WAKE_DETECTOR}
       .then(function (res) { return res.json().then(function (r) { return { ok: res.ok, r: r }; }); })
       .then(function (x) {
         $("taskState").textContent = x.ok ? (x.r.text || "") : (x.r.error || "Yapılamadı.");
+        if (!x.ok || body.op === "planla") $("taskState").scrollIntoView({ block: "nearest" });   // sonuç listenin üstünde; aşağıdan basan görsün
         if (x.ok && done) done(x.r);
         if (x.ok) loadGorev();
       })
-      .catch(function () { $("taskState").textContent = "Jarvis'e ulaşılamadı, yeniden dener misin?"; })
+      .catch(function () { $("taskState").textContent = "Jarvis'e ulaşılamadı, yeniden dener misin?"; $("taskState").scrollIntoView({ block: "nearest" }); })
       .then(function () { if (btn) btn.disabled = false; });
   }
   function twoTap(label, body) {   // ilk dokunuş "Emin misin?" sorar
@@ -592,6 +593,7 @@ ${WAKE_DETECTOR}
           $("taskPlanText").textContent = r.text || "";
           $("taskState").textContent = "";
           $("taskPlan").hidden = false;
+          $("taskPlan").scrollIntoView({ block: "nearest" });
         }).then(function () { plan.textContent = "Plan öner"; });
       });
       acts.appendChild(plan);

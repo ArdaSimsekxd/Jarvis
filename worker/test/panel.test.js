@@ -2540,3 +2540,15 @@ test("panel ana ekran: Yaklaşan hücresi okunamayan kaynağı söyler, ilk kayd
   assert.match(PANEL_HTML, /upGone \? "eksik kaynak" : KINDS\[up\.kind\]/);
   assert.match(PANEL_HTML, /upGone \? "Kayıtlar okunamadı" : "Tarih ya da randevu yok"/);
 });
+
+test("menü ana ekranın üstünde açılır, dar telefonda alt çubuk taşmaz, bölüm yana kayıp kalmaz", () => {
+  assert.match(PANEL_HTML, /\n\.top \{ position: relative; z-index: 40;/, "açılış animasyonu katman açıyor; z-index olmazsa menü altta kalıp basılamaz olur");
+  assert.match(PANEL_HTML, /\.dockin \{[^}]*minmax\(0, 1fr\)/, "320 pikselde mikrofon ekrandan taşmasın");
+  assert.match(PANEL_HTML, /\.stage \{[^}]*overflow: clip;/, "hidden programla kaydırılabilir, clip kaydırılamaz");
+});
+
+test("internet kopunca yazı hemen değişir, silme hatası söylenir, kapanınca odak geri döner", () => {
+  assert.match(PANEL_HTML, /addEventListener\("offline", function \(\) \{ online\(false\); \}\)/);
+  assert.match(PANEL_HTML, /b\.textContent = label; note\("Jarvis'e ulaşılamadı/);
+  assert.match(PANEL_HTML, /homeFocus\.focus\(\{ preventScroll: true \}\)/);
+});

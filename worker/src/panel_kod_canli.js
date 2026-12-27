@@ -392,6 +392,7 @@ export const PANEL_JS_CANLI = String.raw`  // Otobüs ve Tramvay düğmeleri: o 
 
   $("refresh").addEventListener("click", load);
   document.addEventListener("visibilitychange", function () { seen(); if (!document.hidden) { load(); live(); } });
+  window.addEventListener("offline", function () { online(false); });   // soket kopuşu geç fark eder; "Canlı" yazısı kalmasın
   window.addEventListener("online", function () { retryWait = 2000; load(); live(); });
   try { window.history.replaceState({ v: "chat" }, ""); } catch (e) {}
   // Jarvis'in ortasındaki saat: dakika değişince parçacıklar yeni rakama akar (saniye yayını tuval kendisi çizer)

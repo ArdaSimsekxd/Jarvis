@@ -114,7 +114,8 @@ body.j-off .cstate { color: var(--red); }
 
 /* ---------- uygulama: üst şerit, görünüm seçici ---------- */
 #app { position: fixed; left: 0; right: 0; top: 0; height: 100vh; height: 100dvh; display: flex; flex-direction: column; }
-.top { flex: 0 0 auto; padding: calc(6px + env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 6px max(10px, env(safe-area-inset-left)); border-bottom: 1px solid var(--line);
+/* Açılış animasyonu burada katman açar: z-index olmazsa menü ana ekranın altında kalır, düğmelerine basılamaz */
+.top { position: relative; z-index: 40; flex: 0 0 auto; padding: calc(6px + env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 6px max(10px, env(safe-area-inset-left)); border-bottom: 1px solid var(--line);
   animation: drop .6s var(--out) both; }
 .topin { display: flex; align-items: center; gap: 10px; max-width: calc(var(--col) + 40px); margin: 0 auto; }
 .minicore { width: 44px; min-height: 44px; padding: 0; border: 0; background: none; border-radius: 50%; }
@@ -162,7 +163,7 @@ body.j-listen .state, body.j-think .state, body.j-talk .state { color: var(--sig
 body[data-mode=konusma] .mbar { transform: translateX(116px); }
 
 /* ---------- panel görünümü: Jarvis ve gösterge ızgarası; Konuşma'ya geçerken yana kayar ---------- */
-.stage { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; }
+.stage { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; overflow: clip; }   /* clip: odak kayınca bölüm yana kayıp öyle kalmasın */
 .home, .log { transition: transform var(--dur) var(--morph), opacity .45s var(--ease), visibility 0s linear 0s; }
 .home { position: absolute; inset: 0; display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain; }
 body[data-mode=konusma] .home, body[data-mode=panel] .log { opacity: 0; visibility: hidden; pointer-events: none;
@@ -212,6 +213,7 @@ body[data-mode=panel][data-view=sheet] .home { transform: scale(.95); opacity: .
 .cell:nth-child(8) { animation-delay: .35s; } .cell:nth-child(9) { animation-delay: .4s; }
 .big { display: block; max-width: 100%; font: 700 34px/1 var(--hud); letter-spacing: .02em; font-variant-numeric: tabular-nums; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: clip; transition: color .4s var(--ease); }
 .big.word { font: 500 15px/1.3 var(--sans); letter-spacing: 0; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.big.mid { font-size: 26px; }   /* "85/100" telefonda üçte bir genişliğe sığsın */
 .big.dim { color: var(--text-3); }
 .big.now, .big.soon { color: var(--sig); }
 .big.late { color: var(--red); }
@@ -255,7 +257,7 @@ body[data-mode=panel][data-view=sheet] .home { transform: scale(.95); opacity: .
 /* ---------- alt şerit: durum satırı, Otobüs/Tramvay tuşları, yazma çubuğu, mikrofon ---------- */
 .dock { flex: 0 0 auto; border-top: 1px solid var(--line); padding: 8px max(12px, env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
   animation: rise .6s var(--out) both .1s; }
-.dockin { max-width: var(--col); margin: 0 auto; display: grid; gap: 8px; }
+.dockin { max-width: var(--col); margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 #micState { font: 600 13px/1.45 var(--hud); letter-spacing: .03em; color: var(--text-2); animation: rise .35s var(--out); }
 #micState::before { content: "› "; color: var(--sig); }
 #micPreview { max-height: 4.5em; overflow-y: auto; overflow-wrap: anywhere; line-height: 1.5; border-left: 2px solid var(--sig); padding-left: 10px; }
@@ -272,7 +274,7 @@ body[data-mode=panel][data-view=sheet] .home { transform: scale(.95); opacity: .
 .field { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; height: 52px; padding-right: 4px; background: var(--cell); border: 1px solid var(--line-2); border-radius: 3px;
   transition: border-color .2s var(--ease), box-shadow .3s var(--ease); }
 .field:focus-within { border-color: var(--sig-line); box-shadow: 0 0 0 3px var(--sig-dim); }
-.field input[type=text] { flex: 1 1 auto; min-height: 44px; border: 0; background: none; box-shadow: none; }
+.field input[type=text] { flex: 1 1 auto; min-width: 0; min-height: 44px; border: 0; background: none; box-shadow: none; }
 .send { flex: 0 0 auto; width: 44px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--text-2); }
 .send:hover { color: var(--sig); background: none; }
 .send svg.i { transition: transform .3s var(--out); }
@@ -459,10 +461,10 @@ dialog.assembling {
 .mail b { display: block; font-weight: 600; }
 .mailpre { margin-top: 6px; font-size: 14px; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .mail .mini, .mini.src { margin-top: 10px; }
-.mail .mini + .mini { margin-left: 8px; }
+.mail .mini { margin-right: 8px; }
 .mutebox { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; animation: rise .3s var(--out); }
 .mutebox .q { flex: 1 0 100%; font: 600 12px var(--hud); letter-spacing: .1em; text-transform: uppercase; color: var(--text-2); }
-.mutebox .mini { margin-top: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.mutebox .mini { margin: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .mailtext { margin-top: 10px; padding: 4px 0 4px 14px; border-left: 2px solid var(--sig-line); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.6; max-height: 60vh; overflow-y: auto; animation: rise .4s var(--out); }
 
 /* bilgisayar: tuş takımı */

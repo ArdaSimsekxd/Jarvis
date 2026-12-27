@@ -180,6 +180,9 @@ ${BUS_CARD}
   // değişir, parçacıkları eski yerinden yenisine uçup orada yeniden birleşir (core.move); hale ve durum yazısı o sırada gizlenir.
   // Geçtiği sütundaki göstergeler parçacıklara dağılır, ortaya dönünce ayrıldığı sütundakiler yeniden toplanır (CSS'te data-side ile)
   var moveTimer = null;
+  // Jarvis kenardayken ana ekran gizlidir, tarayıcı klavye odağını kapanışta oraya geri veremez: son basılan düğmeyi biz hatırlarız
+  var homeFocus = null;
+  $("home").addEventListener("focusin", function (ev) { homeFocus = ev.target; });
   function park(side) {
     var b = document.body, was = b.getAttribute("data-side") || "";
     if (side === was) return;
@@ -193,6 +196,7 @@ ${BUS_CARD}
     var quickBits = function () { return document.querySelectorAll("#welcomeCard, .quickActions .mini"); };
     if (!was) Array.prototype.forEach.call(quickBits(), function (x) { core.unmake(x.getBoundingClientRect(), 14); });
     else if (!side) setTimeout(function () { if (b.hasAttribute("data-side")) return; Array.prototype.forEach.call(quickBits(), function (x) { core.make(x.getBoundingClientRect(), 0, true); }); }, 280);
+    if (!side) setTimeout(function () { if (homeFocus && document.activeElement === document.body && !b.hasAttribute("data-side")) homeFocus.focus({ preventScroll: true }); }, 300);
     $("hero").style.setProperty("--hs", String(hs));
     if (side) b.setAttribute("data-side", side); else b.removeAttribute("data-side");
     b.classList.add("jmove");
