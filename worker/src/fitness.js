@@ -2,7 +2,7 @@
 // Giriş ekranındaki güvenlik kodu aşılmaz; yalnızca sitenin programlar için açtığı kapı kullanılır.
 import { fitnessAdvice, sendAdvice } from "./fitness_advice.js";
 import { withJournal } from "./islemler.js";
-import { WEEKDAYS, WEEKDAY_KEYS, dateKey, esc, parseDay, plain, trParts, trToMs } from "./logic.js";
+import { ReadFail, WEEKDAYS, WEEKDAY_KEYS, dateKey, esc, parseDay, plain, trParts, trToMs } from "./logic.js";
 
 const MIN = 60 * 1000;
 const DAY = 24 * 60 * MIN;
@@ -216,7 +216,7 @@ export async function loadState(kv, strict = false) {
     if (state) return state;
     if (strict && s !== null) throw new Error("Fitness kaydı okunamadı");
   } catch (err) {
-    if (strict) throw err;
+    if (strict) throw new ReadFail(err?.message);
   }
   return emptyState();
 }
@@ -708,7 +708,7 @@ export async function runFitness(ctx) {
 
 async function scheduledFitness(ctx) {
   if (!ctx.booked) return [];
-  const state = await loadState(ctx.kv);
+  const state = await loadState(ctx.kv, true);
   const pruned = prune(state, ctx.now);
   // Sitedeki randevular saatte bir okunur (siteden elle alınanlar Jarvis'in her yerinde görünsün): randevu alınıyorsa
   // aynı oturumda, alınmıyorsa ayrıca. Dakikası 10'un katı olan turlarda okunmaz: o turlarda durak taraması alt istek harcıyor.
@@ -788,7 +788,7 @@ async function fitnessCommand(args, ctx) {
   if (cmd.error === "past") return "Bu zaman geçmişte kalıyor. İleri bir gün ve saat yazar mısın?";
   if (cmd.error || cmd.action === "help") return USAGE;
 
-  const state = await loadState(ctx.kv);
+  const state = await loadState(ctx.kv, true);
   prune(state, ctx.now);
 
   if (cmd.action === "list") {

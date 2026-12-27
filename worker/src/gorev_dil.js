@@ -84,7 +84,7 @@ export async function taskRequest(text, ctx) {
   const gorevWord = pw.some((w) => TASK_WORD.test(w));
 
   // Okuma: liste
-  if (/^(?:acik )?gorev(?:ler|lerim)(?: (?:neler|ne durumda|nasil gidiyor|listesi))?$/.test(s) || /^gorevlerimi (?:goster|listele)$/.test(s)) return { args: "" };
+  if (/^(?:acik )?gorev(?:ler|lerim)(?: (?:neler|ne durumda|nasil gidiyor|listesi))?$/.test(s) || /^gorevlerim(?:i)? (?:goster|listele|ne durumda bi baksana)$/.test(s)) return { args: "" };
 
   let s0;
   try { s0 = await loadTasks(ctx.kv, true); } catch { return kw ? { reply: READ_FAIL } : null; }   // görev sözü yoksa planlayıcıya geçer

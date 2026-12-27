@@ -1,7 +1,7 @@
 // Devamsızlık sayacı: kaçırılan ders saatleri elle girilir, süreler ders programından (DERS_PROGRAMI) gelir.
 // Hak = haftalık ders saati × dönem haftası × sınır yüzdesi. Kayıt yalnız KV'de; yapay zekâ ve Canvas yok.
 // Ders sonu yoklaması (açıksa, cron): dersin son bloğu bitince bir kez "girdin mi?" diye sorar; cevap beyin_onay.js'te.
-import { PENDING_KEY, dateKey, esc, isQuiet, lessonsFor, pastDay, plain, trParts } from "./logic.js";
+import { ReadFail, PENDING_KEY, dateKey, esc, isQuiet, lessonsFor, pastDay, plain, trParts } from "./logic.js";
 
 export const DEVAM_KEY = "devam";   // { weeks?, yoklama?, courses: { KOD: { limit?, days: [{ day: "YYYY-AA-GG", hours }] } } }
 export const ASKED_PREFIX = "devam:soruldu:";      // + gün:KOD, aynı gün aynı derse ikinci soru gitmez
@@ -44,11 +44,14 @@ export function courseCodes(schedule) {
   return [...new Set(Object.values(schedule ?? {}).flat().map((x) => x.code))];
 }
 
-export async function loadDevam(kv) {
+export async function loadDevam(kv, strict = false) {
   try {
     const s = JSON.parse((await kv.get(DEVAM_KEY)) ?? "null");
     if (s && typeof s.courses === "object" && s.courses) return s;
-  } catch { /* bozuk kayıt: boş başla */ }
+    if (strict && s !== null) throw new Error("devamsızlık kaydı bozuk");
+  } catch (err) {
+    if (strict) throw new ReadFail(err?.message);
+  }
   return { courses: {} };
 }
 
@@ -101,8 +104,9 @@ export function devamWarnings(state, schedule, codes) {
     .map(({ code, left }) => `⚠️ ${code} devamsızlık: ${left >= 0 ? `${left} saat hakkın kaldı` : "sınır aşıldı"}`);
 }
 
+const HAK = "(?:kac saat (?:devamsizlik )?hakkim kaldi|girmedigim cok mu|cok mu)";
 const DAY = "(bugun|dun|pazartesi|sali|carsamba|persembe|cuma|cumartesi|pazar|\\d{1,2}[./]\\d{1,2})";
-const MISSED = new RegExp(`^(?:${DAY} )?([a-z]{2,5}) ?(\\d{3,4}[a-z]?)(?:'?y?[aeiu])?(?: ders(?:ine|ini|lerine|inden))?(?: ${DAY})?(?: (\\d{1,2}) saat)? (?:girmedim|gitmedim|katilmadim|kacirdim)$`);
+const MISSED = new RegExp(`^(?:${DAY} )?([a-z]{2,5}) ?(\\d{3,4}[a-z]?)(?:'?y?[aeiu])?(?: ders(?:ine|ini|lerine|inden))?(?: ${DAY})?(?: (\\d{1,2}) saat)? (?:girmedim|gitmedim|katilmadim|kacirdim)(?: (?:devamsizlik )?(?:yaz|kaydet))?$`);
 
 // "devamsızlığım ne durumda?" -> liste; "dün XX101'e 2 saat girmedim" -> kayıt. Değilse null.
 export function devamRequest(text) {
@@ -110,7 +114,11 @@ export function devamRequest(text) {
   // Derse özel soru da listeye gider: "/devamsizlik KOD" tek başına bugüne kayıt yazar.
   if (/^(?:[a-z]{2,5} ?\d{3,4}[a-z]?(?:'?[a-z]+)? )?(?:devamsizligim|devamsizlik durumum|devamsizlik hakkim)(?: (?:ne durumda|nasil|ne kadar kaldi|kac saat kaldi|kaldi mi))?[?.!]*$/.test(s)
     || /^(?:kac saat devamsizlik hakkim kaldi|(?:devamsizligimi|devamsizliklarimi) goster)[?.!]*$/.test(s)) return "";
+  if (new RegExp(`^(?:[a-z]{2,5} ?\\d{3,4}[a-z]? )?devamsizli(?:klarim|klar|gim)(?: ne durumda)?[?,]*(?: ${HAK})?[?.!]*$`).test(s)) return "";
   if (s.includes("?")) return null;
+  // Gün söylendiyse yalnız o günün kaydı silinir (yoksa komut "kayıt yok" der); söylenmezse son kayıt
+  const gone = /^(?:(dun |bugun )?(?:yazdigim|girdigim) )?([a-z]{2,5}) ?(\d{3,4}[a-z]?) (?:devamsizligini|devamsizligimi) sil(?: girmistim(?: aslinda)?)?[.!]*$/.exec(s);
+  if (gone) return `${gone[2]}${gone[3]} sil${gone[1] ? ` ${gone[1].trim()}` : ""}`;
   const m = MISSED.exec(s.replace(/[.!]+$/, ""));
   return m ? [m[2] + m[3], m[1] ?? m[4] ?? "", m[5] ?? ""].filter(Boolean).join(" ") : null;
 }
@@ -120,7 +128,7 @@ export async function cmdDevamsizlik(args, ctx) {
   const codes = courseCodes(schedule);
   if (!codes.length) return "Ders programı girilmemiş; devamsızlık ders saatlerinden hesaplanır (<code>DERS_PROGRAMI</code>).";
   const words = String(args ?? "").trim().split(/\s+/).filter(Boolean);
-  const state = await loadDevam(ctx.kv);
+  const state = await loadDevam(ctx.kv, true);
   const save = () => ctx.kv.put(DEVAM_KEY, JSON.stringify(state));
 
   if (!words.length) {

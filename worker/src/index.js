@@ -1,7 +1,7 @@
 import { pickerIntent, pickerPrompt } from "./fitness_picker.js";
 // Jarvis botu: Telegram'dan gelen komutlara ve normal cümlelere cevap verir, hatırlatmaları zamanında gönderir.
 import {
-  HELP_PARTS, INBOX_KEY, MAIL_KEY, dateKey, dueJobs, esc, firstWord, fmtDateTime, fmtDateTimeFrom, formatGrades, formatMails, formatMenu, formatPending,
+  READ_FAIL, ReadFail, HELP_PARTS, INBOX_KEY, MAIL_KEY, dateKey, dueJobs, esc, firstWord, fmtDateTime, fmtDateTimeFrom, formatGrades, formatMails, formatMenu, formatPending,
   LAST_PREFIX, formatSchedule, fmtDate, isQuiet, parseCommand, parseDay, parseReminder, parseSchedule, plain, sameKey, trParts,
 } from "./logic.js";
 import { cmdFitness, moveRequest, previewMove, runFitness } from "./fitness.js";
@@ -17,7 +17,7 @@ import { PC_FILE, WHERE_HEADER, cmdPc, pcRequest, placeOf } from "./pc.js";
 import { closedPanel, cmdBul, cmdPanel, handlePanel, homeworkItems, panelClosed, plainText } from "./panel.js";
 import { checkQuakes, cmdDeprem } from "./quake.js";
 import { cmdIslemler, historyQuestion, withJournal } from "./islemler.js";
-import { cmdGunum, cmdSimdi, nowQuestion } from "./gunum.js";
+import { cmdGunum, cmdSaat, cmdSimdi, hourQuestion, lessonQuestion, nowQuestion } from "./gunum.js";
 import { cmdGoal, goalRequest } from "./hedef.js";
 import { cmdResume, resumeRequest } from "./resume.js";
 import { cmdWeek, weekRequest } from "./hafta.js";
@@ -30,17 +30,18 @@ import { cmdTramvay, crawlTram } from "./tram.js";
 import { checkCikis, cikisRequest, cmdCikis } from "./cikis.js";
 import { cmdFinal, finalRequest } from "./final.js";
 import { checkYoklama, cmdDevamsizlik, devamRequest } from "./devam.js";
-import { checkOdeme, cmdOdeme } from "./odeme.js";
+import { checkOdeme, odemeRequest } from "./odeme.js";
+import { sirali } from "./pc_is_sira.js";
 import { checkTaskFollowup, cmdGorev } from "./gorev.js";
 import { taskRequest } from "./gorev_dil.js";
 import { askCevre, cevreRequest, checkCevre, cmdCevre } from "./cevre.js";
 import { checkRisks } from "./kurallar.js";
-import { cmdHarcama, harcamaRequest } from "./harcama.js";
+import { harcamaRequest } from "./harcama.js";
 import { MAX_RESTORE_BYTES, cmdYedek, isBackupFile, previewRestore, weeklyBackup } from "./yedek.js";
 import { selfCheck } from "./saglik.js";
 import { cmdHatalar } from "./hatalar.js";
 import { serveProblems } from "./sorunlar.js";
-import { cmdAklimda, loadItems } from "./aklimda.js";
+import { loadItems } from "./aklimda.js";
 import { MAX_ANI_BYTES, aniCaption, aniReminder, cmdAni, loadAni, saveAni, savedText } from "./ani.js";
 import { checkNotifications, checkPushDevices, cmdDurum, lastRun } from "./durum.js";
 import { worldReader } from "./dunya.js";
@@ -660,6 +661,9 @@ async function dropReminders(kv, noteId) {
 async function runCommand(cmd, ctx) {
   try {
     return await recordedCommand(cmd, ctx);
+  } catch (err) {
+    if (err instanceof ReadFail) return READ_FAIL;
+    throw err;
   } finally {
     ctx.world?.reset?.();   // komut bir şey yazmış olabilir: aynı mesajdaki sonraki okuma (Günüm) dünyayı yeniden okur
   }
@@ -695,15 +699,17 @@ async function executeCommand(cmd, ctx) {
   if (["odevler", "odev"].includes(cmd.command)) return cmdCanvas(ctx, formatPending);
   if (cmd.command === "notlar") return cmdCanvas(ctx, formatGrades);
   if (cmd.command === "final") return cmdFinal(cmd.args, ctx);
-  if (cmd.command === "yedek") return cmdYedek(cmd.args, yedekCtx(ctx));
+  if (cmd.command === "yedek") {
+    try { return await cmdYedek(cmd.args, yedekCtx(ctx)); } finally { if (cmd.args) await ctx.siraCall?.({ is: "unut" }).catch((err) => console.error("sıra belleği silinemedi", err?.message)); }   // geri yüklenen kaydı eskisi ezmesin
+  }
   if (["devamsizlik", "devamsızlık", "devam"].includes(cmd.command)) return cmdDevamsizlik(cmd.args, ctx);
-  if (["odeme", "ödeme", "odemeler", "ödemeler"].includes(cmd.command)) return cmdOdeme(cmd.args, ctx);
+  if (["odeme", "ödeme", "odemeler", "ödemeler"].includes(cmd.command)) return sirali(ctx, "odeme", cmd.args);
   if (["gorev", "görev", "gorevler", "görevler"].includes(cmd.command)) return cmdGorev(cmd.args, ctx);
   if (["teslim", "bildirimler"].includes(cmd.command)) return cmdTeslim(cmd.args, ctx);
   if (["varlik", "varlık", "neredeyim"].includes(cmd.command)) return cmdVarlik(cmd.args, ctx);
   if (["odak", "calismamodu", "çalışmamodu"].includes(cmd.command)) return cmdOdak(cmd.args, ctx);
   if (["cevre", "çevre", "cevrem", "çevrem", "kisiler", "kişiler"].includes(cmd.command)) return cmdCevre(cmd.args, ctx);
-  if (["harcama", "harcamalar", "masraf"].includes(cmd.command)) return cmdHarcama(cmd.args, ctx);
+  if (["harcama", "harcamalar", "masraf"].includes(cmd.command)) return sirali(ctx, "harcama", cmd.args);
   if (["dersler", "ders", "program"].includes(cmd.command)) return cmdDersler(cmd.args, ctx);
   if (["fitness", "spor"].includes(cmd.command)) return cmdFitness(cmd.args, ctx);
   if (["mailler", "mail", "posta"].includes(cmd.command)) return cmdMailler(cmd.args, ctx);
@@ -738,7 +744,7 @@ async function executeCommand(cmd, ctx) {
   if (["otobus", "otobüs", "durak", "otobusler"].includes(cmd.command)) return cmdOtobus(cmd.args, ctx);
   if (["tramvay", "tram", "tramvaylar"].includes(cmd.command)) return cmdTramvay(cmd.args, ctx);
   if (["cikis", "çıkış", "cik"].includes(cmd.command)) return cmdCikis(cmd.args, ctx);
-  if (["aklimda", "aklımda", "yapilacak", "yapilacaklar", "todo"].includes(cmd.command)) return cmdAklimda(cmd.args, ctx);
+  if (["aklimda", "aklımda", "yapilacak", "yapilacaklar", "todo"].includes(cmd.command)) return sirali(ctx, "aklimda", cmd.args);
   if (["ani", "anı", "anilar", "anılar", "anidefteri"].includes(cmd.command)) return cmdAni(cmd.args, ctx);
   if (["kisilik", "kişilik", "jarvis"].includes(cmd.command)) return cmdKisilik(cmd.args, ctx);
   if (["yeni", "yenisohbet"].includes(cmd.command)) return cmdYeni(cmd.args, ctx);
@@ -841,7 +847,14 @@ async function saveAniPhoto(sizes, ani, ctx) {
 // Tek bir Telegram mesajını işler; cevabı ctx.send ile yollar.
 export async function handleMessage(message, ctx) {
   if (String(message?.chat?.id) !== String(ctx.chatId)) return; // sadece sahibine cevap ver
-  return withJournal(ctx, tracked => processMessage(message, tracked));
+  try {
+    return await withJournal(ctx, tracked => processMessage(message, tracked));
+  } catch (err) {
+    if (err instanceof ReadFail) return void await ctx.send(READ_FAIL);
+    // Sessiz kalma: iş yarıda kalmış olabilir, "yapılmadı" denmez
+    console.error("mesaj işlenemedi", err?.message);
+    await ctx.send("⚠️ Bir sorun çıktı, isteğinin tamamlandığını doğrulayamadım. Yeniden denemeden önce listeden kontrol eder misin?");
+  }
 }
 
 async function processMessage(message, ctx) {
@@ -933,8 +946,10 @@ async function processMessage(message, ctx) {
   if (routine) return void await deliver(ctx, [await runCommand({ command: "rutin", args: routine }, ctx)]);
   const define = ctx.ai ? routineDefinition(text) : null;
   if (define) return void await deliver(ctx, [await proposeRoutine(define, ctx, (istek) => planCommands(ctx, istek))]);
+  const odeme = await odemeRequest(text, () => sirali(ctx, "odemeler"));
+  if (odeme !== null) return void await deliver(ctx, [await sirali(ctx, "odeme", odeme)]);
   // Açık cümleler model ve kota harcamadan komuta gider; komut kendi denetimlerini yapar.
-  for (const [match, run] of [[odakRequest, cmdOdak], [cikisRequest, cmdCikis], [finalRequest, cmdFinal], [devamRequest, cmdDevamsizlik], [harcamaRequest, cmdHarcama],
+  for (const [match, run] of [[odakRequest, cmdOdak], [cikisRequest, cmdCikis], [finalRequest, cmdFinal], [devamRequest, cmdDevamsizlik], [harcamaRequest, (args, c) => sirali(c, "harcama", args)],
     [screenRequest, cmdEkran], [cameraRequest, cmdKamera], [arastirRequest, cmdArastir], [izleRequest, cmdIzle], [sesliRequest, cmdSesli], ...(ctx.pc ? [[pcRequest, cmdPc]] : []), [gmailRequest, cmdGmail], ...(ctx.calendar ? [[takvimRequest, cmdTakvim]] : [])]) {
     const args = match(text);
     if (args !== null) return void await deliver(ctx, [await run(args, ctx)]);
@@ -952,6 +967,10 @@ async function processMessage(message, ctx) {
   if (task) return void await deliver(ctx, [task.reply ?? await runCommand({ command: "gorev", args: task.args }, ctx)]);
   const minutes = nowQuestion(text);
   if (minutes !== null) return void await deliver(ctx, [await cmdSimdi(minutes, ctx)]);
+  const lessonDay = lessonQuestion(text);
+  if (lessonDay !== null) return void await deliver(ctx, [await runCommand({ command: "dersler", args: lessonDay }, ctx)]);
+  const hour = hourQuestion(text, ctx.now);
+  if (hour) return void await deliver(ctx, [await cmdSaat(hour.at, ctx)]);
   const hand = elRequest(text);
   if (hand) return void await deliver(ctx, [await cmdEl(hand, ctx)]);
   const agenda = /^(bugun|yarin) (?:programim nasil|planim ne|beni ne bekliyor)[?.!]*$/.exec(plain(text));
@@ -1014,7 +1033,8 @@ export async function runSchedule(ctx) {
 // Ajanlar birbirinin kuyruğunu ezmez. Eski ortak kuyruk geçişte de okunur.
 const FEEDS = ["", "canvas", "mail", "morning", "evening", "menu"];
 export async function relayInbox(env, push, now = Date.now()) {
-  if (!env.PC || panelClosed(env)) return 0;
+  if (!env.PC) return 0;
+  if (panelClosed(env)) push = sender(env);   // panel yok: Canvas ve mail bildirimleri Telegram'a
   const batches = await Promise.all(FEEDS.map(async source => {
     try {
       const key = source ? INBOX_KEY + ":" + source : INBOX_KEY;
@@ -1040,6 +1060,7 @@ export async function appFeed(env, texts) {
 }
 
 export function panelSender(env, push = appPusher(env)) {
+  if (panelClosed(env)) return sender(env);
   return async (text, {silent=false, ...opts}={}) => {
     if (!await appFeed(env,[text])) return false;
     if (!silent) await push(text, opts).catch(()=>false);
@@ -1227,6 +1248,7 @@ function context(env, now = Date.now(), origin = null) {
     tts: env.GOOGLE_TTS_KEY ? (text, voice) => cloudSpeech(fetch, env.GOOGLE_TTS_KEY, text, voice) : null,
     // Telegram'a sesli mesaj (base64 MP3)
     sendVoice: (audio) => telegramUpload(env, "sendVoice", "voice", new Blob([Uint8Array.from(atob(audio), (ch) => ch.charCodeAt(0))], { type: "audio/mpeg" }), "jarvis.mp3"),
+    siraCall: env.PC ? (body) => pcCall(env, "sira", body) : null,   // harcama, ödeme, Aklımda yazmaları sırayla
     // Bilgisayar bağlantısı (Windows'taki Jarvis programı)
     pc: env.PC ? {
       call: (op, body) => pcCall(env, op, body),
@@ -1307,7 +1329,12 @@ export default {
           return true;
         },
       };
-      return (await handlePanel(request, c, src)) ?? new Response("yok", { status: 404 });
+      try {
+        return (await handlePanel(request, c, src)) ?? new Response("yok", { status: 404 });
+      } catch (err) {
+        if (!(err instanceof ReadFail)) throw err;
+        return Response.json({ ok: false, error: READ_FAIL }, { status: 503, headers: { "Cache-Control": "no-store" } });
+      }
     }
     // iPhone'daki Kestirmeler otomasyonu: alarm kapanınca, okula ya da eve varınca (anahtar kontrolünü kestirme.js yapar)
     if (url.pathname.startsWith("/kestirme/")) {

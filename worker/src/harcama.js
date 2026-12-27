@@ -1,7 +1,7 @@
 // Harcama defteri: /harcama ile elle girilen harcamalar. Her ay tek KV anahtarı (harcama:YYYY-AA), tutarlar kuruş
 // cinsinden tam sayı. Yapay zekâ, cron ya da dış istek yok; KV'ye yalnız komut ve panel yazar. Tutarlar loglanmaz.
 // Bütçe ayrı anahtarda (BUTCE_KEY); %80 / %100 uyarısı kayıt cevabında, bir kez (eşik o ayın kaydında: uyari).
-import { dateKey, esc, pastDay, plain, trParts, trToMs } from "./logic.js";
+import { ReadFail, dateKey, esc, pastDay, plain, trParts, trToMs } from "./logic.js";
 import { unlinkPayment } from "./odeme.js";   // döngülü içe aktarma: yalnız çalışırken kullanılır
 
 export const HARCAMA_PREFIX = "harcama:";   // + "YYYY-AA" -> { next, items: [{ id, day, kurus, cat, note }] }
@@ -43,7 +43,7 @@ export async function loadMonth(kv, key, strict = false) {
     }
     if (strict && s !== null) throw new Error("harcama kaydı bozuk");
   } catch (err) {
-    if (strict) throw err;   // bozuk ya da okunamadı
+    if (strict) throw new ReadFail(err?.message);   // bozuk ya da okunamadı
   }
   return { next: 1, items: [] };
 }
@@ -104,18 +104,38 @@ export function dativeStem(word) {
   if (!last || ("aıou".includes(last) ? "a" : "e") !== m[2]) return null;
   // Ünlüyle biten kök kaynaştırma y'si alır (kahve-ye); "çay, köy" gibi kısa kökte y köke aittir.
   if (/[aeıioöuü]y$/.test(stem) && (stem.length > 3 || stem === "suy")) stem = stem.slice(0, -1);
-  else stem = stem.replace(/[ğbcd]$/, (c) => SOFT[c]);
+  else stem = stem.replace(/[ğbcd]$/, (c) => SOFT[c]).replace(/([aeı])g$/, "$1k");   // Türkçe harfsiz "yemege"
   return stem.length >= 2 && stem.length <= 30 ? stem : null;
 }
 
 // "bu ay ne kadar harcadım", "dün markete 320,50 TL ödedim" -> /harcama argümanı; değilse null.
+// Dönem adı kategori değildir: "ocak bütçesi 5000 olsun" planlayıcıya kalır
+const NOT_CAT = /^(?:bu|ay|aylik|haftalik|gunluk|yillik|genel|toplam|gelecek|gecen|ocak|subat|mart|nisan|mayis|haziran|temmuz|agustos|eylul|ekim|kasim|aralik)$/;
 export function harcamaRequest(text) {
   const raw = String(text ?? "").trim().replace(/\s+/g, " ").replace(/^jarvis[, ]+/i, "");
   const s = plain(raw);
   if (/^(?:bu ay(?:ki)? )?(?:ne kadar harcadim|harcamalarim(?:i goster| ne durumda)?)[.!?]*$/.test(s)) return "";
   if (/^gecen ay(?:ki)? (?:ne kadar harcadim|harcamalarim(?:i goster)?)[.!?]*$/.test(s)) return "ay gecen";
+  const say = s.replace(/[.!?]+$/, "").replace(/(?: (?:bi baksana|bi bak|ya|artik))+$/, "");
+  // "çok mu" yalnız soruda atılır: "yemek bütçesi 2000 olsun çok mu" bütçeyi değiştirmemeli
+  const ask = say.replace(/(?: ya)? cok mu(?: acildik)?$/, "");
+  if (/^bu ay (?:toplam )?(?:ne kadar|kac (?:tl|lira|para)) (?:harcadim|harcamisim|gitti)$/.test(ask)) return "";
+  if (/^gecen ay (?:toplam )?(?:ne kadar|kac (?:tl|lira|para)) (?:harcadim|harcamisim|gitti)$/.test(ask)) return "ay gecen";
+  if (/^(?:butcem(?:den)?|bu ayki butcem(?:den)?) (?:ne durumda|ne kadar kaldi|ne kadar)(?: gunde (?:kac lira|ne kadar) harcayabilirim)?$/.test(say)) return "butce";
   if (raw.includes("?")) return null;   // "45 TL harcadım?" soru, kayıt değil
-  const words = raw.replace(/[.!]+$/, "").split(" ");
+  if (/^(?:en )?son harcama(?:mi|yi) sil(?: yanlis (?:yazdim|yazmistim|girdim|girmistim))?$/.test(say)) return "sil";
+  // Bütçe: "bu ayki bütçemi 4500 yap", "yemek bütçesi 1500 olsun", "eğlence bütçesini kaldır"
+  const ow = raw.replace(/[.!]+$/, "").split(" ");
+  let m = /^(?:bu ayki |aylik )?butce(?:mi|yi|m)? (\d[\d.,]*)(?: ?(?:tl|lira))? (?:yap|olsun)(?: bu ay)?$/.exec(say);
+  if (m) return `butce ${m[1]}`;
+  m = /^(\p{L}{2,30}) butcesi(?:ni)? (\d[\d.,]*)(?: ?(?:tl|lira))? (?:yap|olsun)(?: bu ay)?$/u.exec(say);
+  if (m && !NOT_CAT.test(m[1])) return `butce ${ow[0].toLocaleLowerCase("tr")} ${m[2]}`;
+  if (/^(?:aylik )?butce(?:mi|yi) (?:kaldir|sil)$/.test(say)) return "butce sil";
+  m = /^(\p{L}{2,30}) butcesini (?:kaldir|sil)$/u.exec(say);
+  if (m) return `butce ${m[1] === "aylik" ? "" : ow[0].toLocaleLowerCase("tr") + " "}sil`;
+  const words = ow;
+  // "yemeğe 145 TL verdim bugün": gün sonda da olabilir (başta gün yoksa)
+  if (words.length > 2 && DAY_WORD.test(plain(words.at(-1))) && !DAY_WORD.test(plain(words[0]))) words.unshift(words.pop());
   if (!SPENT.has(plain(words.pop()))) return null;
   const day = DAY_WORD.test(plain(words[0] ?? "")) ? plain(words.shift()) : "";
   // Tutar para birimiyle yazılmalı: "50 dakika harcadım" kayıt değil.
@@ -135,13 +155,17 @@ export function harcamaRequest(text) {
 }
 
 // ---- Bütçe ----
-export async function loadBudget(kv) {
+export async function loadBudget(kv, strict = false) {
   const out = { kat: {} };
   try {
     const b = JSON.parse((await kv.get(BUTCE_KEY)) ?? "null");
     if (Number.isInteger(b?.aylik) && b.aylik > 0) out.aylik = b.aylik;
     for (const [k, v] of Object.entries(b?.kat ?? {})) if (Number.isInteger(v?.kurus) && v.kurus > 0) out.kat[k] = { ad: String(v.ad ?? k), kurus: v.kurus };
-  } catch { /* bozuk: bütçe yok */ }
+    if (strict && b !== null && !(b && typeof b === "object" && !Array.isArray(b) && (b.aylik == null || Number.isInteger(b.aylik))
+      && (b.kat == null || (typeof b.kat === "object" && Object.values(b.kat).every((v) => Number.isInteger(v?.kurus)))))) throw new Error("bütçe kaydı bozuk");
+  } catch (err) {
+    if (strict) throw new ReadFail(err?.message);
+  }
   return out;
 }
 const saveBudget = (kv, b) => (b.aylik || Object.keys(b.kat).length ? kv.put(BUTCE_KEY, JSON.stringify(b)) : kv.delete(BUTCE_KEY));
@@ -221,7 +245,7 @@ export async function monthBudgetLine(kv, nowMs) {
 }
 
 export async function cmdButce(words, ctx) {
-  const budget = await loadBudget(ctx.kv);
+  const budget = await loadBudget(ctx.kv, true);
   const [a = "", b = ""] = words;
   if (!a) {
     const key = monthKey(ctx.now);
@@ -263,7 +287,7 @@ export async function cmdButce(words, ctx) {
 export async function addSpending(kv, { kurus, cat, note = "", day }) {
   if (!Number.isInteger(kurus) || kurus <= 0 || kurus > MAX_KURUS) return { error: "Tutar 0'dan büyük ve 100.000 TL'den küçük olmalı." };
   const key = monthKey(day);
-  const [s, budget] = await Promise.all([loadMonth(kv, key), loadBudget(kv)]);
+  const [s, budget] = await Promise.all([loadMonth(kv, key, true), loadBudget(kv)]);
   if (s.items.length >= MAX_ITEMS) return { error: `Bu ay için ${MAX_ITEMS} kayıt sınırına ulaşıldı.` };
   const item = { id: s.next, day: dateKey(day), kurus, cat: String(cat).slice(0, 30) };
   note = String(note ?? "").trim().slice(0, 80);
@@ -278,7 +302,7 @@ export async function addSpending(kv, { kurus, cat, note = "", day }) {
 // Bu aydan bir kaydı siler; id yoksa son kaydı. Dönen: { gone, s } ya da { gone: null }
 export async function removeSpending(kv, nowMs, id = null) {
   const key = monthKey(nowMs);
-  const s = await loadMonth(kv, key);
+  const s = await loadMonth(kv, key, true);
   const idx = id == null ? s.items.length - 1 : s.items.findIndex((x) => x.id === id);
   if (idx < 0) return { gone: null, s };
   const [gone] = s.items.splice(idx, 1);
@@ -331,7 +355,7 @@ export async function cmdHarcama(args, ctx) {
   const first = plain(words[0] ?? "");
   const thisMonth = monthKey(ctx.now);
 
-  if (!words.length) return summary(thisMonth, await loadMonth(ctx.kv, thisMonth), await loadBudget(ctx.kv), ctx.now);
+  if (!words.length) return summary(thisMonth, await loadMonth(ctx.kv, thisMonth, true), await loadBudget(ctx.kv), ctx.now);
   if (["yardim", "help", "?"].includes(first)) return HARCAMA_HELP;
   if (first === "butce") return cmdButce(words.slice(1), ctx);
 
@@ -343,7 +367,7 @@ export async function cmdHarcama(args, ctx) {
     else if (/^\d{4}-\d{2}$/.test(w)) key = HARCAMA_PREFIX + w;
     else if (!w) key = thisMonth;
     if (!key) return "Ayı anlayamadım. Örnek: <code>/harcama ay gecen</code> ya da <code>/harcama ay 2026-12</code>";
-    return summary(key, await loadMonth(ctx.kv, key), await loadBudget(ctx.kv), ctx.now);
+    return summary(key, await loadMonth(ctx.kv, key, true), await loadBudget(ctx.kv), ctx.now);
   }
 
   if (first === "sil") {

@@ -4,7 +4,7 @@ import { readStudyDay } from "./study_review.js";
 import { getGoal } from "./hedef.js";
 
 export function dayEndRequest(text) {
-  return /^(?:jarvis[, ]+)?(?:gunu kapat(?:alim)?|gun sonu (?:ozeti|ozetimi goster)|bugunu degerlendirelim)[.!?]*$/
+  return /^(?:jarvis[, ]+)?(?:gunu kapat(?:alim)?|gun sonu (?:ozeti|ozetimi goster|alalim)|bugunu degerlendirelim)[.!?]*$/
     .test(plain(text).replace(/\s+/g, " "));
 }
 

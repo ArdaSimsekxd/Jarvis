@@ -1,6 +1,6 @@
 // "Aklımda" listesi: saati olmayan, unutulmaması gereken işler (süt al, hocaya mail at, kitabı iade et).
 // Hatırlatmadan farkı saat istememesi; hafızadan farkı bilgi değil yapılacak iş olması. Bitince listeden düşer.
-import { esc, listNumber, plain } from "./logic.js";
+import { ReadFail, esc, listNumber, plain } from "./logic.js";
 
 export const AKLIMDA_KEY = "aklimda";
 export const MAX_ITEMS = 50;
@@ -13,13 +13,15 @@ export const AKLIMDA_HELP = [
   "Normal cümle de olur: \"aklımda kalsın, kitabı iade edeceğim\", \"süt aldım\". Panelde de AKLIMDA kartı var.",
 ].join("\n");
 
-export async function loadItems(kv) {
+export async function loadItems(kv, strict = false) {
   try {
     const data = JSON.parse((await kv.get(AKLIMDA_KEY)) ?? "null");
-    return Array.isArray(data?.items) ? data.items : [];
-  } catch {
-    return [];
+    if (Array.isArray(data?.items)) return data.items;
+    if (strict && data !== null) throw new Error("liste kaydı bozuk");
+  } catch (err) {
+    if (strict) throw new ReadFail(err?.message);
   }
+  return [];
 }
 
 const saveItems = (kv, items) => kv.put(AKLIMDA_KEY, JSON.stringify({ items: items.slice(-MAX_ITEMS) }));
@@ -30,7 +32,7 @@ export const cleanText = (text) => String(text ?? "").replace(/\s+/g, " ").trim(
 export async function addItem(kv, text, nowMs, id) {
   const t = cleanText(text);
   if (!t) return { error: "Ne ekleyeyim? Örnek: <code>/aklimda süt al</code>" };
-  const items = await loadItems(kv);
+  const items = await loadItems(kv, true);
   if (items.some((i) => plain(i.text) === plain(t))) return { error: "Bu zaten listede.", dup: true };
   if (items.length >= MAX_ITEMS) return { error: `Liste dolu (${MAX_ITEMS}). Bitenleri çıkar: <code>/aklimda bitti 1</code>` };
   const item = { id, text: t, at: nowMs };
@@ -54,7 +56,7 @@ export function lookupItem(items, word) {
 export const findItem = (items, word) => lookupItem(items, word).item ?? null;
 
 export async function doneItem(kv, word) {
-  const items = await loadItems(kv);
+  const items = await loadItems(kv, true);
   const item = findItem(items, word);
   if (!item) return null;
   await saveItems(kv, items.filter((i) => i !== item));
@@ -62,7 +64,7 @@ export async function doneItem(kv, word) {
 }
 
 export async function doneById(kv, id) {
-  const items = await loadItems(kv);
+  const items = await loadItems(kv, true);
   const item = items.find((i) => i.id === String(id));
   if (!item) return null;
   await saveItems(kv, items.filter((i) => i !== item));
@@ -99,12 +101,12 @@ export async function cmdAklimda(args, ctx) {
   const raw = cleanText(args);
   const [first, ...rest] = raw.split(" ");
   const verb = plain(first ?? "");
-  if (!raw) return formatItems(await loadItems(ctx.kv));
+  if (!raw) return formatItems(await loadItems(ctx.kv, true));
   if (["yardim", "help"].includes(verb)) return AKLIMDA_HELP;
   if (["bitti", "yaptim", "tamam", "sil", "cikar", "kaldir"].includes(verb)) {
     const target = rest.join(" ");
     if (!target) return "Hangisi? Örnek: <code>/aklimda bitti 2</code>";
-    const items = await loadItems(ctx.kv);
+    const items = await loadItems(ctx.kv, true);
     const { item, many, range } = lookupItem(items, target);
     // Belirsizse hiçbir şey silinmez: eşleşenler listedeki numaralarıyla gösterilir, seçim istenir
     if (many) return manyReply(target, many);
