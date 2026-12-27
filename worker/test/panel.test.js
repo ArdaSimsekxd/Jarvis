@@ -662,6 +662,7 @@ function voicePage(answers, { clock = Date.now, chatAnswers = [], tts = null, ua
     feed(0.2, 8);
     await new Promise((r) => setTimeout(r, 650));
     fire("mic", "pointerdown");
+    runTimer(300);
     await settle();
   };
   return { page, spoken, utters, contexts, streams, sent, urls, chats, players, fire, feed, sentence, runTimer, dictate, cancels: () => cancels };
@@ -836,6 +837,7 @@ test("panel: konuşma modu sustuğunu anlar, cevabı okur, yeniden dinler; sessi
   await settle();
   const body = v.page.el("body");
   assert.ok(body.classList.contains("talking"));
+  v.feed(0.001);
   assert.match(v.page.el("micState").textContent, /Konuşma modu: dinliyorum/);
   v.sentence();
   await settle();
@@ -850,6 +852,7 @@ test("panel: konuşma modu sustuğunu anlar, cevabı okur, yeniden dinler; sessi
   await settle();
   assert.equal(v.streams.length, 2);
   assert.equal(v.contexts.length, 1);
+  v.feed(0.001);
   assert.ok(body.classList.contains("j-listen"));
   // "Tamam teşekkürler": vedalaşır ve kapanır
   v.sentence();
@@ -1072,6 +1075,7 @@ test("panel: mikrofon konuşurken kelime kelime önizler, geciken sonuç taslağ
   assert.equal(calls.length, 2);
   now += 5000;
   tap();
+  page.timers.find(t => t.ms === 300).fn();
   await settle();
   assert.equal(calls[1][1].signal.aborted, true);
   late(Response.json({ text: "yanlış" }));
@@ -2568,4 +2572,27 @@ test("mikrofon yazı satırında değil: kutunun yanında yalnız gönder durur"
   assert.match(form, /class="send"/);
   assert.doesNotMatch(form, /id="mic"/);
   assert.match(PANEL_HTML, /<div class="tools">[\s\S]*?id="tram"[\s\S]*?id="mic"[\s\S]*?<form class="composer"/);
+});
+
+test("mikrofon: 'Dinliyorum' ses gelince yazılır; bitirme dokunuşundan sonraki son hece kayda girer", async () => {
+  const v = voicePage([{ text: "yarın ne dersler var" }]);
+  await settle();
+  const durum = () => v.page.el("micState").textContent, kayitta = () => v.page.el("mic").classList.contains("rec");
+  v.fire("mic", "pointerdown");
+  await settle();
+  assert.match(durum(), /Mikrofon açılıyor/);
+  assert.equal(kayitta(), false, "ses gelmeden kayıt ışığı yanmaz");
+  v.feed(0.2, 8);
+  assert.match(durum(), /Dinliyorum/);
+  assert.equal(kayitta(), true);
+  await new Promise((r) => setTimeout(r, 650));
+  v.fire("mic", "pointerdown");
+  assert.equal(v.streams[0].stopped, false, "son hece için mikrofon biraz daha açık");
+  v.feed(0.2, 2);
+  v.fire("mic", "pointerdown");   // çift dokunuş ikinci kez bitirmez
+  v.runTimer(300);
+  await settle();
+  assert.equal(v.sent.length, 1);
+  assert.equal(v.sent[0].size, 44 + 2 * Math.floor(10 * 4096 / 3), "dokunuştan sonraki 2 parça da gider");
+  assert.ok(v.streams[0].stopped);
 });

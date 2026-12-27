@@ -6,7 +6,6 @@ export const PANEL_JS_SES = String.raw`  // ---------- konuşma modu: bir dokunu
     convo = { ac: rec.ac };
     rec.auto = true;
     document.body.classList.add("talking");
-    micState(CONVO_HINT);
   }
   function endConvo(msg) {
     var c = convo;
@@ -34,7 +33,7 @@ export const PANEL_JS_SES = String.raw`  // ---------- konuşma modu: bir dokunu
       else endConvo("Konuşmayı kapattım.");
       return;
     }
-    if (rec) { stopRec(true); return; }
+    if (rec) { finishRec(); return; }
     if (voiceBusy) return;
     wakeSpeech();
     startRec();

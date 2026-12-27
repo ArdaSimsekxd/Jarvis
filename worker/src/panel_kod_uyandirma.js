@@ -294,11 +294,7 @@ export const PANEL_JS_UYANDIRMA = String.raw`  // ---------- uyandırma sözü: 
     var ac = reuse || new AC();   // dokunuşun içinde açılmalı (iPhone)
     var me = rec = { ac: ac, chunks: [], stream: null, node: null, src: null, timer: null, auto: !!reuse, barge: !!barge, t: 0, floor: 1, run: 0, quiet: 0, heard: false };
     recStart = Date.now();
-    $("mic").classList.add("rec");
-    if (!barge) {
-      jarvis("listen");
-      micState(reuse ? CONVO_HINT : "Dinliyorum… Bitince mikrofona yeniden dokun.");
-    }
+    if (!barge) micState("Mikrofon açılıyor…");
     // Tek kanal; yankı ve gürültü süzülür, kısık ses yükseltilir (Whisper daha iyi anlar)
     navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } }).then(function (stream) {
       if (rec !== me) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
@@ -309,12 +305,18 @@ export const PANEL_JS_UYANDIRMA = String.raw`  // ---------- uyandırma sözü: 
       me.node = ac.createScriptProcessor(4096, 1, 1);
       me.node.onaudioprocess = function (e) {
         if (rec !== me) return;
+        // "Dinliyorum" ancak ses gelmeye başlayınca yazılır: daha erken konuşulursa sözün başı kayda girmiyor
+        if (!me.live) {
+          me.live = true;
+          $("mic").classList.add("rec");
+          if (!me.barge) { jarvis("listen"); micState(me.auto ? CONVO_HINT : "Dinliyorum… Bitince mikrofona yeniden dokun."); }
+        }
         var data = e.inputBuffer.getChannelData(0);
         me.chunks.push(new Float32Array(data));
         var volume = level(data);
         meter(volume);
         if (!me.auto) {
-          if (window.AbortController) previewSpeech(me, volume, e.inputBuffer.duration);
+          if (!me.ended && window.AbortController) previewSpeech(me, volume, e.inputBuffer.duration);
           return;
         }
         if (me.barge) {
@@ -375,9 +377,18 @@ export const PANEL_JS_UYANDIRMA = String.raw`  // ---------- uyandırma sözü: 
     if (!convo || convo.ac !== r.ac) closeAc(r.ac);
     return { chunks: r.chunks, rate: rate, mark: r.lastSpeech };
   }
+  // Elle bitirme: dokunuş anında sesin son parçası henüz tamponda; mikrofon biraz daha açık kalmazsa son hece kesilir
+  function finishRec() {
+    var r = rec;
+    if (r.ended) return;
+    if (!r.live) { stopRec(true); return; }
+    r.ended = Date.now();
+    micState("Yazıya çeviriyorum…");
+    setTimeout(function () { if (rec === r) stopRec(true); }, TAIL_MS);
+  }
   // Kayıt biter. Konuşma modunda Jarvis'e gider; mikrofon düğmesiyle alınan kayıt yalnızca yazıya çevrilir.
   function stopRec(send) {
-    var took = Date.now() - recStart, r = cleanup(), c = convo;
+    var took = (rec && rec.ended || Date.now()) - recStart, r = cleanup(), c = convo;
     if (!r || !send) { if (!convo) micState(""); return; }
     if (!r.chunks.length || (!convo && took < 600)) { if (convo) endConvo("Mikrofonu duyamadım; konuşmayı kapattım."); else micState("Çok kısa oldu. Mikrofona dokun, konuş, bitince yeniden dokun."); return; }
     micState(convo ? "Düşünüyorum… Bitirmek için mikrofona dokun." : "Yazıya çeviriyorum…");
