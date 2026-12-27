@@ -275,26 +275,23 @@ body[data-mode=panel][data-view=sheet] .home { transform: scale(.95); opacity: .
   transition: border-color .2s var(--ease), box-shadow .3s var(--ease); }
 .field:focus-within { border-color: var(--sig-line); box-shadow: 0 0 0 3px var(--sig-dim); }
 .field input[type=text] { flex: 1 1 auto; min-width: 0; min-height: 44px; border: 0; background: none; box-shadow: none; }
-/* Gönder ile mikrofon aynı yeri paylaşır: kutu boşken mikrofon, yazı varken gönder. Yan yana dursalar parmak mikrofona kayıyor.
-   Kayıt ya da konuşma sürerken mikrofon da kalır (durdurmak için), araları açılır. */
-.send { flex: 0 0 auto; width: 52px; height: 52px; min-height: 52px; padding: 0; border-radius: 50%; background: var(--sig); border-color: var(--sig); color: var(--sig-ink); animation: pop .25s var(--out); }
+/* Mikrofon yazı satırında değil, üst satırın sağ ucunda: göndermek isterken parmak ona kaymasın */
+.tools { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.send { flex: 0 0 auto; width: 52px; height: 52px; min-height: 52px; padding: 0; border-radius: 50%; background: var(--sig); border-color: var(--sig); color: var(--sig-ink); }
 .send:hover { background: #FF6672; border-color: #FF6672; color: var(--sig-ink); box-shadow: 0 0 0 5px var(--sig-dim); }
 .send:active { transform: scale(.9); }
-.composer:has(#chatInput:placeholder-shown) .send { display: none; }
-body:not(.talking) .composer:has(#chatInput:not(:placeholder-shown)) .mic:not(.rec) { display: none; }
-.send + .mic { margin-left: 8px; }
-.composer:has(#chatInput:placeholder-shown) .mic { margin-left: 0; }
+.composer:has(#chatInput:placeholder-shown) .send { background: none; border-color: var(--line); color: var(--text-2); }   /* boş kutu: sönük */
 .send svg.i { width: 22px; height: 22px; stroke-width: 2; transition: transform .3s var(--out); }
 .send:hover svg.i { transform: translateX(3px); }
-.mic { position: relative; flex: 0 0 auto; width: 52px; height: 52px; min-height: 52px; padding: 0; border-radius: 50%; background: var(--sig); border-color: var(--sig); color: var(--sig-ink);
+.mic { position: relative; flex: 0 0 auto; width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: 50%; background: none; border-color: var(--sig-line); color: var(--sig);
   touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-.mic:hover { background: #FF6672; border-color: #FF6672; box-shadow: 0 0 0 5px var(--sig-dim); }
+.mic:hover { background: var(--sig-dim); border-color: var(--sig); }
 .mic:active { transform: scale(.9); }
 .mic svg.i { width: 22px; height: 22px; stroke-width: 2; }
 /* Kayıt sırasında halka gerçek ses düzeyiyle büyür, dışarı doğru dalgalar yayılır */
 .mic::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; border: 2px solid var(--red); opacity: 0; transform: scale(calc(1 + var(--lvl) * .35)); transition: transform .09s linear, opacity .15s; pointer-events: none; }
 .mic::before { content: ""; position: absolute; inset: -1px; border-radius: 50%; border: 1px solid var(--red); opacity: 0; pointer-events: none; }
-.mic.rec { background: var(--red); border-color: var(--red); }
+.mic.rec { background: var(--red); border-color: var(--red); color: var(--sig-ink); }
 .mic.rec::after { opacity: .7; }
 .mic.rec::before { animation: ping 1.4s var(--out) infinite; }
 @keyframes ping { from { transform: scale(1); opacity: .8; } to { transform: scale(1.9); opacity: 0; } }
