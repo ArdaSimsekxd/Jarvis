@@ -275,9 +275,16 @@ body[data-mode=panel][data-view=sheet] .home { transform: scale(.95); opacity: .
   transition: border-color .2s var(--ease), box-shadow .3s var(--ease); }
 .field:focus-within { border-color: var(--sig-line); box-shadow: 0 0 0 3px var(--sig-dim); }
 .field input[type=text] { flex: 1 1 auto; min-width: 0; min-height: 44px; border: 0; background: none; box-shadow: none; }
-.send { flex: 0 0 auto; width: 44px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--text-2); }
-.send:hover { color: var(--sig); background: none; }
-.send svg.i { transition: transform .3s var(--out); }
+/* Gönder ile mikrofon aynı yeri paylaşır: kutu boşken mikrofon, yazı varken gönder. Yan yana dursalar parmak mikrofona kayıyor.
+   Kayıt ya da konuşma sürerken mikrofon da kalır (durdurmak için), araları açılır. */
+.send { flex: 0 0 auto; width: 52px; height: 52px; min-height: 52px; padding: 0; border-radius: 50%; background: var(--sig); border-color: var(--sig); color: var(--sig-ink); animation: pop .25s var(--out); }
+.send:hover { background: #FF6672; border-color: #FF6672; color: var(--sig-ink); box-shadow: 0 0 0 5px var(--sig-dim); }
+.send:active { transform: scale(.9); }
+.composer:has(#chatInput:placeholder-shown) .send { display: none; }
+body:not(.talking) .composer:has(#chatInput:not(:placeholder-shown)) .mic:not(.rec) { display: none; }
+.send + .mic { margin-left: 8px; }
+.composer:has(#chatInput:placeholder-shown) .mic { margin-left: 0; }
+.send svg.i { width: 22px; height: 22px; stroke-width: 2; transition: transform .3s var(--out); }
 .send:hover svg.i { transform: translateX(3px); }
 .mic { position: relative; flex: 0 0 auto; width: 52px; height: 52px; min-height: 52px; padding: 0; border-radius: 50%; background: var(--sig); border-color: var(--sig); color: var(--sig-ink);
   touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
