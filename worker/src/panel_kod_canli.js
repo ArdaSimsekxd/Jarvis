@@ -133,19 +133,21 @@ export const PANEL_JS_CANLI = String.raw`  // Otobüs ve Tramvay düğmeleri: o 
       Notification.permission === "granted" ? (liveNoticesEnabled() ? "Açık sekme · Yeniden dene" : "Bildirim testi") : "Bildirimleri aç";
     if ($("pushTestButton")) $("pushTestButton").disabled = b.disabled;
   }
-  function pushReport(text) {
+  function pushReport(text, keep) {
     $("notify").pushReport = text;
     var report = $("pushReport");
     if (report && $("dayPanel").open) {
       report.hidden = false;
       report.textContent = text;
-    } else note(text);
+    } else note(text, keep);
   }
-  async function pushWait(job) {
+  // Yeni tarayıcıda Google ilk kaydı geri çevirebilir; Chrome yaklaşık 27 sn sonra kendisi yeniden dener
+  var SUBSCRIBE_MS=45000;
+  async function pushWait(job, ms) {
     var timer;
     try {
       return await Promise.race([job, new Promise(function(_,reject){
-        timer=setTimeout(function(){reject(new Error("timeout"));},15000);
+        timer=setTimeout(function(){reject(new Error("timeout"));},ms || 15000);
       })]);
     } finally { clearTimeout(timer); }
   }
@@ -208,12 +210,12 @@ export const PANEL_JS_CANLI = String.raw`  // Otobüs ve Tramvay düğmeleri: o 
   }
   async function subscribePanel(manager,bytes) {
     var options={userVisibleOnly:true,applicationServerKey:bytes};
-    try { return await pushWait(manager.subscribe(options)); }
+    try { return await pushWait(manager.subscribe(options), SUBSCRIBE_MS); }
     catch (err) {
       if (err.name!=="AbortError") throw err;
       pushReport("Tarayıcı aboneliği kesildi. Yeniden bağlanılıyor…");
       await new Promise(function(resolve){setTimeout(resolve,900);});
-      return await pushWait(manager.getSubscription()) || await pushWait(manager.subscribe(options));
+      return await pushWait(manager.getSubscription()) || await pushWait(manager.subscribe(options), SUBSCRIBE_MS);
     }
   }
   async function testPush() {
@@ -280,7 +282,7 @@ export const PANEL_JS_CANLI = String.raw`  // Otobüs ve Tramvay düğmeleri: o 
       if (err.message==="config") return "Sunucuda bildirim servisi yapılandırılmamış.";
       if (err.message==="server") stage="Jarvis bildirim sunucusu isteği tamamlayamadı.";
       if (err.message==="invalid") stage="Jarvis bu tarayıcının aboneliğini kabul etmedi.";
-      if (err.message==="timeout") stage+=" Zaman aşımı.";
+      if (err.message==="timeout") stage+=" Zaman aşımı. Bir dakika sonra yeniden dene.";
       if (err.name==="AbortError" || err.name==="NotAllowedError" || err.name==="InvalidStateError") stage+=" ("+err.name+")";
       if (err.name==="AbortError") stage+=braveHint();
     }
@@ -298,7 +300,7 @@ export const PANEL_JS_CANLI = String.raw`  // Otobüs ve Tramvay düğmeleri: o 
     if (b.disabled) return;
     b.disabled=true;
     notifyState();
-    pushReport("Bu cihazda bildirim deneniyor…");
+    pushReport("Bu cihazda bildirim deneniyor…", true);   // deneme 9 saniyeden uzun sürebilir; sonuç gelene kadar yazı kalsın
     try { pushReport(await testPush()); }
     finally { b.disabled=false; notifyState(); }
   });
@@ -392,6 +394,7 @@ export const PANEL_JS_CANLI = String.raw`  // Otobüs ve Tramvay düğmeleri: o 
 
   $("refresh").addEventListener("click", load);
   document.addEventListener("visibilitychange", function () { seen(); if (!document.hidden) { load(); live(); } });
+  window.addEventListener("offline", function () { online(false); });   // soket kopuşu geç fark eder; "Canlı" yazısı kalmasın
   window.addEventListener("online", function () { retryWait = 2000; load(); live(); });
   try { window.history.replaceState({ v: "chat" }, ""); } catch (e) {}
   // Jarvis'in ortasındaki saat: dakika değişince parçacıklar yeni rakama akar (saniye yayını tuval kendisi çizer)

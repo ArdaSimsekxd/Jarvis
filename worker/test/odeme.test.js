@@ -348,3 +348,14 @@ test("ödeme listesi: sıradaki vade başka yıldaysa yıl da yazılır, aynı y
   assert.equal(await row(at(2026, 12, 5), pay(28, [])), "sıradaki 28.12");
   assert.equal(await row(at(2026, 12, 5), pay(1, [])), "⚠️ 01.12 ödenmedi");
 });
+
+test("düzenli ödeme cümleleri: ekleme, kayıtlı ödemeyi kapatma; olumsuz ve bilinmeyen null", async () => {
+  const { odemeRequest } = await import("../src/odeme.js");
+  const kv = { get: async () => JSON.stringify({ next: 3, items: [{ id: 1, ad: "yurt", kat: "yurt", kurus: 620000, gun: 5, paid: [] }, { id: 2, ad: "internet", kat: "internet", kurus: 30000, gun: 9, paid: [] }] }) };
+  const cases = {
+    "her ayin 5inde 6200 lira yurt kirasi var ekle": "ekle yurt 6200 5", "ayın 31inde 189 tl müzik aboneliği var eğlence kategorisine yaz": "ekle müzik 189 31 eğlence",
+    "yurt kirasini odedim bu ay": "odedim 1", "bu ay odenmemis faturam ya da düzenli odemem var mi": "",
+    "internet faturasini daha odemedim odedim yazma sakın": null, "su faturasını ödedim": null, "yurt kirasını ödedim mi?": null,
+  };
+  for (const [text, args] of Object.entries(cases)) assert.equal(await odemeRequest(text, async () => JSON.parse(await kv.get())), args, text);
+});

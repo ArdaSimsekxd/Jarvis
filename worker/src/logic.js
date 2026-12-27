@@ -72,6 +72,10 @@ export function trToMs(y, m, d, hh = 0, mm = 0) {
 
 const two = (n) => String(n).padStart(2, "0");
 
+// Kaydı değiştirecek yol, okuyamadığı kaydı boş sayıp üstüne yazmasın: strict yükleyiciler bunu fırlatır.
+export class ReadFail extends Error {}
+export const READ_FAIL = "Kaydı şu an okuyamadım; hiçbir şeyi değiştirmedim. Biraz sonra yeniden dener misin?";
+
 export function dateKey(ms) {
   const p = trParts(ms);
   return `${p.y}-${two(p.m)}-${two(p.d)}`;

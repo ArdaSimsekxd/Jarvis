@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cmdGunum, cmdSimdi, nowQuestion, studyWindow } from "../src/gunum.js";
+import { cmdGunum, cmdSimdi, hourQuestion, lessonQuestion, nowQuestion, studyWindow } from "../src/gunum.js";
 import { worldReader } from "../src/dunya.js";
 import { handleMessage } from "../src/index.js";
 import { trToMs } from "../src/logic.js";
@@ -267,4 +267,45 @@ test("günüm: tarih ve saatli 'açıklandı' sınav duyurusu geri sayımda ve �
     "💡 09:00–09:45 · FIZ vize tarihi açıklandı: 01.01 10:00 için çalışabilirsin.",
   ].join("\n"));
   assert.match(await cmdSimdi("", c), /🎓 FIZ vize tarihi açıklandı: 01\.01 10:00 · yarın 10:00\n💡 <b>09:00–09:45<\/b> arası bu sınava çalışabilirsin\./);
+});
+
+test("saat sorusu: sabah 4, geçmiş saat yarına, gece yarısı günün sonu", () => {
+  const now = trToMs(2026, 12, 28, 10, 30), ask = (q, t = now) => hourQuestion(q, t)?.at ?? null;
+  assert.equal(ask("sabah 4te ne var"), trToMs(2026, 12, 29, 4));
+  assert.equal(ask("Sabah 4'te ne olacak?", trToMs(2026, 12, 28, 2)), trToMs(2026, 12, 28, 4));
+  assert.equal(ask("4te ne var"), trToMs(2026, 12, 28, 16));
+  assert.equal(ask("akşam 8 de ne var"), trToMs(2026, 12, 28, 20));
+  assert.equal(ask("yarın 15:30'da dersim var mı"), trToMs(2026, 12, 29, 15, 30));
+  assert.equal(ask("gece yarısı ne var", trToMs(2026, 12, 31, 23)), trToMs(2027, 1, 1));
+  assert.equal(ask("Yarın 07:30'da dersim var mı?"), trToMs(2026, 12, 29, 7, 30));
+  assert.equal(ask("Yarın 9’da dersim var mı?"), trToMs(2026, 12, 29, 9));
+  assert.equal(ask("akşam 12'de ne var"), trToMs(2026, 12, 29));
+  assert.equal(ask("bugün gece 1'de ne var"), trToMs(2026, 12, 29, 1));
+  assert.equal(ask("bugün gece 7'de ne var"), trToMs(2026, 12, 28, 19));
+  assert.equal(ask("yarın gece 1'de ne var"), trToMs(2026, 12, 30, 1));
+  assert.equal(ask("gece 00:30'da ne var", trToMs(2026, 12, 28, 0, 10)), trToMs(2026, 12, 28, 0, 30));
+  assert.equal(ask("bugün gece 3te ne var", trToMs(2026, 12, 28, 0, 10)), trToMs(2026, 12, 28, 3));
+  for (const q of ["3 kişi ne var", "25te ne var", "sabah 4te ne var hatırlat", "sabah 4'te kalktım"]) assert.equal(ask(q), null, q);
+});
+
+test("saat sorusu: o saatteki kayıt, sonraki kayıt ve gece yarısından önceki teslim, modele sorulmadan", async () => {
+  const sent = [], ctx = { ...make(), send: async t => sent.push(t), ai: { chat: assert.fail } };
+  ctx.homework = async () => [{ due: at(23, 59), course: "EE", name: "Rapor" }];
+  for (const text of ["saat 14:30'da ne var", "akşam 8de ne var", "gece yarısı ne var", "gece 00:10'da ne var"]) await handleMessage({ chat: { id: 4 }, text }, ctx);
+  assert.match(sent[0], /14:00–15:00 · 📚 EE/);
+  assert.match(sent[1], /Kayıtlı bir şey yok\.\nSonra 23:59 · 📝 Teslim/);
+  assert.match(sent[3], /23:59 · 📝 Teslim/);
+  assert.match(sent[2], /23:59 · 📝 Teslim[^]*00:00 · ⏰ Yılbaşı/);
+});
+
+test("şimdi sorusu günlük yazımı da anlar", () => {
+  assert.equal(nowQuestion("simdi 30 dakikam var ne yapiyim"), "30");
+  assert.equal(nowQuestion("bi 5 dakka bosum simdi ne yapayim"), "5");
+});
+
+test("ders listesi sorusu programdan cevaplanır, daha dar sorular modele kalır", () => {
+  assert.equal(lessonQuestion("Bugün hangi derslerim vardı?"), "bugun");
+  assert.equal(lessonQuestion("yarın derslerim ne"), "yarin");
+  assert.equal(lessonQuestion("hangi derslerim var"), "");
+  for (const q of ["yarın derslerim ne bide yemekhanede ne var", "hangi derslerim zor", "derslerim nasıl gidiyor"]) assert.equal(lessonQuestion(q), null, q);
 });

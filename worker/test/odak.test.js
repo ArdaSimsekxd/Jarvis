@@ -143,3 +143,10 @@ test("yedek: odak geçmişi girer, açık oturum girmez; geri yüklemede açık 
   assert.match(parseBackup(JSON.stringify({ surum: 1, veriler: { odak_oturumlari: { gecmis: [{ gun: "x" }] } } })).error, /Odak oturumları/);
   assert.match(parseBackup(JSON.stringify({ surum: 1, veriler: { odak_oturumlari: { aktif: {}, gecmis: [] } } })).error, /Odak oturumları/);
 });
+
+test("odak: günlük yazım", async () => {
+  const { odakRequest } = await import("../src/odak.js");
+  const cases = { "45 dk CS212 calisicam odak modunu ac": "45 CS212", "2 dakika odak ac": "basla 2", "odak oturumumda kac dakikam kaldi": "durum", "Odakta kaç dakika kaldı?": "durum",
+    "odagi iptal et kayda gecmesin": "iptal", "odak modunu ac": "basla", "odak acma sakin": null };
+  for (const [text, args] of Object.entries(cases)) assert.equal(odakRequest(text), args, text);
+});

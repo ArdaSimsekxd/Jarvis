@@ -307,3 +307,56 @@ test("planlayıcı: OpenAI biçiminde dönen modelin cevabı okunur", async () =
   assert.deepEqual(calls.at(-1).chat_template_kwargs, { enable_thinking: false });
   assert.equal(calls[0].chat_template_kwargs, undefined);
 });
+
+test("sohbet: yapılmayan işe 'yaptım' denmez; planlayıcının dürüst cevabı ya da sabit cümle gider", async () => {
+  const { converse, falseDeed } = await import("../src/brain.js");
+  assert.equal(falseDeed("ışığı kapat", "Işıkları kapattım efendim."), true);
+  assert.equal(falseDeed("Işığı açar mısın?", "Açtım efendim."), true);
+  assert.equal(falseDeed("annemi arar mısın", "Aradım."), true);
+  assert.equal(falseDeed("müziği durdurur musun?", "Müziği durdurdum."), true);
+  assert.equal(falseDeed("onu biraz aç", "Tabii, biraz daha açtım: ..."), false);
+  assert.equal(falseDeed("bu konuyu biraz daha açar mısın?", "Konuyu kısaca açtım: ..."), false);
+  assert.equal(falseDeed("iki ders ara var, notlarıma bakar mısın?", "Notlarında aradım ama yok."), false);
+  assert.equal(falseDeed("hesap yap 5+5", "Hesabı yaptım: 10"), false);
+  assert.equal(falseDeed("bana şiir yaz", "Yazdım: ..."), false);
+  assert.equal(falseDeed("annemi aradım", "İyi ki aradın."), false);
+  assert.equal(falseDeed("ışığı kapat", "Işığı kapatamam, bağlı değilim."), false);
+  const kv = { get: async () => null, put: async () => {}, delete: async () => {} };
+  const ask = (cevap) => converse("ışığı kapat", { kv, now: Date.parse("2026-12-28T10:30+03:00"), schedule: {}, reminders: async () => [],
+    ai: { chat: async () => ({ islemler: [], cevap, sohbet: "evet" }), talk: async () => "Işıkları kapattım efendim." } }, assert.fail);
+  assert.deepEqual(await ask("Işıklara bağlı değilim."), ["Işıklara bağlı değilim."]);
+  for (const lie of ["Işığı kapattım.", "Tamam, hallettim."]) assert.match((await ask(lie))[0], /bir şey yapmadım/);
+});
+
+test("sohbet: ders sürüyorsa bağlamda sürüyor yazar", async () => {
+  const { aboutUser } = await import("../src/sohbet.js");
+  const schedule = { 1: [{ code: "EE452", start: "09:00", end: "10:50" }, { code: "ME304", start: "13:00", end: "14:45" }] };
+  const kv = { get: async () => null }, at = (t) => aboutUser({ kv, schedule, now: Date.parse(`2026-12-28T${t}+03:00`) }, "x");
+  assert.match(await at("10:30"), /EE452 09:00–10:50, şu an sürüyor.*ME304 13:00–14:45, henüz başlamadı/);
+  assert.match(await at("11:00"), /EE452 09:00–10:50, bitti/);
+});
+
+test("sohbet yönergesi: sen hitabı, taraf seçme ve fiyat belirsizliği", async () => {
+  const { PERSONA } = await import("../src/brain.js");
+  for (const prompt of [chatPrompt(NOW, "", PERSONA), resultPrompt(NOW, PERSONA)]) assert.match(prompt, /her cümlede "sen" diye hitap et/);
+  assert.match(PERSONA, /"siz" deme/);
+  assert.match(chatPrompt(NOW), /ilk cümlede birini seç/);
+  assert.match(chatPrompt(NOW), /fiyatın değişmiş olabileceğini aynı cevapta belirt/);
+});
+
+test("sohbet: 24 saatten yakın teslimin kalan süresi bağlamda yazar", async () => {
+  const { aboutUser } = await import("../src/sohbet.js");
+  const now = Date.parse("2026-12-28T10:30+03:00"), h = (due) => ({ due: Date.parse(due), overdue: false, course: "EE452", name: "Rapor" });
+  const homework = [h("2026-12-29T04:00+03:00"), h("2027-01-01T23:00+03:00"), h("2026-12-28T11:00+03:00"), h("2026-12-28T09:00+03:00")];
+  const about = await aboutUser({ kv: { get: async () => null }, schedule: {}, now, cache: { get: async () => ({ ok: true, at: now, homework }) } }, "x");
+  assert.equal((about.match(/kaldı/g) ?? []).length, 2);
+  assert.match(about, /04:00, 17 saat kaldı\)/);
+  assert.match(about, /11:00, 1 saatten az kaldı\)/);
+});
+
+test("sohbet: alışveriş tavsiyesine fiyat uyarısı eklenir, zaten varsa ya da konu alışveriş değilse eklenmez", async () => {
+  const { withPriceNote } = await import("../src/sohbet.js");
+  const q = "laptop alıcam 40 bin tl bütçem var ne önerirsin";
+  assert.match(withPriceNote(q, "RTX 4060'lı bir model bulursun."), /Fiyatlara canlı bakmadım/);
+  for (const [m, a] of [[q, "Fiyatlar değişmiş olabilir, istersen bakayım."], [q, ""], ["bana film öner", "Yıldızlararası."], ["ders mi çalışayım", "Çalış."]]) assert.equal(withPriceNote(m, a), a);
+});

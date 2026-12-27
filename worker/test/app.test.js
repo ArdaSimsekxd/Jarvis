@@ -344,11 +344,10 @@ test("Canvas bildirimleri panele geçer: sohbete Jarvis'in satırı olarak yazı
   assert.equal(await relayInbox({ PC, KV: kv }, push, NOW + 600000), 1);
   assert.deepEqual(pushed.at(-1), "📢 Duyuru");
 
-  // 15 dakikadan eski kuyruk, bozuk kuyruk ve kapalı panel PcHub'ı hiç çağırmaz
+  // 15 dakikadan eski kuyruk, bozuk kuyruk PcHub'ı hiç çağırmaz
   const before = hubCalls;
   assert.equal(await relayInbox({ PC, KV: kv }, push, NOW + 3600000), 0);
   assert.equal(await relayInbox({ PC, KV: fakeKv({ "panel:inbox": "{bozuk" }) }, push, NOW), 0);
-  assert.equal(await relayInbox({ PC, KV: kv, PANEL: "kapali" }, push, NOW + 600000), 0);
   assert.equal(await relayInbox({ KV: kv }, push, NOW + 600000), 0);
   assert.equal(hubCalls, before);
 });

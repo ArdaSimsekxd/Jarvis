@@ -1,7 +1,7 @@
 // Anı defteri: her güne bir fotoğraf ve kısa bir not. Panelde sayfaları çevrilen bir defter gibi açılır;
 // Telegram'da /ani <gün> o günün fotoğrafını gönderir.
 // Fotoğraflar küçültülmüş JPEG olarak KV'de durur (günde 1 yazma); hiçbir yere loglanmaz.
-import { dateKey, esc, trParts, trToMs } from "./logic.js";
+import { ReadFail, dateKey, esc, trParts, trToMs } from "./logic.js";
 
 export const ANI_KEY = "ani";                     // { days: { "2026-11-22": { cap, at, v } } }
 export const imgKey = (day) => `ani:img:${day}`;
@@ -40,13 +40,15 @@ export function dayTitle(day) {
   return `${d} ${MONTHS[m - 1]} ${y}`;
 }
 
-export async function loadAni(kv) {
+export async function loadAni(kv, strict = false) {
   try {
     const data = JSON.parse((await kv.get(ANI_KEY)) ?? "null");
-    return data && typeof data.days === "object" && data.days ? data : { days: {} };
-  } catch {
-    return { days: {} };
+    if (data && typeof data.days === "object" && data.days) return data;
+    if (strict && data !== null) throw new Error("anı kaydı bozuk");
+  } catch (err) {
+    if (strict) throw new ReadFail(err?.message);
   }
+  return { days: {} };
 }
 
 const saveIndex = (kv, index) => kv.put(ANI_KEY, JSON.stringify(index));
@@ -56,7 +58,7 @@ export async function saveAni(kv, day, bytes, caption, nowMs) {
   if (!validDay(day, nowMs)) return { error: "Bu tarih olmaz (gelecekteki bir güne anı eklenemez)." };
   if (!bytes?.length || !isJpeg(bytes)) return { error: "Fotoğraf okunamadı." };
   if (bytes.length > MAX_ANI_BYTES) return { error: "Fotoğraf çok büyük." };
-  const index = await loadAni(kv);
+  const index = await loadAni(kv, true);
   const replaced = Boolean(index.days[day]);
   await kv.put(imgKey(day), bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
   index.days[day] = { cap: cleanCaption(caption), at: nowMs, v: nowMs.toString(36) };
@@ -66,7 +68,7 @@ export async function saveAni(kv, day, bytes, caption, nowMs) {
 
 // Yalnızca notu değiştirir (fotoğraf aynı kalır)
 export async function setCaption(kv, day, caption) {
-  const index = await loadAni(kv);
+  const index = await loadAni(kv, true);
   if (!index.days[day]) return false;
   index.days[day].cap = cleanCaption(caption);
   await saveIndex(kv, index);
@@ -74,7 +76,7 @@ export async function setCaption(kv, day, caption) {
 }
 
 export async function dropAni(kv, day) {
-  const index = await loadAni(kv);
+  const index = await loadAni(kv, true);
   if (!index.days[day]) return false;
   delete index.days[day];
   await kv.delete(imgKey(day));

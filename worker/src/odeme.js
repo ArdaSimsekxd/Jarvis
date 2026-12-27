@@ -1,7 +1,7 @@
 // Düzenli ödemeler: kira, fatura, abonelik. Her ay aynı gün; ay o günü içermiyorsa (31 Şubat) ayın son günü.
 // Bir gün önce hatırlatır, o gün 19:00'dan sonra hâlâ ödenmediyse "ödedin mi?" diye sorar; "ödedim" harcamaya yazar.
 // Kayıt tek KV anahtarında (yedeğe girer); hatırlatma işaretleri ayrı, kısa ömürlü anahtarlarda. Yapay zekâ yok, tutar loglanmaz.
-import { PENDING_KEY, dateKey, esc, isQuiet, plain, trParts, trToMs } from "./logic.js";
+import { ReadFail, PENDING_KEY, dateKey, esc, isQuiet, plain, stems, trParts, trToMs } from "./logic.js";
 import { CAT_WORD, HARCAMA_PREFIX, addSpending, budgetPressure, budgetView, fmtTl, loadBudget, loadMonth, monthKey, parseAmount, pressureText } from "./harcama.js";
 
 export const ODEME_KEY = "odeme";                 // { next, items: [{ id, ad, kurus, kat, gun, paid: ["YYYY-AA"], bas?, harc?: { "YYYY-AA": "YYYY-AA:<harcama id>" } }] }
@@ -44,7 +44,7 @@ export function dueKey(item, ym) {
 // Ödeme cümleyle ya da /harcama ile zaten yazıldıysa (aynı tutar, kategori ya da ad) ikinci kez yazılmaz, sorulmaz
 const spent = (s, x) => s.items.some((i) => i.kurus === x.kurus && (i.cat === x.kat || i.cat === x.ad));
 async function spentIn(kv, x, months) {
-  for (const ym of new Set(months)) if (spent(await loadMonth(kv, `${HARCAMA_PREFIX}${ym}`), x)) return true;
+  for (const ym of new Set(months)) if (spent(await loadMonth(kv, `${HARCAMA_PREFIX}${ym}`, true), x)) return true;
   return false;
 }
 
@@ -71,7 +71,7 @@ export async function duePayments(kv, nowMs, days, keep = null, strict = false) 
   return out.sort((a, b) => a.day.localeCompare(b.day) || a.id - b.id);
 }
 
-export async function loadPayments(kv) {
+export async function loadPayments(kv, strict = false) {
   try {
     const s = JSON.parse((await kv.get(ODEME_KEY)) ?? "null");
     if (s && Array.isArray(s.items)) {
@@ -79,7 +79,10 @@ export async function loadPayments(kv) {
         .map((x) => ({ ...x, paid: Array.isArray(x.paid) ? x.paid : [] }));
       return { next: Number(s.next) || items.length + 1, items };
     }
-  } catch { /* bozuk: boş başla */ }
+    if (strict && s !== null) throw new Error("ödeme kaydı bozuk");
+  } catch (err) {
+    if (strict) throw new ReadFail(err?.message);
+  }
   return { next: 1, items: [] };
 }
 const save = (kv, s) => kv.put(ODEME_KEY, JSON.stringify(s));
@@ -102,7 +105,7 @@ function listText(s, nowMs) {
 export async function cmdOdeme(args, ctx) {
   const words = String(args ?? "").trim().split(/\s+/).filter(Boolean);
   const first = plain(words[0] ?? "");
-  const s = await loadPayments(ctx.kv);
+  const s = await loadPayments(ctx.kv, true);
   if (!first) return listText(s, ctx.now);
   if (["yardim", "help", "?"].includes(first)) return ODEME_HELP;
 
@@ -167,8 +170,25 @@ export async function cmdOdeme(args, ctx) {
 
 // /harcama sil ya da panelden silinen harcama bir ödemenin kaydıysa o ayın ödendi işareti kalkar.
 // Yalnız silmede bir KV okuması; eşleşme yoksa yazmaz. İşareti kalkan ödemelerin adlarını döndürür.
+// Düzenli ödeme cümleleri -> /odeme argümanı ya da null. "Ödedim" yalnız kayıtlı tek bir ödemeye uyarsa işlenir.
+export async function odemeRequest(text, load) {   // load: kayıtlı ödemeleri okur
+  const raw = String(text ?? "").trim().replace(/[.!?]+$/, "").replace(/\s+/g, " ").replace(/^jarvis[, ]+/i, ""), s = plain(raw);
+  if (/^(?:bu ay )?(?:odenmemis|odemedigim) (?:faturam|odemem|duzenli odemem)(?: ya da (?:duzenli odemem|faturam))? (?:var mi|neler)$|^duzenli odemelerim(?:i goster| neler)?$/.test(s)) return "";
+  if (String(text).includes("?")) return null;
+  const add = /^(?:her )?ayin (\d{1,2})(?:'?(?:s?[iu]nde|unde|inde|nde))? (\d[\d.,]*) ?(?:tl|lira) (\p{L}+)(?: (?:kirasi|faturasi|aboneligi|taksiti|odemesi|aidati|kira|fatura|abonelik))?(?: var)?(?:,? (\p{L}+) kategorisine)?(?:,? (?:ekle|yaz|kaydet))$/u.exec(s);
+  if (add) {
+    const own = (w) => raw.split(" ").find((x) => plain(x) === w)?.toLocaleLowerCase("tr") ?? w;
+    return `ekle ${own(add[3])} ${add[2]} ${add[1]}${add[4] ? ` ${own(add[4])}` : ""}`;
+  }
+  const paid = /^(?:bu ay(?:ki)? )?(\p{L}+)(?: (?:kirasini|faturasini|aboneligini|taksitini|odemesini|aidatini))?(?: bu ay)? odedim(?: bu ay)?$/u.exec(s);
+  if (!paid) return null;
+  const { items } = await load();
+  const hit = items.filter((x) => [plain(x.ad), ...stems(plain(x.ad))].includes(paid[1]) || stems(paid[1]).includes(plain(x.ad)));
+  return hit.length === 1 ? `odedim ${hit[0].id}` : null;
+}
+
 export async function unlinkPayment(kv, month, id) {
-  const s = await loadPayments(kv), ref = `${month}:${id}`, names = [];
+  const s = await loadPayments(kv, true), ref = `${month}:${id}`, names = [];
   for (const x of s.items) {
     for (const [ym, r] of Object.entries(x.harc ?? {})) {
       if (r !== ref) continue;

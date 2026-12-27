@@ -1,7 +1,7 @@
 // Jarvis'in hafızası (ikinci beyin): kullanıcının kaydettiği notlar, bağlantılar ve fotoğraflar.
 // Hepsi tek bir KV kaydında durur; böylece arama için liste işlemi (günde 1.000 sınırlı) harcanmaz.
 // Fotoğrafın kendisi Telegram'da kalır, burada yalnızca Telegram'ın verdiği kimlik ve fotoğrafın yazıya dökülmüş hâli tutulur.
-import { esc, fmtDateTime, fmtDateTimeFrom, plain } from "./logic.js";
+import { ReadFail, esc, fmtDateTime, fmtDateTimeFrom, plain } from "./logic.js";
 import { anlamAra, anlamUnut, kayitlar } from "./anlam.js";
 import { loadItems } from "./aklimda.js";
 import { dayTitle, loadAni } from "./ani.js";
@@ -27,11 +27,14 @@ const STOP = new Set([
 
 export const ICONS = { not: "📝", link: "🔗", foto: "📸", tarih: "📅" };
 
-export async function loadMemory(kv) {
+export async function loadMemory(kv, strict = false) {
   try {
     const data = JSON.parse(await kv.get(MEMORY_KEY));
     if (data && Array.isArray(data.notes)) return { notes: data.notes.filter((n) => n && Number.isInteger(n.id)) };
-  } catch { /* boş ya da bozuk: yeni hafıza */ }
+    if (strict && data !== null) throw new Error("hafıza kaydı bozuk");
+  } catch (err) {
+    if (strict) throw new ReadFail(err?.message);
+  }
   return { notes: [] };
 }
 
@@ -59,7 +62,11 @@ export function makeNote(fields, nowMs) {
 export async function addNotes(kv, notes, { careful = false, wait = sleep } = {}) {
   let saved = notes.map(() => null);
   for (let attempt = 0; attempt < 4; attempt += 1) {
-    const mem = await loadMemory(kv);
+    let mem;
+    try { mem = await loadMemory(kv, true); } catch (err) {
+      if (saved.some(Boolean)) return saved.filter(Boolean);   // yazıldı, yalnız denetlenemedi
+      throw err;
+    }
     saved = saved.map((s) => s && (mem.notes.find((n) => n.id === s.id && n.at === s.at && n.text === s.text) ?? null));
     if (attempt > 0 && saved.every(Boolean)) return saved;
     const missing = saved.filter((s) => !s).length;
@@ -86,7 +93,7 @@ export async function addNote(kv, note, options) {
 }
 
 export async function removeNote(kv, id) {
-  const mem = await loadMemory(kv);
+  const mem = await loadMemory(kv, true);
   const gone = mem.notes.find((n) => n.id === id);
   if (!gone) return null;
   await kv.put(MEMORY_KEY, JSON.stringify({ notes: mem.notes.filter((n) => n.id !== id) }));
@@ -208,7 +215,7 @@ export async function cmdNot(args, ctx) {
 // "/hafiza" komutu
 export async function cmdHafiza(args, ctx) {
   const s = String(args ?? "").trim();
-  const mem = await loadMemory(ctx.kv);
+  const mem = await loadMemory(ctx.kv, true);
   if (["yardim", "help"].includes(plain(s))) return MEMORY_USAGE;
 
   const del = /^sil\s+#?(\d+)$/i.exec(s);

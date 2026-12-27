@@ -108,10 +108,10 @@ export const PANEL_JS_UYANDIRMA = String.raw`  // ---------- uyandırma sözü: 
   function micState(t) { $("micState").textContent = t || ""; }
   // Menüden yapılan işlerin sonucu (bildirimler, telefonumu bul): yazma çubuğunun üstünde kısa bir süre görünür
   var noteTimer = null;
-  function note(t) {
+  function note(t, keep) {
     micState(t);
     clearTimeout(noteTimer);
-    noteTimer = setTimeout(function () { if ($("micState").textContent === t) micState(""); }, 9000);
+    if (!keep) noteTimer = setTimeout(function () { if ($("micState").textContent === t) micState(""); }, 9000);
   }
   // Kısık kaydı yükselten çarpan: Whisper'ın sessizlik süzgeci kısık sözü "boş" sayıp atıyor. Tek bir tıkırtı ölçüyü bozmasın
   // diye tepe yerine örneklerin en yüksek binde birine bakılır. Sesi hiç kısmaz.

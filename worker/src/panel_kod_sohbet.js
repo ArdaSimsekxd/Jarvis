@@ -180,6 +180,16 @@ ${BUS_CARD}
   // değişir, parçacıkları eski yerinden yenisine uçup orada yeniden birleşir (core.move); hale ve durum yazısı o sırada gizlenir.
   // Geçtiği sütundaki göstergeler parçacıklara dağılır, ortaya dönünce ayrıldığı sütundakiler yeniden toplanır (CSS'te data-side ile)
   var moveTimer = null;
+  // Bölüm, sohbet ya da pencere kapanınca odak gizlenen yerde kalır ve kaybolur: ana ekranda son basılan düğmeye biz geri veririz
+  var homeFocus = null;
+  $("home").addEventListener("focusin", function (ev) { homeFocus = ev.target; });
+  function focusHome() {
+    setTimeout(function () {
+      var a = document.activeElement;
+      if (!homeFocus || view !== "chat" || document.querySelector("dialog[open]")) return;
+      if (a === document.body || a.closest("#sheet, #chatlog, #logClose")) homeFocus.focus({ preventScroll: true });
+    }, 300);
+  }
   function park(side) {
     var b = document.body, was = b.getAttribute("data-side") || "";
     if (side === was) return;
@@ -193,6 +203,7 @@ ${BUS_CARD}
     var quickBits = function () { return document.querySelectorAll("#welcomeCard, .quickActions .mini"); };
     if (!was) Array.prototype.forEach.call(quickBits(), function (x) { core.unmake(x.getBoundingClientRect(), 14); });
     else if (!side) setTimeout(function () { if (b.hasAttribute("data-side")) return; Array.prototype.forEach.call(quickBits(), function (x) { core.make(x.getBoundingClientRect(), 0, true); }); }, 280);
+    if (!side) focusHome();
     $("hero").style.setProperty("--hs", String(hs));
     if (side) b.setAttribute("data-side", side); else b.removeAttribute("data-side");
     b.classList.add("jmove");
@@ -351,7 +362,7 @@ ${BUS_CARD}
     }
     Array.prototype.forEach.call(document.querySelectorAll(".cell[data-go]"), function (c) { c.classList.toggle("on", c.getAttribute("data-go") === v); });
     if ($("sys").open) $("sys").open = false;
-    if (v === "chat") { maybeWelcome(); $("back").classList.remove("unread"); keepBottom(); core.wake(); }
+    if (v === "chat") { focusHome(); maybeWelcome(); $("back").classList.remove("unread"); keepBottom(); core.wake(); }
     else if (v === "log") { document.querySelector(".field").classList.remove("unread"); stick = true; keepBottom(); }
     else $("sheet").scrollTop = 0;
     if (push) {

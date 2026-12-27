@@ -3,7 +3,7 @@
 // Aynı mesajda, günlerdir Aklımda'da bekleyen işleri de bir kez hatırlatır. Sorulan takip listeden düşer.
 import { muted } from "./rehber.js";
 import { loadItems } from "./aklimda.js";
-import { WEEKDAYS, dateKey, esc, listNumber, plain, trParts, trToMs } from "./logic.js";
+import { ReadFail, WEEKDAYS, dateKey, esc, listNumber, plain, trParts, trToMs } from "./logic.js";
 
 export const TAKIP_KEY = "takip";
 export const TAKIP_HOUR = 19;            // akşam turu: bu saatten sonraki ilk turda (gece yarısına kadar)
@@ -21,13 +21,16 @@ const clean = (s) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, MAX_QU
 const dayStart = (ms) => { const p = trParts(ms); return trToMs(p.y, p.m, p.d); };
 
 // Durum: { off, day (en son akşam turunun günü), items: [{ id, q, at, said }], nudged: { <Aklımda kimliği>: ms } }
-export async function loadTakip(kv) {
+export async function loadTakip(kv, strict = false) {
   try {
     const s = JSON.parse((await kv.get(TAKIP_KEY)) ?? "null");
-    if (s && typeof s === "object") {
+    if (s && typeof s === "object" && !Array.isArray(s)) {
       return { off: Boolean(s.off), day: s.day ?? "", items: Array.isArray(s.items) ? s.items : [], nudged: s.nudged && typeof s.nudged === "object" ? s.nudged : {} };
     }
-  } catch { /* bozuk kayıt: boş başla */ }
+    if (strict && s !== null) throw new Error("takip kaydı bozuk");
+  } catch (err) {
+    if (strict) throw new ReadFail(err?.message);
+  }
   return { off: false, day: "", items: [], nudged: {} };
 }
 const saveTakip = (kv, s) => kv.put(TAKIP_KEY, JSON.stringify(s));
@@ -62,7 +65,7 @@ function parseIsoDay(value) {
 export async function addFollowup(kv, { question, day }, nowMs) {
   const q = clean(question);
   if (q.length < 4) return null;
-  const s = await loadTakip(kv);
+  const s = await loadTakip(kv, true);
   if (s.off) return null;
   const today = dayStart(nowMs);
   const target = Math.min(Math.max(parseIsoDay(day) ?? today + DAY, today), today + MAX_AHEAD_DAYS * DAY);
@@ -90,7 +93,7 @@ export function followupText(due, stale, nowMs) {
 // remember: gönderilen mesajı sohbet geçmişine yazar (kullanıcı "attım" diye cevap verince ne sorulduğu bilinsin).
 export async function sendFollowups(ctx, remember = null) {
   if (trParts(ctx.now).hh < TAKIP_HOUR) return null;
-  const s = await loadTakip(ctx.kv);
+  const s = await loadTakip(ctx.kv, true);
   const today = dateKey(ctx.now);
   if (s.off || s.day === today) return null;
   const due = s.items.filter((x) => x.at <= ctx.now);
@@ -116,7 +119,7 @@ export async function sendFollowups(ctx, remember = null) {
 // "/takip" komutu: takip edilen planlar; sil, kapat, aç
 export async function cmdTakip(args, ctx) {
   const a = plain(args);
-  const s = await loadTakip(ctx.kv);
+  const s = await loadTakip(ctx.kv, true);
   if (["kapat", "kapa", "durdur"].includes(a)) {
     await saveTakip(ctx.kv, { ...s, off: true });
     return "Takibi kapattım: söylediğin planları sormayacağım, Aklımda'da bekleyenleri de hatırlatmayacağım. Açmak için: <code>/takip ac</code>";

@@ -171,11 +171,15 @@ export function weekFocus(s, dates) {
 // Doğal cümleler (yapay zekâ ve kota harcamadan): "50 dakika EE452 çalışıyorum", "odak modunu aç", "odağı bitir".
 // Yalnız bütün cümle eşleşir; soru ya da olumsuz cümle eşleşmez.
 export function odakRequest(text) {
-  const t = plain(text).replace(/[.!]+$/, "").replace(/\s+/g, " ").replace(/^jarvis[, ]+/, "");
+  const t = plain(text).replace(/[.!]+$/, "").replace(/\s+/g, " ").replace(/^jarvis[, ]+/, "").replace(/\bcalisicam\b/, "calisacagim").replace(/ odak modu(?:nu)? (?:ac|baslat)$/, (x, at, all) => (/calisacagim$/.test(all.slice(0, at)) ? "" : x));
+  if (/^odak(?: oturumumda| oturumunda|ta)? (?:kac dakikam|kac dakika|ne kadar) kaldi ?\??$/.test(t)) return "durum";
   if (/\?|\bmi\b|\bmu\b|madim|medim|mayacagim|meyecegim/.test(t)) return null;
   if (/^(?:odak(?: modu)?(?:nu|u|i|tan)?|odagi|calisma modu(?:nu)?) (?:bitir|kapat|durdur|sonlandir)$|^odaktan cik(?:iyorum)?$/.test(t)) return "bitir";
   if (/^(?:odak(?: modu)?(?:nu|u)?|odagi|calisma modu(?:nu)?) iptal(?: et)?$/.test(t)) return "iptal";
-  let m = t.match(/^(?:odak(?: modu)?(?:nu|u)?|odagi|calisma modu(?:nu)?) (?:ac|baslat)(?: (\d{1,3}) ?(?:dk|dakika))?$/);
+  if (/^(?:odagi|odak(?: modunu)?) iptal et,? kayda (?:gecmesin|gecirme)$/.test(t)) return "iptal";
+  let m = t.match(/^(\d{1,3}) ?(?:dk|dakika|dakikalik) odak(?: modu(?:nu)?)? (?:ac|baslat)$/);
+  if (m) return `basla ${m[1]}`;
+  m = t.match(/^(?:odak(?: modu)?(?:nu|u)?|odagi|calisma modu(?:nu)?) (?:ac|baslat)(?: (\d{1,3}) ?(?:dk|dakika))?$/);
   if (m) return `basla ${m[1] ?? ""}`.trim();
   m = t.match(/^(\d{1,3}) ?(?:dk|dakika)(?: boyunca)? (?:calisiyorum|calisacagim|odaklaniyorum|odaklanacagim)$/);
   if (m) return m[1];

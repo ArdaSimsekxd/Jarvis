@@ -8,6 +8,7 @@ import { SOHBET_OPS } from "./pc_is_sohbet.js";
 import { KAYIT_OPS } from "./pc_is_kayit.js";
 import { BILDIRIM_OPS, PUSH_SUBJECT } from "./pc_is_bildirim.js";
 import { CIHAZ_OPS, cleanCode } from "./pc_is_cihaz.js";
+import { SIRA_OPS } from "./pc_is_sira.js";
 import { TESLIM_OPS } from "./pc_is_teslim.js";
 import { ANLAM_OPS } from "./pc_is_anlam.js";
 import { DOSYA_OPS } from "./pc_is_dosya.js";
@@ -16,7 +17,7 @@ export { pairCode } from "./pc_is_cihaz.js";
 // PcHub.internal'ın işleri; aynı ad iki tabloda olursa modül yüklenirken hata verir.
 const VIS_FRESH_MS = 75 * 1000;   // panel görünür sayılması için son ping/vis bu kadar yeni olmalı (sayfa 30 sn'de bir ping atar)
 const OPS = {};
-for (const table of [SOHBET_OPS, KAYIT_OPS, BILDIRIM_OPS, CIHAZ_OPS, TESLIM_OPS, ANLAM_OPS, DOSYA_OPS]) {
+for (const table of [SOHBET_OPS, KAYIT_OPS, BILDIRIM_OPS, CIHAZ_OPS, TESLIM_OPS, ANLAM_OPS, DOSYA_OPS, SIRA_OPS]) {
   for (const [op, run] of Object.entries(table)) {
     if (Object.hasOwn(OPS, op)) throw new Error(`PcHub işi iki kez tanımlı: ${op}`);
     OPS[op] = run;

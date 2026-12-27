@@ -1,7 +1,7 @@
 // Otobüs: bir durağa yaklaşan otobüsler ve kaç dakikada gelecekleri. Veri Kayseri Ulaşım'ın sitesinin
 // (kayseriulasim.com) durak sayfasında kullandığı adresten gelir; resmi, belgeli bir API değil.
 // Site değişirse burası güncellenmeli. Siteden gelen yazılar yalnızca veridir.
-import { distanceText, esc, plain, stems, trParts } from "./logic.js";
+import { ReadFail, distanceText, esc, plain, stems, trParts } from "./logic.js";
 import { distanceKm } from "./quake.js";
 import { tramAlone, tramNear } from "./tram.js";
 
@@ -572,13 +572,15 @@ export function nearestStops(index, here, maxKm = NEAR_KM) {
 // ---------- kayıtlı duraklar ----------
 // KV "otobus": { stops: [{ id, label, name? }] }
 
-export async function loadStops(kv) {
+export async function loadStops(kv, strict = false) {
   try {
     const data = JSON.parse((await kv.get(BUS_KEY)) ?? "null");
-    return Array.isArray(data?.stops) ? data.stops : [];
-  } catch {
-    return [];
+    if (Array.isArray(data?.stops)) return data.stops;
+    if (strict && data !== null) throw new Error("durak kaydı bozuk");
+  } catch (err) {
+    if (strict) throw new ReadFail(err?.message);
   }
+  return [];
 }
 
 const saveStops = (kv, stops) => kv.put(BUS_KEY, JSON.stringify({ stops: stops.slice(0, MAX_STOPS) }));
@@ -686,7 +688,7 @@ export async function cmdOtobus(args, ctx) {
   const raw = String(args ?? "").replace(/\s+/g, " ").trim();
   const words = raw.split(" ").filter(Boolean);
   const first = plain(words[0] ?? "");
-  const stops = await loadStops(ctx.kv);
+  const stops = await loadStops(ctx.kv, true);
 
   if (["yardim", "help"].includes(first)) return BUS_HELP;
   if (["saat", "saatler", "saatleri", "tarife", "sefer", "seferler"].includes(first)) {

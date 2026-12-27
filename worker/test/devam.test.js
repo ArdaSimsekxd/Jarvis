@@ -246,3 +246,10 @@ test("devamsızlık notu: hesapta kullanılan hafta ve sınır yazılır, yalnı
   assert.equal(await note(), null);
   assert.match(await cmdDevamsizlik("", c), /\n\nKaydet: /);
 });
+
+test("devamsızlık: günlük yazım", async () => {
+  const { devamRequest } = await import("../src/devam.js");
+  const cases = { "devamsizliklarim ne durumda kac saat hakkim kaldi": "", "CS301 devamsizligim ne durumda girmedigim cok mu": "",
+    "dun EE204 dersine 2 saat girmedim yaz": "ee204 dun 2", "dun yazdigim EE204 devamsizligini sil girmistim aslinda": "ee204 sil dun", "EE204 devamsızlığımı sil": "ee204 sil", "EE204 dersine girmedim yazma": null };
+  for (const [text, args] of Object.entries(cases)) assert.equal(devamRequest(text), args, text);
+});

@@ -7,7 +7,7 @@ import { askJson, looseJson } from "./ai.js";
 import { PENDING_KEY, esc, fmtDateTime, plain } from "./logic.js";
 import { fitnessRequest, loadState } from "./fitness.js";
 import { loadMemory, matchNotes, nearData, nearLine, nearRecords, noteCaption, noteData, noteLine, pickNotes } from "./memory.js";
-import { chatAnswer, chatParts, ownTurns, speakResults } from "./sohbet.js";
+import { chatAnswer, withPriceNote, chatParts, ownTurns, speakResults } from "./sohbet.js";
 import { addFollowup } from "./takip.js";
 import { isQuotaError } from "./kota.js";
 import { noteProblem } from "./sorunlar.js";
@@ -95,6 +95,24 @@ function unsupportedClaim(message, answer, advice = false) {
   const claim = /\b(?:kurdum|kuruldu|kaydettim|kaydedildi|hatirlatacagim|hatirlatirim|uyaracagim|uyaririm|haber verecegim|hatirlatici ayarladim|sildim|silindi|ekledim|eklendi|ayarladim|ayarlandi|iptal ettim|iptal edildi|not aldim|randevu\w* aldim|rezervasyon\w* yaptim)\b/;
   return (advice || topic.test(plain(message))) && claim.test(plain(answer).replace(/[*_]/g, ""));
 }
+
+// Sohbet yolunda hiçbir iş çalışmaz: "ışığı kapat" isteğine "kapattım" diyen cevap yalandır. Emir ile aynı fiilin
+// "yaptım" hâli aranır; "yaz", "anlat", "hesap yap" gibi cevabın kendisiyle yerine gelen istekler listede yoktur.
+const DEEDS = { kapat: "kapattim", kapa: "kapattim", ac: "actim", yak: "yaktim", sondur: "sondurdum", gonder: "gonderdim", at: "attim", ara: "aradim", ode: "odedim", baslat: "baslattim", durdur: "durdurdum", cal: "caldim", kilitle: "kilitledim", calistir: "calistirdim", yukle: "yukledim", indir: "indirdim" };
+export function falseDeed(message, answer) {
+  const request = plain(message);
+  if (/\b(?:biraz|konu\w*|bunu|onu|detay\w*|ayrinti\w*)\b/.test(request)) return false;   // "onu biraz aç": açıkla
+  const asked = request.replace(/(?:\s+(?:ya|artik|lutfen|jarvis|hemen|simdi))*[^a-z]*$/, "").split(/[^a-z]+/).filter(Boolean), said = new Set(plain(answer).split(/[^a-z]+/));
+  // "kapat", "kapatsana", "kapatır mısın", "arar mısın"
+  // Emir cümlenin başında ya da sonundadır; ortadaki "ara", "at" başka sözdür ("iki ders ara var")
+  const end = asked.length - (/^m[iu]s[iu]n/.test(asked.at(-1) ?? "") ? 2 : 1);
+  return asked.some((w, i) => (i === 0 || i === end) && [w, w.replace(/sana$/, ""), ...(/^m[iu]s[iu]n/.test(asked[i + 1] ?? "") ? [w.replace(/[aeiu]?r$/, ""), w.replace(/r$/, "")] : [])]
+    .some((v) => Object.hasOwn(DEEDS, v) && said.has(DEEDS[v])));
+}
+const NOT_DONE = "Bunu yapabilecek bir bağlantım yok, o yüzden bir şey yapmadım.";
+
+// "Dün gece bana ne demiştin": eski konuşma sorusu; anı defteri değil
+const PAST_TALK = /\b(?:ne (?:demistin|dedin|soylemistin|soyledin|konusmustuk|konustuk|anlatmistin))\b/;
 
 // Danışma yolunun komut yürütücüsüne erişimi yoktur. /yeni bu bağlamı da temizler.
 export async function advise(ctx, request) {
@@ -203,6 +221,7 @@ export async function converse(input, ctx, run, { context = "", quiet = false, s
     return quiet ? [] : [AI_DOWN];
   }
 
+  if (PAST_TALK.test(plain(message)) && !/\b(?:ani|defter)/.test(plain(message))) plan.actions = plan.actions.filter((a) => a.ad !== "ani_defteri");
   const leakedReply = plan.reply;
   const leaked = guardLeak(plan);
   if (leaked) await noteProblem(ctx, { kind: "leak", msg: message, reply: leakedReply, detail: leaked });
@@ -279,11 +298,16 @@ export async function converse(input, ctx, run, { context = "", quiet = false, s
     if (quiet && !plan.reply && !plan.chat) return [];
     // İş yoksa cevabı her zaman sohbet modeli, Jarvis'in ağzından yazar; planlayıcının kısa cevabı (sohbet değilse,
     // ör. eksik bilgiyi soran bir soru) ona taslak olur. Sohbet modeli cevap veremezse aşağıda o kısa cevap gider.
-    const answer = await chatAnswer(ctx, {
+    const answer = withPriceNote(message, await chatAnswer(ctx, {
       message, content, history, persona: persona ? PERSONA : "", started, draft: plan.chat ? "" : plan.reply,
-    });
+    }));
     if (unsupportedClaim(message, answer || plan.reply)) {
       return ["Bu mesajla işlem yapmadım. İstediğin işlemi ve ayrıntılarını tekrar yazar mısın?"];
+    }
+    if (answer && falseDeed(message, answer)) {
+      const honest = plan.reply && !falseDeed(message, plan.reply) && !/\b(?:hallettim|yaptim|tamamlandi|tamamladim|oldu)\b/.test(plain(plan.reply)) ? plan.reply : NOT_DONE;
+      await remember(ctx, history, message, honest);
+      return withNote([esc(honest)]);
     }
     if (answer) {
       // Fotoğraftaki yazıya dayanan cevap geçmişe girmez (aşağıdaki kuralla aynı nedenle)

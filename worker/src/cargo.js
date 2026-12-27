@@ -1,7 +1,7 @@
 // Kargo takibi. Anahtarsız (varsayılan): numaralar saklanır, firmanın takip sayfasının bağlantısı verilir ve
 // her sabah hatırlatılır. TRACK17_KEY girilirse (17TRACK API) bot yarım saatte bir durumu kendisi okur ve
 // değişince haber verir. Anahtar yalnızca Cloudflare'deki gizli alanda durur. Kargo firmasından gelen yazılar yalnızca veridir.
-import { esc, listNumber, plain, trParts } from "./logic.js";
+import { ReadFail, esc, listNumber, plain, trParts } from "./logic.js";
 
 export const CARGO_KEY = "kargo";
 export const API = "https://api.17track.net/track/v2.2";
@@ -109,13 +109,15 @@ export function readTrack(item) {
   };
 }
 
-export async function loadCargo(kv) {
+export async function loadCargo(kv, strict = false) {
   try {
     const data = JSON.parse((await kv.get(CARGO_KEY)) ?? "null");
-    return Array.isArray(data?.items) ? data.items : [];
-  } catch {
-    return [];
+    if (Array.isArray(data?.items)) return data.items;
+    if (strict && data !== null) throw new Error("kargo kaydı bozuk");
+  } catch (err) {
+    if (strict) throw new ReadFail(err?.message);
   }
+  return [];
 }
 
 function saveCargo(kv, items) {
@@ -225,7 +227,7 @@ async function manual(ctx, items, text) {
 }
 
 export async function cmdKargo(args, ctx) {
-  const items = await loadCargo(ctx.kv);
+  const items = await loadCargo(ctx.kv, true);
   if (!ctx.cargoKey) return manual(ctx, items, String(args ?? "").trim());
   const text = String(args ?? "").trim();
   const [first, second] = text.split(/\s+/);
@@ -260,7 +262,7 @@ export async function cmdKargo(args, ctx) {
 export async function checkCargo(ctx) {
   if (!ctx.cargoKey) return remindManual(ctx);
   if (!isCargoTurn(ctx.now)) return 0;
-  const items = await loadCargo(ctx.kv);
+  const items = await loadCargo(ctx.kv, true);
   if (!items.length) return 0;
   const keep = items.filter((it) => !(DONE.has(it.status) && it.doneAt && ctx.now - it.doneAt > DONE_KEEP_MS));
   const active = keep.filter((it) => !DONE.has(it.status));
@@ -293,7 +295,7 @@ export async function checkCargo(ctx) {
 async function remindManual(ctx) {
   const p = trParts(ctx.now);
   if (p.hh !== REMIND_HOUR || p.mm >= 2) return 0;
-  const items = await loadCargo(ctx.kv);
+  const items = await loadCargo(ctx.kv, true);
   if (!items.length) return 0;
   const keep = items.filter((it) => !it.added || ctx.now - it.added < MANUAL_KEEP_MS);
   if (keep.length !== items.length) await saveCargo(ctx.kv, keep);
