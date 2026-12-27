@@ -25,6 +25,53 @@ export function cleanTranscript(text, hint = "") {
   return t;
 }
 
+// Mikrofonla yazdırmada kayıt iki ayrı bağlamla dinlenir: biri yukarıdaki sözcük listesi, öteki bu doğal cümleler.
+export const NATURAL_HINT = "Yarın hangi derslerim var? Yemekhanede bugün ne var? En yakın tramvay kaçta? Ödevimi hatırlat.";
+
+// İki dinlemeyi tek doğru cümleye indiren yönerge
+export const FIX_PROMPT = "Türkçe ses tanıma çıktısını düzeltiyorsun. Yazı, kişisel asistan Jarvis'e söylenen kısa bir istek ya da soru: dersler, ödev, sınav, yemekhane, tramvay, otobüs, harcama, hatırlatma, takvim, spor, hava, bilgisayar, günlük sohbet. Yanlış duyulmuş, bölünmüş ya da Türkçede olmayan sözcükleri, sesçe en yakın ve anlamlı sözcükle değiştir. Doğru cümleyi aynen bırak. Soruyu cevaplama, bilgi ekleme, sayı ve adları değiştirme. Yalnız düzeltilmiş cümleyi yaz. Emin değilsen aynen bırak. Aynı kayıt birkaç kez dinlendi, dinlemeler alt alta; en tutarlı cümleyi bul.";
+
+export const letters = (s) => plain(s).replace(/[^\p{L}\p{N}]/gu, "");
+function editDistance(a, b) {
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i += 1) {
+    const row = [i];
+    for (let j = 1; j <= b.length; j += 1) row[j] = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = row;
+  }
+  return prev[b.length];
+}
+// Düzeltme, dinlemelerden birine yakınsa (harflerin en çok dörtte biri değişmiş) ve sayılar aynıysa kabul edilir;
+// yoksa model cümleyi yeniden yazmış ya da soruyu cevaplamış demektir.
+// Olumsuzluk eki ya da sayı değişirse istek tersine döner; o düzeltmeler de geçmez.
+const NUMBER = /^(?:iki|uc|dort|bes|alti|yedi|sekiz|dokuz|on|yirmi|otuz|kirk|elli|altmis|yetmis|seksen|doksan|yuz|bin|milyon|yarim|bucuk)(?:[dt][ae]n?|y?[aeiu]|n?[iu]n)?$/;
+const NEGATIVE = /^(?:degil|yok|hayir|asla|sakin|hic)/;
+const words = (s) => plain(s).replace(/['’]/g, "").split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+// "kur" ile "kurma", "geliyor" ile "gelmiyor": aradaki tek fark -m-/-ma- eki. Sondaki tek -m kişi ekidir ("harcadı", "harcadım").
+function negated(x, y) {
+  [x, y] = [x, y].map((w) => w.replace(/d/g, "t").replace(/g/g, "k").replace(/[aeiu]+yor/, "yor"));   // gidecek-gitmeyecek, istiyor-istemiyor
+  const [short, long] = x.length < y.length ? [x, y] : [y, x], n = long.length - short.length;
+  if (n < 1 || n > 4) return false;
+  for (let i = 2; i <= short.length; i += 1) {
+    const part = long.slice(i, i + n);
+    if (short.slice(0, i) + part + short.slice(i) === long && /^[aeiu]?m[aeiu]?[ym]?$/.test(part) && !(n === 1 && i === short.length)) return true;
+  }
+  return false;
+}
+export function meaningChanged(heard, fixed) {
+  const a = words(heard), b = words(fixed), signed = (s) => String(plain(s).replace(/(?:\beksi|[-−])\s*(?=\d)/g, "-").match(/-?\d+/g));
+  const counts = a.filter((w) => NUMBER.test(w));
+  if (signed(heard) !== signed(fixed)) return true;
+  if (counts.length && String(counts) !== String(b.filter((w) => NUMBER.test(w)))) return true;   // hiç sayı duyulmadıysa bozuk sözcük sayıya düzelebilir
+  if (a.filter((w) => NEGATIVE.test(w)).length !== b.filter((w) => NEGATIVE.test(w)).length) return true;
+  return a.some((w) => !b.includes(w) && b.some((v) => !a.includes(v) && negated(w, v)));
+}
+export function closeEnough(heard, fixed) {
+  const a = letters(heard), b = letters(fixed);
+  if (!a || !b || Math.abs(a.length - b.length) > a.length / 4) return false;
+  return !meaningChanged(heard, fixed) && editDistance(a, b) <= a.length / 4;
+}
+
 // Konuşmayı bitiren sözler ("teşekkürler", "tamam bu kadar", "iyi geceler Jarvis"). Yalnız "tamam" sayılmaz:
 // Jarvis bir şey sorduysa "tamam" evet demektir.
 const BYE = /^(?:tamam\s+)?(?:(?:cok\s+)?tesekkurler|tesekkur ederim|sag ?ol(?:un)?|eyvallah|gorusuruz|(?:simdilik\s+)?bu kadar|yeter|iyi geceler|hosca kal|konusmayi (?:bitir|kapat))(?:\s+jarvis)?$/;

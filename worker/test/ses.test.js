@@ -4,7 +4,7 @@ import { CLOUD_VOICES, MAX_SPOKEN, cleanTranscript, cloudSpeech, goodbyeReply, i
 import { PANEL_KEY } from "../src/panel.js";
 import { PERSONA_KEY } from "../src/brain.js";
 import { parseSchedule } from "../src/logic.js";
-import worker, { transcribeAudio } from "../src/index.js";
+import worker, { dictation, transcribeAudio } from "../src/index.js";
 
 const SCHEDULE = parseSchedule([
   "Cumartesi 10:00-11:45 EE452 F0C04",
@@ -154,4 +154,66 @@ test("ses: Google'ın Türkçe Chirp 3 HD sesi; anahtar başlıkta gider, bilinm
   assert.ok(JSON.parse(calls[2].init.body).input.text.length <= MAX_SPOKEN + 40, "uzun yazı kısaltılır");
   await assert.rejects(cloudSpeech(async () => new Response("{}", { status: 403 }), "k", "a", "Kore"), /403/);
   await assert.rejects(cloudSpeech(async () => new Response("{}"), "k", "a", "Kore"), /boş/);
+});
+
+// Dinlemeler ipucuna göre, düzeltme cevabı ayrı verilir; Error verilen çağrı hata fırlatır
+function dictAi(listed, natural, fixed) {
+  const calls = [];
+  const give = (v) => { if (v instanceof Error) throw v; return v; };
+  return { calls, run: async (model, input) => {
+    calls.push({ model, input });
+    if (input.messages) return { response: give(fixed) };
+    return { text: give(input.initial_prompt.startsWith("Yarın hangi") ? natural : listed) };
+  } };
+}
+const dict = (...a) => dictation({ AI: dictAi(...a) }, new Uint8Array([1]), "Jarvis, EE452 derslerim.");
+
+test("yazdırma: iki dinlemeden doğru cümle çıkar, değiştiyse ilk duyulan da döner", async () => {
+  assert.deepEqual(await dict("Yarnan ydersler var.", "Yarın ne dersle var.", "Yarın ne dersler var."), { text: "Yarın ne dersler var.", heard: "Yarın ne dersle var." });
+  assert.deepEqual(await dict("Saat kaç", "Saat kaç", "Saat kaç?"), { text: "Saat kaç?" }, "yalnız noktalama: düzeltildi denmez");
+});
+
+test("yazdırma: soruyu cevaplayan, sayı değiştiren ya da çöken düzeltme yazıya dokunmaz", async () => {
+  const raw = { text: "Markete 150 lira verdim" };
+  for (const bad of ["Harcamanı kaydettim, başka bir isteğin var mı?", "Markete 250 lira verdim", "", new Error("x")]) {
+    assert.deepEqual(await dict(raw.text, raw.text, bad), raw);
+  }
+  const long = "uzun söz ".repeat(50).trim(), ai = dictAi(long, long, "x");
+  assert.deepEqual(await dictation({ AI: ai }, new Uint8Array([1]), "Jarvis"), { text: long });
+  assert.equal(ai.calls.length, 2, "uzun yazı düzeltmeye gitmez");
+});
+
+test("yazdırma: bir dinleme çökse öteki yeter; sessizlikte uydurulan bağlam cümlesi boş sayılır", async () => {
+  assert.deepEqual(await dict(new Error("x"), "Saat kaç", "Saat kaç"), { text: "Saat kaç" });
+  await assert.rejects(dict(new Error("x"), new Error("y"), ""), /x/);
+  assert.deepEqual(await dict("", "Yarın hangi derslerim var?", "z"), { text: "" });
+  const q = "Yarın hangi derslerim var?";
+  assert.deepEqual(await dict(q, q, q), { text: q }, "gerçekten söylenmişse silinmez");
+});
+
+test("ses: Cloudflare doluysa (3040) bir kez daha denenir, başka hatada denenmez", async () => {
+  const flaky = (msg) => { let n = 0; return { count: () => n, run: async () => { n += 1; if (n === 1) throw new Error(msg); return { text: "saat kaç" }; } }; };
+  const busy = flaky("3040: Capacity temporarily exceeded"), quota = flaky("3036: daily free allocation");
+  assert.equal(await transcribeAudio({ AI: busy }, new Uint8Array([1])), "saat kaç");
+  await assert.rejects(transcribeAudio({ AI: quota }, new Uint8Array([1])), /3036/);
+  assert.equal(quota.count(), 1);
+});
+
+test("yazdırma: olumsuzluğu, sayıyı ya da işareti değiştiren düzeltme geçmez", async () => {
+  for (const [heard, bad] of [["Alarmı kurma", "Alarmı kur"], ["Alarmı kur", "Alarmı kurma"], ["Tramvay gelmiyor mu", "Tramvay geliyor mu"], ["Yarın gitmeyeceğim", "Yarın gideceğim"],
+    ["Hesabımda -50 TL var", "Hesabımda 50 TL var"], ["İki saat sonra hatırlat", "Üç saat sonra hatırlat"], ["Bugün dersim yok benim", "Bugün dersim var benim"],
+    ["Alarm kurmak istemiyorum", "Alarm kurmak istiyorum"], ["On dakika sonra hatırlat", "On beş dakika sonra hatırlat"],
+    ["Hesabımda - 50 TL var", "Hesabımda 50 TL var"], ["Hesabımda eksi 50 TL var", "Hesabımda 50 TL var"]]) {
+    assert.deepEqual(await dict(heard, heard, bad), { text: heard }, `${heard} → ${bad}`);
+  }
+  assert.equal((await dict("Bu ay ne kadar para harcadı", "Bu ay ne kadar para harcadı", "Bu ay ne kadar para harcadım")).text, "Bu ay ne kadar para harcadım");
+});
+
+test("yazdırma: bağlam cümlesinin yankısı gerçek sözün yerine geçmez, tek kalan doğru dinleme de silinmez", async () => {
+  const q = "Yarın hangi derslerim var?", down = new Error("x");
+  assert.deepEqual(await dict("Saat kaç?", q, down), { text: "Saat kaç?" });
+  assert.deepEqual(await dict("", "Ödevimi hatırlat.", down), { text: "" });
+  assert.deepEqual(await dict("En uzak tramvay kaçta?", "En yakın tramvay kaçta?", down), { text: "En uzak tramvay kaçta?" });
+  assert.equal((await dict("Hesabımda 50 TL var", "Hesabımda -50 TL var", "Hesabımda 50 TL var")).heard, "Hesabımda -50 TL var", "işaret değiştiyse gösterilir");
+  assert.deepEqual(await dict(down, q, q), { text: q });
 });
