@@ -220,8 +220,8 @@ export const PANEL_BODY = String.raw`<div id="gate" class="gate hidden">
       <form class="composer" id="chatForm" autocomplete="off">
         <div class="field">
           <input type="text" id="chatInput" placeholder="Jarvis'e yaz…" maxlength="1000" aria-label="Jarvis'e mesaj" enterkeyhint="send">
-          <button type="submit" class="send" aria-label="Gönder"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></svg></button>
         </div>
+        <button type="submit" class="send" aria-label="Gönder"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></svg></button>
         <button type="button" id="mic" class="mic" aria-label="Dokun, konuş, bitince yeniden dokun" title="Dokun ve konuş, bitince yeniden dokun: söylediğin yazma çubuğuna yazılır, kontrol edip gönderirsin"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M18.5 11a6.5 6.5 0 0 1-13 0"/><path d="M12 17.5V21"/></svg></button>
       </form>
     </div>
