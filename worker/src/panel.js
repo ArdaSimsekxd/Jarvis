@@ -1036,7 +1036,7 @@ export async function handlePanel(request, ctx, src) {
   // ?yazi=1 (mikrofon düğmesi): yalnızca yazıya çevrilir, hiçbir şey çalıştırılmaz; yazıyı kullanıcı görüp kendisi gönderir.
   if (path === "/panel/voice" && request.method === "POST") {
     if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
-    const only = new URL(request.url).searchParams.get("yazi") === "1";
+    const params = new URL(request.url).searchParams, only = params.get("yazi") === "1";
     const off = "Sesli komut bu kurulumda açık değil.";
     if (only ? !src.transcribe : !src.voice) return json(only ? { text: "", error: off } : { text: "", replies: [off] });
     if (Number(request.headers.get("Content-Length") ?? 0) > MAX_PANEL_AUDIO) return json({ error: "Kayıt çok uzun (en fazla 1 dakika)." }, 413);
@@ -1047,14 +1047,14 @@ export async function handlePanel(request, ctx, src) {
     const failed = "Sesi yazıya çeviremedim. Birazdan tekrar dener misin ya da yazarak gönderir misin?";
     try {
       if (only) {
-        const text = await src.transcribe(bytes);
-        return json(text ? { text } : { text: "", error: deaf });
+        const { text, heard } = await src.transcribe(bytes, params.get("son") === "1");
+        return json(text ? { text, ...(heard ? { heard } : {}) } : { text: "", error: deaf });
       }
       const r = await src.voice(bytes);
       const spoke = Date.now();
       if (!r.text) return json({ text: "", replies: [deaf], bos: true });   // bos: panel bir kez daha dinler
       // İşlem sonucu kesinleştikten sonra seslendirme ve ortak geçmiş birbirini beklemez.
-      const audio = withAudio(r, new URL(request.url).searchParams.get("ses"), ctx);
+      const audio = withAudio(r, params.get("ses"), ctx);
       const log = Promise.resolve().then(() => src.logVoice?.(r)).catch(() => console.error("Sesli tur kaydedilemedi"));
       const out = await audio;
       const ses = Date.now() - spoke;

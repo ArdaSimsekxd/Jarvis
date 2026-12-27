@@ -502,14 +502,14 @@ test("panelde sesli komut: kayıt yazıya çevrilir ve sohbet gibi cevaplanır",
 test("panelde mikrofon düğmesinin kaydı yalnızca yazıya çevrilir; sohbet sesli istenirse cevabın okunacak hâli döner", async () => {
   const { ctx } = panelCtx();
   const ran = [], heard = [];
-  const src = { ...SRC, voice: async () => { ran.push("voice"); return { text: "x", replies: [] }; }, transcribe: async (bytes) => { heard.push(bytes.length); return "yarın derslerim ne"; } };
+  const src = { ...SRC, voice: async () => { ran.push("voice"); return { text: "x", replies: [] }; }, transcribe: async (bytes) => { heard.push(bytes.length); return { text: "yarın derslerim ne" }; } };
   const only = (s, body = wavBytes()) => handlePanel(new Request("https://j.example/panel/voice?yazi=1", {
     method: "POST", headers: { Authorization: "Bearer dogru-anahtar", "Content-Type": "audio/wav" }, body,
   }), ctx, s);
   assert.deepEqual(await (await only(src)).json(), { text: "yarın derslerim ne" });
   assert.deepEqual(ran, [], "sohbet çalışmadı");
   assert.equal(heard.length, 1);
-  assert.match((await (await only({ ...src, transcribe: async () => "" })).json()).error, /bir şey duyamadım/);
+  assert.match((await (await only({ ...src, transcribe: async () => ({ text: "" }) })).json()).error, /bir şey duyamadım/);
   assert.match((await (await only({ ...src, transcribe: async () => { throw new Error("x"); } })).json()).error, /yazıya çeviremedim/);
   assert.match((await (await only({ ...src, transcribe: null })).json()).error, /açık değil/);
   assert.equal((await only(src, "ogg değil wav")).status, 400);
@@ -662,6 +662,7 @@ function voicePage(answers, { clock = Date.now, chatAnswers = [], tts = null, ua
     feed(0.2, 8);
     await new Promise((r) => setTimeout(r, 650));
     fire("mic", "pointerdown");
+    runTimer(300);
     await settle();
   };
   return { page, spoken, utters, contexts, streams, sent, urls, chats, players, fire, feed, sentence, runTimer, dictate, cancels: () => cancels };
@@ -670,7 +671,7 @@ function voicePage(answers, { clock = Date.now, chatAnswers = [], tts = null, ua
 test("panel: mikrofona dokun, konuş, yeniden dokun: söylenen yazma çubuğuna yazılır, kendiliğinden gönderilmez", async () => {
   const v = voicePage([
     { text: "yarın derslerim ne" },
-    { text: "ve sınavım var mı" },
+    { text: "ve sınavım var mı", heard: "ve sınavın var mı" },
     { text: "", error: "Ses kaydında bir şey duyamadım." },
   ], { chatAnswers: [{ replies: ["📚 <b>Yarın</b> 2 ders"], say: "Yarın 2 ders. İlki 08:00'de." }] });
   await settle();
@@ -678,7 +679,7 @@ test("panel: mikrofona dokun, konuş, yeniden dokun: söylenen yazma çubuğuna 
   input.value = "";
   assert.equal(v.page.el("voicePick").textContent, "Ses: Yelda (Gelişmiş)");
   await v.dictate();
-  assert.deepEqual(v.urls, ["/panel/voice?yazi=1"], "yalnızca yazıya çevrilir");
+  assert.deepEqual(v.urls, ["/panel/voice?yazi=1&son=1"], "yalnızca yazıya çevrilir");
   assert.equal(input.value, "yarın derslerim ne");
   assert.match(v.page.el("micState").textContent, /Söylediğini yazdım/);
   assert.ok(v.streams[0].stopped, "ikinci dokunuşta mikrofon kapanır");
@@ -689,6 +690,7 @@ test("panel: mikrofona dokun, konuş, yeniden dokun: söylenen yazma çubuğuna 
   // Bir kez daha söylenen yazının sonuna eklenir
   await v.dictate();
   assert.equal(input.value, "yarın derslerim ne ve sınavım var mı");
+  assert.match(v.page.el("micState").textContent, /Duyduğum: "ve sınavın var mı" Düzelttim/);
   // Duyulmadıysa yazı değişmez, nedeni görünür
   await v.dictate();
   assert.equal(input.value, "yarın derslerim ne ve sınavım var mı");
@@ -836,6 +838,7 @@ test("panel: konuşma modu sustuğunu anlar, cevabı okur, yeniden dinler; sessi
   await settle();
   const body = v.page.el("body");
   assert.ok(body.classList.contains("talking"));
+  v.feed(0.001);
   assert.match(v.page.el("micState").textContent, /Konuşma modu: dinliyorum/);
   v.sentence();
   await settle();
@@ -850,6 +853,7 @@ test("panel: konuşma modu sustuğunu anlar, cevabı okur, yeniden dinler; sessi
   await settle();
   assert.equal(v.streams.length, 2);
   assert.equal(v.contexts.length, 1);
+  v.feed(0.001);
   assert.ok(body.classList.contains("j-listen"));
   // "Tamam teşekkürler": vedalaşır ve kapanır
   v.sentence();
@@ -1072,13 +1076,14 @@ test("panel: mikrofon konuşurken kelime kelime önizler, geciken sonuç taslağ
   assert.equal(calls.length, 2);
   now += 5000;
   tap();
+  page.timers.find(t => t.ms === 300).fn();
   await settle();
   assert.equal(calls[1][1].signal.aborted, true);
   late(Response.json({ text: "yanlış" }));
   await settle();
   assert.equal(preview.textContent, "");
   assert.equal(input.value, "Taslak Bugün ders var mı?");
-  assert.deepEqual(calls.map(([url]) => url), Array(3).fill("/panel/voice?yazi=1"));
+  assert.deepEqual(calls.map(([url]) => url), ["/panel/voice?yazi=1", "/panel/voice?yazi=1", "/panel/voice?yazi=1&son=1"]);
 });
 
 test("konuşma: temiz sessizlikte 9 ses parçasında bitirir, sondaki sessizliği kısaltır", async () => {
@@ -1156,6 +1161,7 @@ test("konuşma: boş kayıtta bir kez daha dinler, art arda ikincide kapanır", 
   v.sentence(); await settle();
   assert.ok(talking(), "ilk boş kayıtta kapanmaz");
   await again();
+  v.feed(0.001);
   assert.match(v.page.el("micState").textContent, /Yeniden söyler misin/);
   v.sentence(); await settle();
   v.utters.at(-1).onend(); await again();
@@ -2568,4 +2574,63 @@ test("mikrofon yazı satırında değil: kutunun yanında yalnız gönder durur"
   assert.match(form, /class="send"/);
   assert.doesNotMatch(form, /id="mic"/);
   assert.match(PANEL_HTML, /<div class="tools">[\s\S]*?id="tram"[\s\S]*?id="mic"[\s\S]*?<form class="composer"/);
+});
+
+test("mikrofon: 'Dinliyorum' ses gelince yazılır; bitirme dokunuşundan sonraki son hece kayda girer", async () => {
+  const v = voicePage([{ text: "yarın ne dersler var" }]);
+  await settle();
+  const durum = () => v.page.el("micState").textContent, kayitta = () => v.page.el("mic").classList.contains("rec");
+  v.fire("mic", "pointerdown");
+  await settle();
+  assert.match(durum(), /Mikrofon açılıyor/);
+  assert.equal(kayitta(), false, "ses gelmeden kayıt ışığı yanmaz");
+  v.feed(0.2, 8);
+  assert.match(durum(), /Dinliyorum/);
+  assert.equal(kayitta(), true);
+  await new Promise((r) => setTimeout(r, 650));
+  v.fire("mic", "pointerdown");
+  assert.equal(v.streams[0].stopped, false, "son hece için mikrofon biraz daha açık");
+  v.feed(0.2, 2);
+  v.fire("mic", "pointerdown");   // çift dokunuş ikinci kez bitirmez
+  v.runTimer(300);
+  await settle();
+  assert.equal(v.sent.length, 1);
+  assert.equal(v.sent[0].size, 44 + 2 * Math.floor(10 * 4096 / 3), "dokunuştan sonraki 2 parça da gider");
+  assert.ok(v.streams[0].stopped);
+});
+
+test("mikrofon: bitirme dokunuşundan hemen sonra küreye dokunmak ya da uygulamadan çıkmak yazdırmayı bozmaz", async () => {
+  for (const kes of ["core", "gizle"]) {
+    const v = voicePage([{ text: "yarın ne dersler var" }]);
+    await settle();
+    v.page.el("chatInput").value = "";
+    v.fire("mic", "pointerdown");
+    await settle();
+    v.feed(0.2, 8);
+    await new Promise((r) => setTimeout(r, 650));
+    v.fire("mic", "pointerdown");
+    if (kes === "core") { v.fire("core", "click"); v.runTimer(300); } else { v.page.doc.hidden = true; v.page.docOn.forEach(([t, fn]) => { if (t === "visibilitychange") fn(); }); }
+    await settle();
+    assert.deepEqual(v.urls, ["/panel/voice?yazi=1&son=1"], kes);
+    assert.equal(v.page.el("chatInput").value, "yarın ne dersler var", kes);
+  }
+});
+
+test("mikrofon: ses hiç gelmezse 4 saniyede söyler ve yeniden denenebilir; yazdırma bağlantısı asılı kalırsa kilitlenmez", async () => {
+  const v = voicePage([new Promise(() => {})]);
+  await settle();
+  v.fire("mic", "pointerdown");
+  await settle();
+  v.runTimer(4000);
+  assert.match(v.page.el("micState").textContent, /Mikrofonu açamadım/);
+  assert.ok(v.streams[0].stopped);
+  v.fire("mic", "pointerdown");
+  await settle();
+  assert.equal(v.streams.length, 2);
+  v.feed(0.2, 8);
+  await new Promise((r) => setTimeout(r, 650));
+  v.fire("mic", "pointerdown");
+  v.runTimer(300);
+  await settle();
+  assert.ok(v.page.timers.some((t) => t.ms === 60000 && /abort/.test(String(t.fn))), "istek süresi sınırlı");
 });

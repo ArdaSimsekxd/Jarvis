@@ -61,7 +61,7 @@ import { cmdPilot, pilotDecide } from "./pilot.js";
 import { cmdKumanda, kumandaRequest } from "./kumanda.js";
 import { loopAllowed } from "./beyin_dongu.js";
 import { GROQ_CHAT_MODEL, GROQ_MODEL, askGroq } from "./groq.js";
-import { cleanTranscript, cloudSpeech, goodbyeReply, isGoodbye, sayText, speechHint } from "./ses.js";
+import { cleanTranscript, closeEnough, cloudSpeech, FIX_PROMPT, geminiLive, geminiSpeech, goodbyeReply, isGoodbye, letters, meaningChanged, NATURAL_HINT, sayText, speechHint, speechTerms } from "./ses.js";
 import { muted, muteRequest, muteToday } from "./rehber.js";
 import { bagFor, ozet, pushMessage } from "./teslim.js";
 import { cmdTeslim } from "./teslim_komut.js";
@@ -86,6 +86,8 @@ const NAMES_TTL = 24 * 60 * 60;
 const MAX_COURSES = 40;                // ücretsiz planda bir istekte en fazla 50 alt istek yapılabilir
 const HOMEWORK_TTL = 12 * 60 * 60;     // sohbetin bildiği ödevler: Canvas'tan en son okunanlar bu kadar saklanır
 const WARN_KEY = "sched:warn";         // anahtar uyarısının en son gönderildiği gün
+const MAX_FIX = 300;                   // bundan uzun yazdırma düzeltilmez: karşılaştırma işlem süresini zorlar
+const FIX_TIMEOUT_MS = 6000;           // yazdırmayı düzeltme gecikirse ham yazı döner
 const AI_TIMEOUT_MS = 20000;           // cevap, Telegram'a "tamam" dedikten sonraki 30 saniyeye sığmalı
 const MAX_VOICE_SECONDS = 120;
 const MAX_VOICE_BYTES = 2 * 1024 * 1024;
@@ -347,10 +349,60 @@ async function transcribe(env, fileId, hint = "") {
 
 // Ses kaydını (Telegram sesli mesajı ya da panelin WAV kaydı) yazıya çevirir. Sessiz kısımlar atılır (vad_filter),
 // ders kodları ve Jarvis'in sözcükleri bağlam olarak verilir; Whisper'ın sessizlikte uydurduğu kalıplar boş sayılır.
-export async function transcribeAudio(env, bytes, hint = "") {
-  const input = { audio: toBase64(bytes), language: "tr", vad_filter: true, ...(hint ? { initial_prompt: hint } : {}) };
-  const out = await withTimeout(aiRun(env, SPEECH_MODEL, input), AI_TIMEOUT_MS);
-  return cleanTranscript(out?.text, hint);
+export async function transcribeAudio(env, bytes, hint = "", dropEcho = true) {
+  const input = { audio: typeof bytes === "string" ? bytes : toBase64(bytes), language: "tr", vad_filter: true, ...(hint ? { initial_prompt: hint } : {}) };
+  const run = () => aiRun(env, SPEECH_MODEL, input);
+  // 3040: Cloudflare o an dolu; kısa bir beklemeyle ikinci deneme çoğunlukla geçer
+  const out = await withTimeout(run().catch(async (err) => {
+    if (!/\b3040\b/.test(String(err?.message))) throw err;
+    await new Promise((r) => setTimeout(r, 700));
+    return run();
+  }), AI_TIMEOUT_MS);
+  return cleanTranscript(out?.text, dropEcho ? hint : "");
+}
+
+// Panelin bitmiş kaydı önce Gemini'ye gider. null: anahtar yok ya da hata/sınır; o zaman Whisper dinler.
+async function geminiHear(env, bytes, { kv, schedule }) {
+  if (!env.GEMINI_API_KEY) return null;
+  const names = await kv.get(NAMES_KEY).then(JSON.parse).catch(() => null);   // yalnız hazır kayıt: Canvas beklenmez
+  const ask = [fetch, env.GEMINI_API_KEY, toBase64(bytes), speechTerms(schedule, names)];
+  try {
+    return await geminiSpeech(...ask).catch((err) => {
+      if (err?.message !== "Gemini 429") throw err;   // canlı model yalnız hak bitince: başka hatada ikisini beklemek panelin 60 saniyesini aşar
+      return geminiLive(...ask);
+    });
+  } catch (err) {
+    console.error("Gemini sesi yazıya çeviremedi", err?.message);
+    return null;
+  }
+}
+
+// Gemini yoksa mikrofonla yazdırma: kayıt iki kez dinlenir, dil modeli ikisinden doğru cümleyi çıkarır. Yazıyı kullanıcı görüp gönderdiği
+// için yalnız burada yapılır; konuşma modunda söz doğrudan işlendiğinden akıcı bir yanlış daha tehlikelidir.
+// heard: düzeltme yazıyı değiştirdiyse ilk duyulan (panel gösterir).
+export async function dictation(env, bytes, hint = "") {
+  const audio = toBase64(bytes);   // bir kez: işlem süresi sınırlı
+  const [listed, natural] = await Promise.allSettled([transcribeAudio(env, audio, hint), transcribeAudio(env, audio, NATURAL_HINT, false)]);
+  if (listed.status === "rejected" && natural.status === "rejected") throw listed.reason;
+  const first = listed.value ?? "";
+  // Bağlam cümlesini tekrarlayan dinleme, öteki dinleme de aynısını duymadıysa uydurmadır (öteki çöktüyse kanıt yok, kalır)
+  const heard2 = natural.value ?? "";
+  const echo = listed.status === "fulfilled" && letters(NATURAL_HINT).includes(letters(heard2));
+  const second = echo && !closeEnough(first, heard2) ? "" : heard2;
+  const all = (echo ? [first, second] : [second, first]).filter(Boolean);   // ilk sıradaki, düzeltme olmazsa dönen yazı
+  if (!all.length) return { text: "" };
+  if (all[0].length > MAX_FIX) return { text: all[0] };
+  const model = env.AI_MODEL || MODEL;
+  try {
+    const fixed = aiText(await withTimeout(aiRun(env, model, {
+      messages: [{ role: "system", content: FIX_PROMPT }, { role: "user", content: all.map((t, i) => `${i + 1}) ${t}`).join("\n") }],
+      max_tokens: 300, temperature: 0, ...noThinking(model),
+    }), FIX_TIMEOUT_MS)).replace(/^\d\)\s*/, "").trim();
+    if (all.some((t) => closeEnough(t, fixed))) return letters(fixed) === letters(all[0]) && !meaningChanged(all[0], fixed) ? { text: fixed } : { text: fixed, heard: all[0] };
+  } catch (err) {
+    console.error("yazdırma düzeltilemedi", err?.message);
+  }
+  return { text: all[0] };
 }
 
 // Paneldeki sesli komut: yazıya çevrilir, sohbet gibi cevaplanır. say: cevabın sesli okunacak hâli.
@@ -358,7 +410,7 @@ export async function transcribeAudio(env, bytes, hint = "") {
 // ms: yazıya çevirme ve düşünme süreleri (panel seslendirme süresini ekleyip kayda yazar; konuşma modunu hızlandırmak için)
 async function appVoice(env, c, bytes) {
   const started = Date.now();
-  const text = await transcribeAudio(env, bytes, speechHint(c.schedule));
+  const text = await geminiHear(env, bytes, c) ?? await transcribeAudio(env, bytes, speechHint(c.schedule));
   const heard = Date.now();
   if (!text) return { text: "", replies: [] };
   if (isGoodbye(text)) {
@@ -1317,7 +1369,12 @@ export default {
         voice: env.AI ? (bytes) => appVoice(env, c, bytes) : null,
         logVoice: ({ text, replies }) => saveExchange(env, ctx, `🎙 ${text}`, replies),
         // Mikrofon düğmesi: yalnızca yazıya çevirir; yazı gönderilmeden önce kullanıcı görür ve düzeltir
-        transcribe: env.AI ? (bytes) => transcribeAudio(env, bytes, speechHint(c.schedule)) : null,
+        // son: kayıt bitti (konuşurken gelen önizlemeler tek dinlemeyle geçer)
+        transcribe: env.AI ? async (bytes, son) => {
+          if (!son) return { text: await transcribeAudio(env, bytes, speechHint(c.schedule)) };
+          const text = await geminiHear(env, bytes, c);
+          return text === null ? dictation(env, bytes, speechHint(c.schedule)) : { text };
+        } : null,
         chatLog: env.PC ? async () => (await pcCall(env, "chatget")).log ?? [] : null,
         chatClear: env.PC ? () => pcCall(env, "chatclear") : null,
         dropReminder: async (key) => {

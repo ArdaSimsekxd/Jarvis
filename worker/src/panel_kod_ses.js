@@ -2,11 +2,11 @@
 // panel_page.js'deki PANEL_HTML'in bir parçası; olduğu gibi yerine konur. String.raw: `${` yalnız parça eklemek için.
 export const PANEL_JS_SES = String.raw`  // ---------- konuşma modu: bir dokunuşla başlar; Jarvis sustuğunu anlar, cevabı sesli söyler ve yeniden dinler ----------
   function beginConvo() {
-    if (!rec) return;
+    if (!rec || rec.ended) return;   // biten yazdırma komuta dönüşmesin
     convo = { ac: rec.ac };
     rec.auto = true;
     document.body.classList.add("talking");
-    micState(CONVO_HINT);
+    if (rec.live) micState(CONVO_HINT);   // yazdırma sürerken küreye dokunuldu
   }
   function endConvo(msg) {
     var c = convo;
@@ -34,7 +34,7 @@ export const PANEL_JS_SES = String.raw`  // ---------- konuşma modu: bir dokunu
       else endConvo("Konuşmayı kapattım.");
       return;
     }
-    if (rec) { stopRec(true); return; }
+    if (rec) { finishRec(); return; }
     if (voiceBusy) return;
     wakeSpeech();
     startRec();
@@ -47,7 +47,9 @@ export const PANEL_JS_SES = String.raw`  // ---------- konuşma modu: bir dokunu
   });
   $("coreMini").addEventListener("click", coreTap);
   // Uygulamadan çıkınca konuşma kapanır (mikrofon arka planda açık kalmasın)
-  document.addEventListener("visibilitychange", function () { if (document.hidden && (convo || rec)) { endConvo(""); if (rec) stopRec(false); } });
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden && rec && rec.ended) { stopRec(true); return; }   // bitirilmiş kayıt silinmesin
+    if (document.hidden && (convo || rec)) { endConvo(""); if (rec) stopRec(false); } });
 
   // ---------- sesli cevap: Google'ın Türkçe sesi (Jarvis'te anahtar varsa), yoksa telefonun kendi Türkçe sesi ----------
   var VOICE = "jarvis-ses", VOICE_NAME = "jarvis-sesi", voiceOn = true, voiceName = "";
