@@ -2552,3 +2552,8 @@ test("internet kopunca yazı hemen değişir, silme hatası söylenir, kapanınc
   assert.match(PANEL_HTML, /b\.textContent = label; note\("Jarvis'e ulaşılamadı/);
   assert.match(PANEL_HTML, /homeFocus\.focus\(\{ preventScroll: true \}\)/);
 });
+
+test("bildirim denemesi sürerken yazı silinmez", () => {
+  assert.match(PANEL_HTML, /pushReport\("Bu cihazda bildirim deneniyor…", true\);/);
+  assert.match(PANEL_HTML, /if \(!keep\) noteTimer = setTimeout/);
+});

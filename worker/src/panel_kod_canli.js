@@ -133,13 +133,13 @@ export const PANEL_JS_CANLI = String.raw`  // Otobüs ve Tramvay düğmeleri: o 
       Notification.permission === "granted" ? (liveNoticesEnabled() ? "Açık sekme · Yeniden dene" : "Bildirim testi") : "Bildirimleri aç";
     if ($("pushTestButton")) $("pushTestButton").disabled = b.disabled;
   }
-  function pushReport(text) {
+  function pushReport(text, keep) {
     $("notify").pushReport = text;
     var report = $("pushReport");
     if (report && $("dayPanel").open) {
       report.hidden = false;
       report.textContent = text;
-    } else note(text);
+    } else note(text, keep);
   }
   async function pushWait(job) {
     var timer;
@@ -298,7 +298,7 @@ export const PANEL_JS_CANLI = String.raw`  // Otobüs ve Tramvay düğmeleri: o 
     if (b.disabled) return;
     b.disabled=true;
     notifyState();
-    pushReport("Bu cihazda bildirim deneniyor…");
+    pushReport("Bu cihazda bildirim deneniyor…", true);   // deneme 9 saniyeden uzun sürebilir; sonuç gelene kadar yazı kalsın
     try { pushReport(await testPush()); }
     finally { b.disabled=false; notifyState(); }
   });
