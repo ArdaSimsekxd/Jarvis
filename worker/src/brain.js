@@ -7,7 +7,7 @@ import { askJson, looseJson } from "./ai.js";
 import { PENDING_KEY, esc, fmtDateTime, plain } from "./logic.js";
 import { fitnessRequest, loadState } from "./fitness.js";
 import { loadMemory, matchNotes, nearData, nearLine, nearRecords, noteCaption, noteData, noteLine, pickNotes } from "./memory.js";
-import { chatAnswer, chatParts, ownTurns, speakResults } from "./sohbet.js";
+import { chatAnswer, withPriceNote, chatParts, ownTurns, speakResults } from "./sohbet.js";
 import { addFollowup } from "./takip.js";
 import { isQuotaError } from "./kota.js";
 import { noteProblem } from "./sorunlar.js";
@@ -298,9 +298,9 @@ export async function converse(input, ctx, run, { context = "", quiet = false, s
     if (quiet && !plan.reply && !plan.chat) return [];
     // İş yoksa cevabı her zaman sohbet modeli, Jarvis'in ağzından yazar; planlayıcının kısa cevabı (sohbet değilse,
     // ör. eksik bilgiyi soran bir soru) ona taslak olur. Sohbet modeli cevap veremezse aşağıda o kısa cevap gider.
-    const answer = await chatAnswer(ctx, {
+    const answer = withPriceNote(message, await chatAnswer(ctx, {
       message, content, history, persona: persona ? PERSONA : "", started, draft: plan.chat ? "" : plan.reply,
-    });
+    }));
     if (unsupportedClaim(message, answer || plan.reply)) {
       return ["Bu mesajla işlem yapmadım. İstediğin işlemi ve ayrıntılarını tekrar yazar mısın?"];
     }

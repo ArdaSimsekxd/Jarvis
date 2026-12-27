@@ -6,7 +6,7 @@
 // kullanıcı karşısında bir insan görür, komut listesi ya da komut önerisi görmez.
 import { loadItems } from "./aklimda.js";
 import { loadTasks, openTasks } from "./gorev.js";
-import { HOMEWORK_CACHE, WEEKDAYS, dateKey, esc, fmtDateTime, knownHomework, trParts } from "./logic.js";
+import { plain, HOMEWORK_CACHE, WEEKDAYS, dateKey, esc, fmtDateTime, knownHomework, trParts } from "./logic.js";
 import { loadMemory, matchNotes, nearData, nearRecords, noteData } from "./memory.js";
 import { lessonDays } from "./panel.js";
 import { profileText } from "./tanima.js";
@@ -230,6 +230,14 @@ export async function speakResults(ctx, { message, done = [], data = [], elsewhe
     console.error("sonuç anlatılamadı", err?.message);
     return "";
   }
+}
+
+// Alışveriş tavsiyesinde fiyatın canlı olmadığı hep yazılır: model yönergeye rağmen çoğu kez "bu bütçeye şunu bulursun" diyordu
+export function withPriceNote(message, answer) {
+  const q = plain(message);
+  const buying = /\b(?:al(?:icam|acagim|acam|sam|ayim|mali\w*)|oner\w*|tavsiye)\b/.test(q) && /\b(?:tl|lira|butce\w*|ucuz\w*|fiyat\w*)\b/.test(q);
+  if (!answer || !buying || /\bfiyat\w*[^.!?]{0,80}\b(?:degis|guncel|oyna|kontrol|kesin|bilm|bilem)|\bguncel fiyat/.test(plain(answer))) return answer;
+  return `${answer}\n\nFiyatlara canlı bakmadım, değişmiş olabilir; almadan önce kontrol et.`;
 }
 
 // Sohbet modelinden cevap ister. Olmazsa boş yazı döner (o zaman planlayıcının yedek cevabı gider).

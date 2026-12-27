@@ -353,3 +353,10 @@ test("sohbet: 24 saatten yakın teslimin kalan süresi bağlamda yazar", async (
   assert.match(about, /04:00, 17 saat kaldı\)/);
   assert.match(about, /11:00, 1 saatten az kaldı\)/);
 });
+
+test("sohbet: alışveriş tavsiyesine fiyat uyarısı eklenir, zaten varsa ya da konu alışveriş değilse eklenmez", async () => {
+  const { withPriceNote } = await import("../src/sohbet.js");
+  const q = "laptop alıcam 40 bin tl bütçem var ne önerirsin";
+  assert.match(withPriceNote(q, "RTX 4060'lı bir model bulursun."), /Fiyatlara canlı bakmadım/);
+  for (const [m, a] of [[q, "Fiyatlar değişmiş olabilir, istersen bakayım."], [q, ""], ["bana film öner", "Yıldızlararası."], ["ders mi çalışayım", "Çalış."]]) assert.equal(withPriceNote(m, a), a);
+});
