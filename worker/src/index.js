@@ -699,9 +699,7 @@ async function executeCommand(cmd, ctx) {
   if (["odevler", "odev"].includes(cmd.command)) return cmdCanvas(ctx, formatPending);
   if (cmd.command === "notlar") return cmdCanvas(ctx, formatGrades);
   if (cmd.command === "final") return cmdFinal(cmd.args, ctx);
-  if (cmd.command === "yedek") {
-    try { return await cmdYedek(cmd.args, yedekCtx(ctx)); } finally { if (cmd.args) await ctx.siraCall?.({ is: "unut" }).catch((err) => console.error("sıra belleği silinemedi", err?.message)); }   // geri yüklenen kaydı eskisi ezmesin
-  }
+  if (cmd.command === "yedek") return cmdYedek(cmd.args, yedekCtx(ctx));
   if (["devamsizlik", "devamsızlık", "devam"].includes(cmd.command)) return cmdDevamsizlik(cmd.args, ctx);
   if (["odeme", "ödeme", "odemeler", "ödemeler"].includes(cmd.command)) return sirali(ctx, "odeme", cmd.args);
   if (["gorev", "görev", "gorevler", "görevler"].includes(cmd.command)) return cmdGorev(cmd.args, ctx);

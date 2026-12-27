@@ -13,6 +13,7 @@ import { READ_FAIL, ReadFail } from "../src/logic.js";
 import { MEMORY_KEY, addNote, makeNote, removeNote } from "../src/memory.js";
 import { ODEME_KEY, cmdOdeme } from "../src/odeme.js";
 import { MUTE_KEY, unmuteMail } from "../src/panel.js";
+import { RESTORE_KEY, applyRestore } from "../src/yedek.js";
 import { PcHub } from "../src/pc.js";
 import { sirali } from "../src/pc_is_sira.js";
 import { TAKIP_KEY, addFollowup, cmdTakip } from "../src/takip.js";
@@ -72,7 +73,7 @@ test("aynı anda gelen yazmalar PcHub'da sıraya girer", async () => {
   assert.equal(JSON.parse(kv.values.get(AKLIMDA_KEY)).items.length, 3);
   assert.deepEqual(JSON.parse(kv.values.get(month)).items.map((x) => x.id), [1, 2, 3]);
   // Hata hem çağırana ReadFail olarak döner hem sıradakini durdurmaz
-  const bad = kvOf({}, AKLIMDA_KEY); hub.env.KV = bad; await hub.internal("sira", { is: "unut" });
+  const bad = kvOf({}, AKLIMDA_KEY); hub.env.KV = bad; hub.siraYazilan = new Map();
   await assert.rejects(() => sirali(ctx, "aklimdaEkle", "x"), ReadFail);
   hub.env.KV = kv;
   assert.equal((await sirali(ctx, "aklimdaEkle", "y")).item.text, "y");
@@ -105,4 +106,16 @@ test("KV yeni yazılanı geç gösterse de art arda iki kayıt kaybolmaz", async
   await sirali(ctx, "harcamaEkle", { kurus: 8000, cat: "kahve", day: NOW });
   await sirali(ctx, "harcamaEkle", { kurus: 2500, cat: "simit", day: NOW });
   assert.equal(JSON.parse(kv.values.get(month)).items.length, 2);
+});
+
+test("yedek geri yüklenirken ve hemen sonra eklenen harcama ne kaybolur ne eskiyi geri getirir", async () => {
+  const old = JSON.stringify({ next: 2, items: [{ id: 1, day: "2026-12-01", kurus: 100, cat: "eski" }] });
+  const saved = { next: 2, items: [{ id: 1, day: "2026-12-02", kurus: 900, cat: "yedek" }] };
+  const kv = kvOf({ [month]: old, [RESTORE_KEY]: JSON.stringify({ veriler: { harcama: { [month.split(":")[1]]: saved } } }) });
+  const hub = new PcHub({ storage: {} }, { KV: { ...kv, get: async (k) => (k === month ? old : null) } });   // KV hep eski kaydı gösterir
+  const ctx = { kv, now: NOW, siraCall: (body) => hub.internal("sira", body) };
+  const before = sirali(ctx, "harcamaEkle", { kurus: 500, cat: "once", day: NOW });   // geri yükleme sırasında süren iş
+  await Promise.all([before, applyRestore(ctx)]);
+  await sirali(ctx, "harcamaEkle", { kurus: 700, cat: "sonra", day: NOW });
+  assert.deepEqual(JSON.parse(kv.values.get(month)).items.map((x) => x.cat), ["yedek", "sonra"]);
 });

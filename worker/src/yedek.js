@@ -1,6 +1,7 @@
 // Kişisel kayıtların yedeği: haftada bir (pazar 21:30'dan sonra) ve /yedek ile Telegram'a JSON dosyası olarak gider.
 // Yalnız aşağıdaki izin listesi okunur; erişim anahtarları (panel:key, kestirme:key), sohbet geçmişi, önbellekler ve
 // anı fotoğrafları listede olmadığı için yedeğe giremez. Hiçbir şey loglanmaz, repoya yazılmaz.
+import { sirali } from "./pc_is_sira.js";
 import { RUTIN_KEY, validRoutines } from "./rutin.js";
 import { PENDING_KEY, dateKey, esc, fmtDateTime, isQuiet, trParts } from "./logic.js";
 import { BUTCE_KEY, HARCAMA_PREFIX, MAX_BUDGET_CATS, TTL as HARCAMA_TTL } from "./harcama.js";
@@ -237,7 +238,7 @@ export async function applyRestore(ctx) {
   await ctx.kv.delete(RESTORE_KEY);
   const v = JSON.parse(raw).veriler;
   let count = 0;
-  const put = async (key, value, options) => { await ctx.kv.put(key, typeof value === "string" ? value : JSON.stringify(value), options); count++; };
+  const put = async (key, value, options) => { await sirali(ctx, "yaz", [key, typeof value === "string" ? value : JSON.stringify(value), options]); count++; };
   for (const [name, value] of Object.entries(v)) {
     const key = BY_NAME[name];
     if (!key) continue;

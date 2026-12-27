@@ -16,6 +16,8 @@ const JOBS = {
   harcamaSil: (id, c) => removeSpending(c.kv, c.now, id),
   aklimdaEkle: (text, c) => addItem(c.kv, text, c.now, c.id()),
   aklimdaBitti: (id, c) => doneById(c.kv, id),
+  // Yedek geri yükleme: aynı sıradan geçer, yazılan kayıt sonraki işlere bellekten görünür
+  yaz: ([key, value, options], c) => c.kv.put(key, value, options),
 };
 
 // PcHub varsa işi orada sırayla, yoksa burada çalıştırır. ReadFail iki yolda da ReadFail olarak çıkar.
@@ -48,9 +50,6 @@ function freshKv(hub) {
 
 export const SIRA_OPS = {
   async sira(hub, { is, arg, now }) {
-    // Yedek geri yüklendi. shortcut: geri yükleme bu sıradan geçmez; o anda ya da sonraki 60 sn içinde eklenen harcama eski kaydı
-    // geri getirebilir. Geri yükleme sıklaşırsa onu da bir iş yap.
-    if (is === "unut") { await hub.sira; hub.siraYazilan = new Map(); return { sonuc: null }; }
     if (!Object.hasOwn(JOBS, is)) return { error: "bilinmeyen iş" };
     const kayit = [];
     const work = (hub.sira ?? Promise.resolve()).then(() => JOBS[is](arg, {
