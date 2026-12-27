@@ -2,6 +2,7 @@
 // Yazıya çevirmeyi Workers AI'daki Whisper yapar; sesli okumayı iPhone'un kendi Türkçe sesi (Siri kestirmesi ve panel).
 import { plain } from "./logic.js";
 import { plainText } from "./panel.js";
+import { VOCABULARY } from "./sozluk.js";
 
 export const MAX_SPOKEN = 600;      // sesli okunan cevabın en uzun hâli (harf); fazlası ekranda ya da Telegram'da durur
 const MAX_HINT_CODES = 12;
@@ -16,11 +17,11 @@ export function speechHint(schedule = {}) {
 }
 
 // Panelde bitmiş ses kaydını Google Gemini yazıya çevirir (isteğe bağlı, GEMINI_API_KEY): gürültüde Whisper'ın yarısı kadar
-// yanılıyor, sessizlikte cümle uydurmuyor. Ücretsiz katman günde 300 istek verir ve Google gönderilen sesi ürün geliştirmede
+// yanılıyor, sessizlikte cümle uydurmuyor. Ücretsiz katman günde 300 istek verir (bitince geminiLive) ve Google gönderilen sesi ürün geliştirmede
 // kullanabilir; bu yüzden Telegram'ın sesli mesajları (başkasından iletilmiş olabilir) ve konuşurkenki önizlemeler buraya gitmez.
 const GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/interactions";
-const TERMS = ["Jarvis", "Aklımda", "Canvas", "fitness", "yemekhane", "tramvay", "otobüs", "hatırlat", "ödev", "vize", "final", "quiz", "lab"];
-export const speechTerms = (schedule) => [...TERMS, ...courseCodes(schedule)];
+// names: ders kodu -> dersin adı (Jarvis'in Canvas'tan sakladığı)
+export const speechTerms = (schedule, names) => [...new Set([...courseCodes(schedule), ...Object.values(names ?? {}).filter((x) => typeof x === "string" && x.trim()), ...VOCABULARY])];
 // audio: base64 WAV. Söz yoksa "" döner. Hata yalnızca durum kodudur (gövde anahtarı ya da sözü içerebilir).
 export async function geminiSpeech(fetchFn, key, audio, terms) {
   const res = await fetchFn(GEMINI_URL, {
@@ -38,6 +39,49 @@ export async function geminiSpeech(fetchFn, key, audio, terms) {
   const parts = (out?.steps ?? []).filter((s) => s?.type === "model_output").flatMap((s) => s.content ?? []).map((c) => c?.text);
   if (out?.status !== "completed" || parts.some((t) => typeof t !== "string")) throw new Error("Gemini beklenmeyen cevap verdi");
   return parts.join(" ").trim();
+}
+// Günlük hak bitince aynı işi yapan canlı model: Google günlük istek sınırı belirtmiyor (yalnız dakikada 50.000 token). Doğruluğu
+// aynı düzeyde ama yavaş: kısa cümle ~1,5 sn, 1 dakikalık kayıt ~17 sn. Anahtar adreste değil başlıkta gider.
+const GEMINI_LIVE_URL = "https://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
+const WAV_HEAD = 64, LIVE_CHUNK = 43008;   // base64 harfi: 64 = 44 baytlık WAV başlığı + 2 örnek; parça 8'in katı, örnekler bölünmez
+export async function geminiLive(fetchFn, key, audio, terms) {
+  const stop = new AbortController(), limit = setTimeout(() => stop.abort(), 20000);   // yükleme ve yedekteki Whisper ile panelin 60 saniyesine sığar
+  let ws, quiet;
+  try {
+    const res = await fetchFn(GEMINI_LIVE_URL, { headers: { Upgrade: "websocket", "X-Goog-Api-Key": key }, signal: stop.signal });
+    ws = res.webSocket;
+    if (!ws) throw new Error(`Gemini canlı ${res.status}`);
+    ws.accept();
+    return await new Promise((resolve, reject) => {
+      const send = (o) => ws.send(JSON.stringify(o)), realtime = (o) => send({ realtimeInput: o });
+      let text = "";
+      stop.signal.addEventListener("abort", () => reject(new Error("Gemini canlı zamanında bitmedi")));
+      ws.addEventListener("error", () => reject(new Error("Gemini canlı koptu")));
+      ws.addEventListener("close", (e) => reject(new Error(`Gemini canlı kapandı ${e.code}`)));   // sınırda 1011
+      ws.addEventListener("message", (e) => {
+        let m;
+        try { m = JSON.parse(typeof e.data === "string" ? e.data : new TextDecoder().decode(e.data)); } catch { return reject(new Error("Gemini canlı beklenmeyen cevap verdi")); }
+        if (m.setupComplete) {
+          realtime({ activityStart: {} });
+          for (let i = WAV_HEAD; i < audio.length; i += LIVE_CHUNK) realtime({ audio: { data: audio.slice(i, i + LIVE_CHUNK), mimeType: "audio/pcm;rate=16000" } });
+          realtime({ activityEnd: {} });
+        }
+        const said = m.serverContent;
+        if (typeof said?.inputTranscription?.text === "string") text += said.inputTranscription.text;
+        if (said?.generationComplete || said?.turnComplete) resolve(text.trim());
+        // Söz yoksa sunucu yalnız bunu gönderir ve susar
+        if (m.voiceActivity?.type === "ACTIVITY_END") quiet = setTimeout(() => resolve(text.trim()), 2500);
+      });
+      send({ setup: {
+        model: "models/gemini-transcribe-live-1", generationConfig: { responseModalities: ["TEXT"] },
+        realtimeInputConfig: { automaticActivityDetection: { disabled: true } },
+        inputAudioTranscription: { languageCodes: ["tr-TR"], customVocabulary: terms },
+      } });
+    });
+  } finally {
+    clearTimeout(limit); clearTimeout(quiet);
+    try { ws?.close(); } catch { /* zaten kapandı */ }
+  }
 }
 
 // Whisper sessizlikte ya da gürültüde bazen eğitim verisindeki altyazı kalıplarını "duyar"; bunlar boş sayılır.

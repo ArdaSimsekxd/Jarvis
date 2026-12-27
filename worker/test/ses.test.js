@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { CLOUD_VOICES, MAX_SPOKEN, cleanTranscript, cloudSpeech, goodbyeReply, isGoodbye, sayText, speakable, speechHint, spoken } from "../src/ses.js";
+import { CLOUD_VOICES, MAX_SPOKEN, cleanTranscript, cloudSpeech, geminiLive, goodbyeReply, isGoodbye, sayText, speakable, speechHint, speechTerms, spoken } from "../src/ses.js";
 import { PANEL_KEY } from "../src/panel.js";
 import { PERSONA_KEY } from "../src/brain.js";
 import { parseSchedule } from "../src/logic.js";
@@ -224,14 +224,14 @@ async function withGemini(answer, run) {
   const real = globalThis.fetch, sent = [];
   globalThis.fetch = async (url, init) => {
     if (!String(url).startsWith("https://generativelanguage.googleapis.com/")) throw new Error("beklenmeyen istek");
-    sent.push({ url: String(url), headers: init.headers, body: JSON.parse(init.body) });
+    sent.push({ url: String(url), headers: init.headers, body: JSON.parse(init.body ?? "null") });
     if (answer instanceof Error) throw answer;
     return answer.clone();
   };
   try { return { res: await run(), sent }; } finally { globalThis.fetch = real; }
 }
 const said = (text) => Response.json({ status: "completed", steps: [{ type: "model_output", content: [{ type: "text", text }] }] });
-const geminiEnv = (ai) => ({ KV: fakeKv({ [PANEL_KEY]: "panel-anahtar" }), AI: ai, GEMINI_API_KEY: "gizli-anahtar", SCHEDULE: "Pazar 08:00-09:45 PHYS101 B101" });
+const geminiEnv = (ai) => ({ KV: fakeKv({ [PANEL_KEY]: "panel-anahtar", "cache:coursenames": '{"PHYS101":"Fizik"}' }), AI: ai, GEMINI_API_KEY: "gizli-anahtar", SCHEDULE: "Pazar 08:00-09:45 PHYS101 B101" });
 
 test("gemini: bitmiş yazdırmayı ve konuşmayı o çevirir, Whisper çalışmaz; anahtar yalnız başlıkta", async () => {
   const ai = fakeAi("yanlış");
@@ -243,7 +243,7 @@ test("gemini: bitmiş yazdırmayı ve konuşmayı o çevirir, Whisper çalışma
   assert.equal(sent[0].body.store, false);
   const cfg = sent[0].body.generation_config.transcription_config;
   assert.deepEqual(cfg.language_codes, ["tr-TR"]);
-  assert.ok(cfg.custom_vocabulary.includes("PHYS101") && cfg.custom_vocabulary.includes("Aklımda"));
+  for (const w of ["PHYS101", "Aklımda", "Fizik"]) assert.ok(cfg.custom_vocabulary.includes(w), w);
   const talk = await withGemini(said("Teşekkürler Jarvis."), async () => (await voice(geminiEnv(fakeAi("x")))).json());
   assert.equal(talk.res.text, "Teşekkürler Jarvis.");
   assert.equal(talk.res.end, true);
@@ -269,7 +269,7 @@ test("gemini: sınır, kopma ya da yarım cevapta Whisper dinler; kayda anahtar 
       assert.equal(talk.res.end, true);
     }
   } finally { console.error = real; }
-  assert.match(logged.join(), /Gemini 429/);
+  assert.match(logged.join(), /Gemini canlı 429/);
   assert.doesNotMatch(logged.join(), /GIZLI|gizli-anahtar/);
 });
 
@@ -277,4 +277,70 @@ test("gemini: anahtar kurulumda Cloudflare'e taşınır", () => {
   const read = (f) => readFileSync(new URL(`../../${f}`, import.meta.url), "utf8");
   assert.match(read(".github/workflows/deploy-worker.yml"), /GEMINI_API_KEY: \$\{\{ secrets\.GEMINI_API_KEY \}\}/);
   assert.match(read("scripts/deploy_worker.sh"), /--arg GEMINI_API_KEY "\$\{GEMINI_API_KEY:-\}"/);
+});
+
+test("gemini: kelime listesi kısa ve tekrarsız; bozuk ders kaydı listeyi bozmaz", async () => {
+  const list = speechTerms({ Pazar: [{ code: "PHYS101" }] }, { PHYS101: "Fizik", A: null, B: " ", C: 5, D: "Fizik" });
+  assert.deepEqual(list.slice(0, 2), ["PHYS101", "Fizik"]);
+  assert.equal(new Set(list).size, list.length);
+  assert.ok(list.every((w) => typeof w === "string" && w && w === w.trim()));
+  assert.ok(speechTerms({}).length <= 110, "uzun liste sonucu bozuyor (sozluk.js)");
+  const env = { ...geminiEnv(fakeAi("x")), KV: fakeKv({ [PANEL_KEY]: "panel-anahtar", "cache:coursenames": "bozuk" }) };
+  const { res } = await withGemini(said("saat kaç"), async () => (await voice(env, "?yazi=1&son=1")).json());
+  assert.deepEqual(res, { text: "saat kaç" });
+});
+
+// Canlı modelin sahte bağlantısı: script(mesaj, soket) her gelen mesaja cevap verir
+function fakeLive(script) {
+  const on = {}, sent = [], ws = {
+    closed: 0, accept() {}, close() { ws.closed++; }, addEventListener: (t, fn) => { on[t] = fn; },
+    send(raw) { const m = JSON.parse(raw); sent.push(m); queueMicrotask(() => script(m, ws)); },
+    emit: (o) => on.message({ data: new TextEncoder().encode(JSON.stringify(o)).buffer }), drop: (code) => on.close({ code }),
+  };
+  return { ws, sent };
+}
+async function withLive(live, run) {
+  const real = globalThis.fetch, urls = [];
+  globalThis.fetch = async (url, init) => {
+    urls.push([String(url), init.headers]);
+    return String(url).includes("/ws/") ? { status: 101, webSocket: live?.ws ?? null } : new Response("", { status: 429 });
+  };
+  try { return { res: await run(), urls }; } finally { globalThis.fetch = real; }
+}
+const quietly = async (run) => { const real = console.error; console.error = () => {}; try { return await run(); } finally { console.error = real; } };
+
+test("gemini: günlük hak bitince canlı model yazar; ses parçaları eksiksiz, anahtar adreste değil", async () => {
+  const live = fakeLive((m, ws) => {
+    if (m.setup) ws.emit({ setupComplete: {} });
+    if (m.realtimeInput?.activityEnd) { ws.emit({ serverContent: { inputTranscription: { text: "Yarın ne" } } }); ws.emit({ serverContent: { inputTranscription: { text: " dersler var?" }, generationComplete: true } }); }
+  });
+  const wav = new Uint8Array(100000).map((_, i) => i % 251), audio = Buffer.from(wav).toString("base64");
+  const seen = [], text = await geminiLive(async (url, init) => { seen.push(url, init.headers); return { status: 101, webSocket: live.ws }; }, "gizli-anahtar", audio, ["Aklımda"]);
+  assert.equal(text, "Yarın ne dersler var?");
+  assert.doesNotMatch(seen[0] + JSON.stringify(live.sent), /gizli-anahtar/);
+  assert.equal(seen[1]["X-Goog-Api-Key"], "gizli-anahtar");
+  assert.deepEqual(live.sent[0].setup.inputAudioTranscription, { languageCodes: ["tr-TR"], customVocabulary: ["Aklımda"] });
+  const parts = live.sent.filter((m) => m.realtimeInput?.audio).map((m) => Buffer.from(m.realtimeInput.audio.data, "base64"));
+  assert.ok(parts.length > 1 && parts.every((x) => x.length % 2 === 0));
+  assert.deepEqual(Buffer.concat(parts), Buffer.from(wav.subarray(48)));
+  assert.ok(live.ws.closed > 0);
+});
+
+test("gemini: 429'da canlı modele geçilir, o da kapanırsa Whisper dinler; başka hatada canlı model denenmez", async () => {
+  const ok = fakeLive((m, ws) => { if (m.setup) ws.emit({ setupComplete: {} }); if (m.realtimeInput?.activityEnd) ws.emit({ serverContent: { inputTranscription: { text: "Saat kaç?" }, generationComplete: true } }); });
+  const ai = fakeAi("yanlış"), good = await withLive(ok, async () => (await voice(geminiEnv(ai), "?yazi=1&son=1")).json());
+  assert.deepEqual([good.res, ai.calls.length, good.urls.length], [{ text: "Saat kaç?" }, 0, 2]);
+  await quietly(async () => {
+    for (const live of [fakeLive((m, ws) => ws.drop(1011)), null]) {
+      const { res } = await withLive(live, async () => (await voice(geminiEnv(fakeAi("saat kaç")), "?yazi=1&son=1")).json());
+      assert.equal(res.text, "saat kaç");
+    }
+    const other = await withGemini(new Response("", { status: 503 }), async () => (await voice(geminiEnv(fakeAi("saat kaç")), "?yazi=1&son=1")).json());
+    assert.deepEqual([other.res.text, other.sent.length], ["saat kaç", 1]);
+  });
+});
+
+test("gemini: canlı model söz duymazsa boş döner", async () => {
+  const live = fakeLive((m, ws) => { if (m.setup) ws.emit({ setupComplete: {} }); if (m.realtimeInput?.activityEnd) ws.emit({ voiceActivity: { type: "ACTIVITY_END" } }); });
+  assert.equal(await geminiLive(async () => ({ status: 101, webSocket: live.ws }), "k", "A".repeat(200), []), "");
 });

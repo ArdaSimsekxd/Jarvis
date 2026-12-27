@@ -61,7 +61,7 @@ import { cmdPilot, pilotDecide } from "./pilot.js";
 import { cmdKumanda, kumandaRequest } from "./kumanda.js";
 import { loopAllowed } from "./beyin_dongu.js";
 import { GROQ_CHAT_MODEL, GROQ_MODEL, askGroq } from "./groq.js";
-import { cleanTranscript, closeEnough, cloudSpeech, FIX_PROMPT, geminiSpeech, goodbyeReply, isGoodbye, letters, meaningChanged, NATURAL_HINT, sayText, speechHint, speechTerms } from "./ses.js";
+import { cleanTranscript, closeEnough, cloudSpeech, FIX_PROMPT, geminiLive, geminiSpeech, goodbyeReply, isGoodbye, letters, meaningChanged, NATURAL_HINT, sayText, speechHint, speechTerms } from "./ses.js";
 import { muted, muteRequest, muteToday } from "./rehber.js";
 import { bagFor, ozet, pushMessage } from "./teslim.js";
 import { cmdTeslim } from "./teslim_komut.js";
@@ -362,10 +362,15 @@ export async function transcribeAudio(env, bytes, hint = "", dropEcho = true) {
 }
 
 // Panelin bitmiş kaydı önce Gemini'ye gider. null: anahtar yok ya da hata/sınır; o zaman Whisper dinler.
-async function geminiHear(env, bytes, schedule) {
+async function geminiHear(env, bytes, { kv, schedule }) {
   if (!env.GEMINI_API_KEY) return null;
+  const names = await kv.get(NAMES_KEY).then(JSON.parse).catch(() => null);   // yalnız hazır kayıt: Canvas beklenmez
+  const ask = [fetch, env.GEMINI_API_KEY, toBase64(bytes), speechTerms(schedule, names)];
   try {
-    return await geminiSpeech(fetch, env.GEMINI_API_KEY, toBase64(bytes), speechTerms(schedule));
+    return await geminiSpeech(...ask).catch((err) => {
+      if (err?.message !== "Gemini 429") throw err;   // canlı model yalnız hak bitince: başka hatada ikisini beklemek panelin 60 saniyesini aşar
+      return geminiLive(...ask);
+    });
   } catch (err) {
     console.error("Gemini sesi yazıya çeviremedi", err?.message);
     return null;
@@ -405,7 +410,7 @@ export async function dictation(env, bytes, hint = "") {
 // ms: yazıya çevirme ve düşünme süreleri (panel seslendirme süresini ekleyip kayda yazar; konuşma modunu hızlandırmak için)
 async function appVoice(env, c, bytes) {
   const started = Date.now();
-  const text = await geminiHear(env, bytes, c.schedule) ?? await transcribeAudio(env, bytes, speechHint(c.schedule));
+  const text = await geminiHear(env, bytes, c) ?? await transcribeAudio(env, bytes, speechHint(c.schedule));
   const heard = Date.now();
   if (!text) return { text: "", replies: [] };
   if (isGoodbye(text)) {
@@ -1367,7 +1372,7 @@ export default {
         // son: kayıt bitti (konuşurken gelen önizlemeler tek dinlemeyle geçer)
         transcribe: env.AI ? async (bytes, son) => {
           if (!son) return { text: await transcribeAudio(env, bytes, speechHint(c.schedule)) };
-          const text = await geminiHear(env, bytes, c.schedule);
+          const text = await geminiHear(env, bytes, c);
           return text === null ? dictation(env, bytes, speechHint(c.schedule)) : { text };
         } : null,
         chatLog: env.PC ? async () => (await pcCall(env, "chatget")).log ?? [] : null,
