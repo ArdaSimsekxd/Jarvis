@@ -1379,7 +1379,7 @@ def setup():
 
     HOME.mkdir(parents=True, exist_ok=True)
     old = load_config() or {}
-    CONFIG.write_text(json.dumps({"server": server, "token": token, "uygulamalar": old.get("uygulamalar", {})},
+    CONFIG.write_text(json.dumps({"uygulamalar": {}, **old, "server": server, "token": token},
                                  ensure_ascii=False, indent=2), encoding="utf-8")
     SCRIPT.write_text(strip_pairing(Path(__file__).read_text(encoding="utf-8")), encoding="utf-8")
     set_autostart(True)
