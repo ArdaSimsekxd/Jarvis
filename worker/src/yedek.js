@@ -236,7 +236,17 @@ export async function applyRestore(ctx) {
   const raw = await ctx.kv.get(RESTORE_KEY);
   if (!raw) return "Onay bekleyen bir yedek yok. Geri yüklemek için yedek dosyasını buraya belge olarak gönder.";
   await ctx.kv.delete(RESTORE_KEY);
-  const v = JSON.parse(raw).veriler;
+  try {
+    return await writeRestore(ctx, JSON.parse(raw).veriler);
+  } catch (err) {
+    // Aynı yedeği yeniden yazmak zararsız: kayıtlar aynı değeri alır, var olan hatırlatma ikinci kez eklenmez
+    console.error("yedek geri yükleme yarıda kaldı", err);
+    await ctx.kv.put(RESTORE_KEY, raw, { expirationTtl: RESTORE_TTL });
+    return "⚠️ Geri yükleme yarıda kaldı: kayıtların bir kısmı yazılmış olabilir. Tamamlamak için 10 dakika içinde <code>/yedek onayla</code> yaz.";
+  }
+}
+
+async function writeRestore(ctx, v) {
   let count = 0;
   const put = async (key, value, options) => { await sirali(ctx, "yaz", [key, typeof value === "string" ? value : JSON.stringify(value), options]); count++; };
   for (const [name, value] of Object.entries(v)) {

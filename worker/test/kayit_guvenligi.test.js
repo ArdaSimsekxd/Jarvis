@@ -119,3 +119,18 @@ test("yedek geri yüklenirken ve hemen sonra eklenen harcama ne kaybolur ne eski
   await sirali(ctx, "harcamaEkle", { kurus: 700, cat: "sonra", day: NOW });
   assert.deepEqual(JSON.parse(kv.values.get(month)).items.map((x) => x.cat), ["yedek", "sonra"]);
 });
+
+test("yarıda kalan geri yükleme söylenir ve aynı yedek yeniden onaylanabilir", async () => {
+  const m = new Map(), kv = { get: async (k) => m.get(k) ?? null, put: async (k, v) => void m.set(k, String(v)), delete: async (k) => void m.delete(k) };
+  const saved = [];
+  let n = 0;
+  const ctx = {
+    kv, now: Date.now(), maxReminders: 20, reminders: async () => saved, saveReminder: async (at, text) => void saved.push({ at, text }),
+    siraCall: async ({ arg }) => { if (++n === 2) throw new Error("bağlantı düştü"); await kv.put(...arg); return { sonuc: null }; },
+  };
+  const ay = { next: 1, items: [] };
+  m.set(RESTORE_KEY, JSON.stringify({ veriler: { harcama: { "2026-10": ay, "2026-11": ay, "2026-12": ay } } }));
+  assert.match(await applyRestore(ctx), /yarıda kaldı.*\/yedek onayla/s);
+  assert.match(await applyRestore(ctx), /✅ Yedek geri yüklendi: 3 kayıt/);
+  assert.deepEqual([...m.keys()].sort(), ["harcama:2026-10", "harcama:2026-11", "harcama:2026-12"]);
+});
