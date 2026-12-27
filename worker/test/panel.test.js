@@ -2557,3 +2557,8 @@ test("bildirim denemesi sürerken yazı silinmez", () => {
   assert.match(PANEL_HTML, /pushReport\("Bu cihazda bildirim deneniyor…", true\);/);
   assert.match(PANEL_HTML, /if \(!keep\) noteTimer = setTimeout/);
 });
+
+test("bildirim aboneliği Chrome'un kendi yeniden denemesini bekler", () => {
+  assert.match(PANEL_HTML, /SUBSCRIBE_MS=45000;/);
+  assert.equal(PANEL_HTML.split("pushWait(manager.subscribe(options), SUBSCRIBE_MS)").length - 1, 2);
+});
