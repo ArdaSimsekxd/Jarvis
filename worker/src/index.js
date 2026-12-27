@@ -61,7 +61,7 @@ import { cmdPilot, pilotDecide } from "./pilot.js";
 import { cmdKumanda, kumandaRequest } from "./kumanda.js";
 import { loopAllowed } from "./beyin_dongu.js";
 import { GROQ_CHAT_MODEL, GROQ_MODEL, askGroq } from "./groq.js";
-import { cleanTranscript, closeEnough, cloudSpeech, FIX_PROMPT, goodbyeReply, isGoodbye, letters, meaningChanged, NATURAL_HINT, sayText, speechHint } from "./ses.js";
+import { cleanTranscript, closeEnough, cloudSpeech, FIX_PROMPT, geminiSpeech, goodbyeReply, isGoodbye, letters, meaningChanged, NATURAL_HINT, sayText, speechHint, speechTerms } from "./ses.js";
 import { muted, muteRequest, muteToday } from "./rehber.js";
 import { bagFor, ozet, pushMessage } from "./teslim.js";
 import { cmdTeslim } from "./teslim_komut.js";
@@ -361,7 +361,18 @@ export async function transcribeAudio(env, bytes, hint = "", dropEcho = true) {
   return cleanTranscript(out?.text, dropEcho ? hint : "");
 }
 
-// Mikrofonla yazdırma: kayıt iki kez dinlenir, dil modeli ikisinden doğru cümleyi çıkarır. Yazıyı kullanıcı görüp gönderdiği
+// Panelin bitmiş kaydı önce Gemini'ye gider. null: anahtar yok ya da hata/sınır; o zaman Whisper dinler.
+async function geminiHear(env, bytes, schedule) {
+  if (!env.GEMINI_API_KEY) return null;
+  try {
+    return await geminiSpeech(fetch, env.GEMINI_API_KEY, toBase64(bytes), speechTerms(schedule));
+  } catch (err) {
+    console.error("Gemini sesi yazıya çeviremedi", err?.message);
+    return null;
+  }
+}
+
+// Gemini yoksa mikrofonla yazdırma: kayıt iki kez dinlenir, dil modeli ikisinden doğru cümleyi çıkarır. Yazıyı kullanıcı görüp gönderdiği
 // için yalnız burada yapılır; konuşma modunda söz doğrudan işlendiğinden akıcı bir yanlış daha tehlikelidir.
 // heard: düzeltme yazıyı değiştirdiyse ilk duyulan (panel gösterir).
 export async function dictation(env, bytes, hint = "") {
@@ -394,7 +405,7 @@ export async function dictation(env, bytes, hint = "") {
 // ms: yazıya çevirme ve düşünme süreleri (panel seslendirme süresini ekleyip kayda yazar; konuşma modunu hızlandırmak için)
 async function appVoice(env, c, bytes) {
   const started = Date.now();
-  const text = await transcribeAudio(env, bytes, speechHint(c.schedule));
+  const text = await geminiHear(env, bytes, c.schedule) ?? await transcribeAudio(env, bytes, speechHint(c.schedule));
   const heard = Date.now();
   if (!text) return { text: "", replies: [] };
   if (isGoodbye(text)) {
@@ -1354,7 +1365,11 @@ export default {
         logVoice: ({ text, replies }) => saveExchange(env, ctx, `🎙 ${text}`, replies),
         // Mikrofon düğmesi: yalnızca yazıya çevirir; yazı gönderilmeden önce kullanıcı görür ve düzeltir
         // son: kayıt bitti (konuşurken gelen önizlemeler tek dinlemeyle geçer)
-        transcribe: env.AI ? async (bytes, son) => (son ? dictation(env, bytes, speechHint(c.schedule)) : { text: await transcribeAudio(env, bytes, speechHint(c.schedule)) }) : null,
+        transcribe: env.AI ? async (bytes, son) => {
+          if (!son) return { text: await transcribeAudio(env, bytes, speechHint(c.schedule)) };
+          const text = await geminiHear(env, bytes, c.schedule);
+          return text === null ? dictation(env, bytes, speechHint(c.schedule)) : { text };
+        } : null,
         chatLog: env.PC ? async () => (await pcCall(env, "chatget")).log ?? [] : null,
         chatClear: env.PC ? () => pcCall(env, "chatclear") : null,
         dropReminder: async (key) => {

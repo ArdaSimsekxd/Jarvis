@@ -2632,5 +2632,5 @@ test("mikrofon: ses hiç gelmezse 4 saniyede söyler ve yeniden denenebilir; yaz
   v.fire("mic", "pointerdown");
   v.runTimer(300);
   await settle();
-  assert.ok(v.page.timers.some((t) => t.ms === 45000), "istek süresi sınırlı");
+  assert.ok(v.page.timers.some((t) => t.ms === 60000 && /abort/.test(String(t.fn))), "istek süresi sınırlı");
 });

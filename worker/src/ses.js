@@ -9,9 +9,35 @@ const MAX_HINT_CODES = 12;
 // Whisper'a verilen bağlam (initial_prompt): model bunu konuşmanın öncesi sayar, ders kodlarını ve Jarvis'in sık duyduğu
 // özel sözcükleri doğru yazar ("i i dört yüz elli iki" yerine "EE452"). Kişisel bilgi yalnızca ders kodlarıdır.
 const WORDS = "Aklımda listesine ekle, Canvas ödevleri, fitness randevusu, yemekhane menüsü, tramvay ve otobüs saatleri, hatırlatma kur, vize, final, quiz, lab";
+const courseCodes = (schedule) => [...new Set(Object.values(schedule ?? {}).flat().map((x) => x?.code).filter(Boolean))].slice(0, MAX_HINT_CODES);
 export function speechHint(schedule = {}) {
-  const codes = [...new Set(Object.values(schedule ?? {}).flat().map((x) => x?.code).filter(Boolean))].slice(0, MAX_HINT_CODES);
+  const codes = courseCodes(schedule);
   return `Jarvis, ${codes.length ? `${codes.join(", ")} derslerim. ` : ""}${WORDS}.`;
+}
+
+// Panelde bitmiş ses kaydını Google Gemini yazıya çevirir (isteğe bağlı, GEMINI_API_KEY): gürültüde Whisper'ın yarısı kadar
+// yanılıyor, sessizlikte cümle uydurmuyor. Ücretsiz katman günde 300 istek verir ve Google gönderilen sesi ürün geliştirmede
+// kullanabilir; bu yüzden Telegram'ın sesli mesajları (başkasından iletilmiş olabilir) ve konuşurkenki önizlemeler buraya gitmez.
+const GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/interactions";
+const TERMS = ["Jarvis", "Aklımda", "Canvas", "fitness", "yemekhane", "tramvay", "otobüs", "hatırlat", "ödev", "vize", "final", "quiz", "lab"];
+export const speechTerms = (schedule) => [...TERMS, ...courseCodes(schedule)];
+// audio: base64 WAV. Söz yoksa "" döner. Hata yalnızca durum kodudur (gövde anahtarı ya da sözü içerebilir).
+export async function geminiSpeech(fetchFn, key, audio, terms) {
+  const res = await fetchFn(GEMINI_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Goog-Api-Key": key },
+    body: JSON.stringify({
+      model: "gemini-transcribe-1", store: false,
+      input: [{ type: "audio", data: audio, mime_type: "audio/wav" }],
+      generation_config: { transcription_config: { language_codes: ["tr-TR"], custom_vocabulary: terms } },
+    }),
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!res.ok) throw new Error(`Gemini ${res.status}`);
+  const out = await res.json().catch(() => null);   // ayrıştırma hatasının metni sözün bir parçasını taşır
+  const parts = (out?.steps ?? []).filter((s) => s?.type === "model_output").flatMap((s) => s.content ?? []).map((c) => c?.text);
+  if (out?.status !== "completed" || parts.some((t) => typeof t !== "string")) throw new Error("Gemini beklenmeyen cevap verdi");
+  return parts.join(" ").trim();
 }
 
 // Whisper sessizlikte ya da gürültüde bazen eğitim verisindeki altyazı kalıplarını "duyar"; bunlar boş sayılır.

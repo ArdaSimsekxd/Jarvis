@@ -404,9 +404,9 @@ export const PANEL_JS_UYANDIRMA = String.raw`  // ---------- uyandırma sözü: 
   // Mikrofon düğmesi: söylenen yazma çubuğuna yazılır, gönderilmez. Kullanıcı doğruluğunu görür, düzeltir, kendisi gönderir.
   function dictate(body) {
     jarvis("think");
-    // Bağlantı askıda kalırsa mikrofon kilitlenmesin
+    // Bağlantı askıda kalırsa mikrofon kilitlenmesin. Süre, yavaş yükleme + Gemini + yedekteki Whisper ve düzeltmeye yeter
     var control = window.AbortController ? new AbortController() : undefined;
-    var limit = setTimeout(function () { if (control) control.abort(); }, 45000);
+    var limit = setTimeout(function () { if (control) control.abort(); }, 60000);
     fetch("/panel/voice?yazi=1&son=1", { method: "POST", signal: control && control.signal, headers: { Authorization: "Bearer " + key, "Content-Type": "audio/wav" }, body: body })
       .then(function (res) { if (res.status === 401) throw new Error("yetki"); return res.json(); })
       .then(function (res) {

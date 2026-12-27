@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { CLOUD_VOICES, MAX_SPOKEN, cleanTranscript, cloudSpeech, goodbyeReply, isGoodbye, sayText, speakable, speechHint, spoken } from "../src/ses.js";
 import { PANEL_KEY } from "../src/panel.js";
@@ -216,4 +217,64 @@ test("yazdırma: bağlam cümlesinin yankısı gerçek sözün yerine geçmez, t
   assert.deepEqual(await dict("En uzak tramvay kaçta?", "En yakın tramvay kaçta?", down), { text: "En uzak tramvay kaçta?" });
   assert.equal((await dict("Hesabımda 50 TL var", "Hesabımda -50 TL var", "Hesabımda 50 TL var")).heard, "Hesabımda -50 TL var", "işaret değiştiyse gösterilir");
   assert.deepEqual(await dict(down, q, q), { text: q });
+});
+
+// Google'a giden istekler tutulur; answer bir Response ya da fırlatılacak Error
+async function withGemini(answer, run) {
+  const real = globalThis.fetch, sent = [];
+  globalThis.fetch = async (url, init) => {
+    if (!String(url).startsWith("https://generativelanguage.googleapis.com/")) throw new Error("beklenmeyen istek");
+    sent.push({ url: String(url), headers: init.headers, body: JSON.parse(init.body) });
+    if (answer instanceof Error) throw answer;
+    return answer.clone();
+  };
+  try { return { res: await run(), sent }; } finally { globalThis.fetch = real; }
+}
+const said = (text) => Response.json({ status: "completed", steps: [{ type: "model_output", content: [{ type: "text", text }] }] });
+const geminiEnv = (ai) => ({ KV: fakeKv({ [PANEL_KEY]: "panel-anahtar" }), AI: ai, GEMINI_API_KEY: "gizli-anahtar", SCHEDULE: "Pazar 08:00-09:45 PHYS101 B101" });
+
+test("gemini: bitmiş yazdırmayı ve konuşmayı o çevirir, Whisper çalışmaz; anahtar yalnız başlıkta", async () => {
+  const ai = fakeAi("yanlış");
+  const { res, sent } = await withGemini(said("Yarın ne dersler var?"), async () => (await voice(geminiEnv(ai), "?yazi=1&son=1")).json());
+  assert.deepEqual(res, { text: "Yarın ne dersler var?" });
+  assert.equal(ai.calls.length, 0);
+  assert.equal(sent[0].headers["X-Goog-Api-Key"], "gizli-anahtar");
+  assert.doesNotMatch(sent[0].url + JSON.stringify(sent[0].body), /gizli-anahtar/);
+  assert.equal(sent[0].body.store, false);
+  const cfg = sent[0].body.generation_config.transcription_config;
+  assert.deepEqual(cfg.language_codes, ["tr-TR"]);
+  assert.ok(cfg.custom_vocabulary.includes("PHYS101") && cfg.custom_vocabulary.includes("Aklımda"));
+  const talk = await withGemini(said("Teşekkürler Jarvis."), async () => (await voice(geminiEnv(fakeAi("x")))).json());
+  assert.equal(talk.res.text, "Teşekkürler Jarvis.");
+  assert.equal(talk.res.end, true);
+});
+
+test("gemini: önizleme Google'a gitmez; sessizlik boş döner, Whisper'a sorulmaz", async () => {
+  const live = await withGemini(said("x"), async () => (await voice(geminiEnv(fakeAi("saat kaç")), "?yazi=1")).json());
+  assert.deepEqual([live.res.text, live.sent.length], ["saat kaç", 0]);
+  const ai = fakeAi("Altyazı M.K."), quiet = await withGemini(Response.json({ status: "completed" }), async () => (await voice(geminiEnv(ai), "?yazi=1&son=1")).json());
+  assert.match(quiet.res.error, /bir şey duyamadım/);
+  assert.equal(ai.calls.length, 0);
+});
+
+test("gemini: sınır, kopma ya da yarım cevapta Whisper dinler; kayda anahtar ve cevap gövdesi yazılmaz", async () => {
+  const real = console.error, logged = [];
+  console.error = (...a) => logged.push(a.join(" "));
+  try {
+    for (const bad of [new Response("GIZLI gövde", { status: 429 }), new Error("bağlantı düştü"), Response.json({ status: "failed" }),
+      new Response('{"steps":[{"text":GIZLI mesaj'), said(42)]) {
+      const got = await withGemini(bad, async () => (await voice(geminiEnv(fakeAi("saat kaç")), "?yazi=1&son=1")).json());
+      assert.equal(got.res.text, "saat kaç");
+      const talk = await withGemini(bad, async () => (await voice(geminiEnv(fakeAi("teşekkürler")))).json());
+      assert.equal(talk.res.end, true);
+    }
+  } finally { console.error = real; }
+  assert.match(logged.join(), /Gemini 429/);
+  assert.doesNotMatch(logged.join(), /GIZLI|gizli-anahtar/);
+});
+
+test("gemini: anahtar kurulumda Cloudflare'e taşınır", () => {
+  const read = (f) => readFileSync(new URL(`../../${f}`, import.meta.url), "utf8");
+  assert.match(read(".github/workflows/deploy-worker.yml"), /GEMINI_API_KEY: \$\{\{ secrets\.GEMINI_API_KEY \}\}/);
+  assert.match(read("scripts/deploy_worker.sh"), /--arg GEMINI_API_KEY "\$\{GEMINI_API_KEY:-\}"/);
 });
