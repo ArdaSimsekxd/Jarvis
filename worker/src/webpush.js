@@ -80,6 +80,10 @@ export async function sendPush(subscription, data, vapid, subject, fetcher = fet
   return res.status;
 }
 
+// Abonelik telefonda mı? shortcut: yalnız iPhone (Apple adresi) telefon sayılır, Android'le masaüstü Chrome aynı adresi
+// kullanır; Android telefona geçilirse abonelik kaydına cihaz türü eklenmeli.
+export const isPhone = (sub) => /^https:\/\/(?:[^/]+\.)?push\.apple\.com\//.test(sub?.endpoint ?? "");
+
 // Yalnızca bilinen bildirim servislerine gönderilir (abonelik adresi dışarıdan geldiği için).
 export function trustedEndpoint(url) {
   try {

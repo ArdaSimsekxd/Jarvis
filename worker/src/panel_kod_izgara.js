@@ -85,10 +85,10 @@ ${WAKE_DETECTOR}
     sub("kAklSub", data.resume ? "Kaldığın yer · " + data.resume.text : ak[0] ? ak[0].text : "Liste boş");
 
     deckPc(data.pc);
-    // Hiçbir cihaz bildirim almıyorsa zil uyarır (otomatik bildirimlerin Telegram yedeği yok)
-    var bell = $("agendaBell"), noDevice = data.pushDevices === 0;
+    // Kayıtlı telefon yoksa zil uyarır (o zaman bildirimler Telegram'dan gider)
+    var bell = $("agendaBell"), noDevice = data.pushPhones === 0;
     bell.classList.toggle("nodevice", noDevice);
-    bell.title = noDevice ? "Bildirimler hiçbir cihaza gitmiyor: dokun, Bildirim testi'ne bas" : "Bildirim merkezi";
+    bell.title = noDevice ? "Telefonun kayıtlı değil, bildirimler Telegram'dan geliyor: Jarvis'i telefonda Ana Ekran'dan aç, zile dokun, Bildirim testi'ne bas" : "Bildirim merkezi";
 
     var a = data.ani || {};
     put("kAni", a.today ? "Bugün tamam" : "Bugün boş", "big word" + (a.today ? " now" : ""));

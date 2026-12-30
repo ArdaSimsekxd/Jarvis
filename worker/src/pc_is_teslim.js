@@ -29,34 +29,41 @@ export const TESLIM_OPS = {
     const r = await storage.transaction(async (tx) => {
       const r = plan({
         items: cleanItems(body.items), kuyruk: (await tx.get(Q)) ?? [], durum: (await tx.get(ST)) ?? {},
-        ayar: await tx.get(AYAR), bag: body.bag ?? {}, gorunur: hub.appVisible(), now,
+        ayar: await tx.get(AYAR), bag: body.bag ?? {}, gorunur: hub.appVisible(undefined, "tel"), now,
       });
       await tx.put(Q, r.kuyruk);
       await tx.put(ST, r.durum);
       return r;
     });
-    // Masa başındaysa (bilgisayar son 5 dk'da kullanıldı) bildirim Windows bildirimi olur; gösterilemezse telefona gider
+    // Telefona her zaman gider. Masa başındaysa (bilgisayar son 5 dk'da kullanıldı) Windows bildirimi de çıkar; o zaman ve
+    // masaüstünde panel ekrandayken bilgisayardaki tarayıcıya ayrıca gönderilmez.
     const idle = r.gonder.length ? await deskIdle(hub) : null;
-    let sent = 0, masada = 0;
+    const panelAcik = hub.appVisible();
+    let sent = 0, masada = 0, telegram = 0;
     for (const t of r.gonder) {
       const m = pushMessage(t);
+      let toast = false;
       if (idle !== null && idle < MASA_SN) {
         const a = await hub.ask({ is: "bildir", arg: JSON.stringify(m) }, BILDIR_MS).catch(() => null);
-        if (a?.reply === "ok") { masada += 1; continue; }
+        toast = a?.reply === "ok";
+        if (toast) masada += 1;
       }
-      sent += (await hub.internal("push", m).catch(() => null))?.sent ?? 0;
+      const p = await hub.internal("push", { ...m, metin: t, yalnizTel: toast || panelAcik }).catch(() => null);
+      sent += p?.sent ?? 0;
+      if (p?.telegram) telegram += 1;
     }
-    if (masada) {
+    if (masada || telegram) {
       await storage.transaction(async (tx) => {
         const st = (await tx.get(ST)) ?? {};
         const g = dateKey(now), day = { ...(st.sayac?.[g] ?? {}) };
-        day.bilgisayar = { ...(day.bilgisayar ?? {}), masada: (day.bilgisayar?.masada ?? 0) + masada };
+        if (masada) day.bilgisayar = { ...(day.bilgisayar ?? {}), masada: (day.bilgisayar?.masada ?? 0) + masada };
+        if (telegram) day.telefon = { ...(day.telefon ?? {}), telegram: (day.telefon?.telegram ?? 0) + telegram };
         await tx.put(ST, { ...st, sayac: { ...(st.sayac ?? {}), [g]: day } });
       });
     }
-    return { gonder: r.gonder.length, sent, masada, bekleyen: r.kuyruk.length };
+    return { gonder: r.gonder.length, sent, masada, telegram, bekleyen: r.kuyruk.length };
   },
-  // Panel göründü: kullanıcı sohbeti görüyor, bekleyen bildirimler telefona gitmeden boşalır.
+  // Telefondaki panel göründü: kullanıcı sohbeti görüyor, bekleyen bildirimler telefona gitmeden boşalır.
   async gorundu(hub) {
     const storage = hub.state.storage;
     const q = (await storage.get(Q)) ?? [];

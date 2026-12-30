@@ -1,5 +1,6 @@
 // PcHub.internal işleri: Bilgisayar: eşleştirme, telefonumu bul, kayıp modu, konum, karşılama, durum ve iş gönderme; plan, hedef ve kaldığın yer.
 // Her iş (hub, body) alır; hub PcHub'ın kendisidir (depo hub.state.storage). pc.js bu tabloyu OPS'a ekler; bu dosya pc.js'i içe almaz.
+import { isPhone } from "./webpush.js";
 import { changePlans, readPlans } from "./plan.js";
 import { pickerState } from "./fitness_picker.js";
 import { dateKey } from "./logic.js";
@@ -114,8 +115,8 @@ export const CIHAZ_OPS = {
       planner:await readPlans(storage,Date.now()),
       noticeAt:(await storage.get("notices"))?.at(-1)?.at ?? 0,
     } : {};
-    const devices = ((await storage.get("subs")) ?? []).length;   // Web Push aboneliği olan cihaz sayısı
-    return { paired, online, devices, ...plans, ...resume, ...(welcome ? { welcome: true } : {}) };
+    const phones = ((await storage.get("subs")) ?? []).filter(isPhone).length;   // Web Push aboneliği olan telefon sayısı
+    return { paired, online, phones, ...plans, ...resume, ...(welcome ? { welcome: true } : {}) };
   },
   // Ekran görüntüsü ya da kamera fotoğrafı aldırır, Telegram'daki kimliğini döndürür (/ekran, /kamera). Yalnız bu istek
   // sırasında gelen, istenen türdeki görüntü sayılır.

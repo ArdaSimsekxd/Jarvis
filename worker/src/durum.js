@@ -88,19 +88,18 @@ export async function checkNotifications(ctx) {
   if (await ctx.send(text) !== false) await ctx.kv.put(ALERT_KEY, "1");
 }
 
-// Otomatik bildirimlerin Telegram yedeği yok: hiçbir cihaz Web Push'a kayıtlı değilse günde bir kez Telegram'dan söyle.
+// Hiçbir telefon Web Push'a kayıtlı değilse bildirimler Telegram'dan gider (pushAll); haftada bir kez nasıl düzeleceği söylenir.
 export const NO_DEVICE_KEY = "saglik:bildirim";
 const NO_DEVICE_HOUR = 12;
 export async function checkPushDevices(ctx) {
   const t = trParts(ctx.now);
   if (!ctx.pc || ctx.panelOff || t.hh !== NO_DEVICE_HOUR || t.mm > 1) return;
-  const day = dateKey(ctx.now);
-  if (await ctx.kv.get(NO_DEVICE_KEY) === day) return;
+  if (await ctx.kv.get(NO_DEVICE_KEY)) return;
   const status = await ctx.pc.call("status", {});
-  if (!Number.isInteger(status?.devices) || status.devices > 0) return;
-  const text = "🔕 Otomatik bildirimlerin (notlar, mail, hatırlatmalar) hiçbir cihaza ulaşmıyor: kayıtlı cihaz yok. "
-    + "Paneli aç, sağ üstteki zile dokun ve <b>Bildirim testi</b>'ne bas. Mesajlar şimdilik yalnız panelde birikiyor.";
-  if (await ctx.send(text) !== false) await ctx.kv.put(NO_DEVICE_KEY, day, { expirationTtl: 2 * 24 * 60 * 60 });
+  if (!Number.isInteger(status?.phones) || status.phones > 0) return;
+  const text = "🔕 Telefonun Jarvis uygulaması bildirimlerine kayıtlı değil; notlar, mailler ve hatırlatmalar o zamana kadar buradan gelecek. "
+    + "Uygulamadan gelsin istersen: iPhone'da Jarvis'i Ana Ekran'daki simgesinden aç (yoksa Safari'de paneli aç, Paylaş › Ana Ekrana Ekle), sağ üstteki zile dokun ve <b>Bildirim testi</b>'ne bas.";
+  if (await ctx.send(text) !== false) await ctx.kv.put(NO_DEVICE_KEY, dateKey(ctx.now), { expirationTtl: 7 * 24 * 60 * 60 - 3600 });
 }
 
 function jobLine(job, run, now) {
@@ -174,8 +173,11 @@ async function pcPart(ctx) {
   if (!ctx.pc) return null;
   const s = await ctx.pc.call("status").catch(() => null);
   if (!s) return "💻 Bilgisayar: durumu okunamadı";
-  if (!s.paired) return "💻 Bilgisayar: bağlı değil (kurmak için /pc bağla)";
-  return s.online ? "💻 Bilgisayar: açık ve bağlı" : "💻 Bilgisayar: çevrimdışı (kapalı ya da internete bağlı değil)";
+  const phone = !Number.isInteger(s.phones) ? "" : s.phones > 0
+    ? "\n📱 Telefon bildirimi: kayıtlı (görünmüyorsa iPhone Ayarlar › Bildirimler › Jarvis)"
+    : "\n📱 Telefon bildirimi: kayıtlı telefon yok, bildirimler Telegram'dan geliyor";
+  if (!s.paired) return "💻 Bilgisayar: bağlı değil (kurmak için /pc bağla)" + phone;
+  return (s.online ? "💻 Bilgisayar: açık ve bağlı" : "💻 Bilgisayar: çevrimdışı (kapalı ya da internete bağlı değil)") + phone;
 }
 
 // Girilmemiş isteğe bağlı anahtarlar. DISPATCH_TOKEN işler bölümünde, yapay zekâ kendi satırında anlatılır.

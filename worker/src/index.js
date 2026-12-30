@@ -1128,8 +1128,8 @@ export function appPusher(env, max = MAX_APP_PUSHES) {
   return async (text) => {
     if (!env.PC || panelClosed(env) || left <= 0) return false;
     left -= 1;
-    const r = await pcCall(env, "push", pushMessage(text)).catch(() => null);
-    return (r?.sent ?? 0) > 0;
+    const r = await pcCall(env, "push", { ...pushMessage(text), metin: text }).catch(() => null);
+    return (r?.sent ?? 0) > 0 || r?.telegram === true;
   };
 }
 
