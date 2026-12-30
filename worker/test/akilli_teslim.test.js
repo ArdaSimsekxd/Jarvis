@@ -127,7 +127,7 @@ function fakeState() {
     getTags: (ws) => ws.tags,
   };
 }
-const fakeApp = () => ({ tags: ["app"], sent: [], att: null, send(m) { this.sent.push(m); }, close() {}, serializeAttachment(v) { this.att = v; }, deserializeAttachment() { return this.att; } });
+const fakeApp = (tags = ["app", "tel"]) => ({ tags, sent: [], att: null, send(m) { this.sent.push(m); }, close() {}, serializeAttachment(v) { this.att = v; }, deserializeAttachment() { return this.att; } });
 function hubEnv() {
   const state = fakeState(), hub = new PcHub(state, {}), pushes = [];
   hub.pushAll = async (data) => { pushes.push(data); return { sent: 1 }; };
@@ -160,7 +160,7 @@ test("zamanlayıcı turu: derste bekletilen bildirim PcHub kuyruğunda durur, de
   assert.equal(await deliverRound({ PC, KV: kv }, { ...c, now: at(3, 1) }, []), null);
 });
 
-test("panel görünür olunca bekleyenler boşalır, gizlenince telefona yeniden bildirim gider", async () => {
+test("telefonda panel görünür olunca bekleyenler boşalır, gizlenince telefona yeniden bildirim gider", async () => {
   const { state, hub, pushes, PC } = hubEnv();
   const app = fakeApp();
   state.sockets.push(app);
@@ -179,6 +179,18 @@ test("panel görünür olunca bekleyenler boşalır, gizlenince telefona yeniden
   const pc = { ...fakeApp(), tags: ["pc"] };
   await hub.webSocketMessage(pc, "vis:1");
   assert.equal(pc.att, null);
+});
+
+test("masaüstünde açık duran panel telefonu susturmaz, bekleyenleri de silmez", async () => {
+  const { state, hub, pushes, PC } = hubEnv();
+  const app = fakeApp(["app"]);
+  state.sockets.push(app);
+  const kv = kvOf(), c = { now: at(10, 21), schedule: SCHEDULE, kv };
+  await deliverRound({ PC, KV: kv }, c, [{ t: "📦 Kargo", tur: "kargo" }]);
+  await hub.webSocketMessage(app, "vis:1");
+  assert.equal(state.data.get("teslim:kuyruk").length, 1);
+  await deliverRound({ PC, KV: kv }, { ...c, now: at(13, 1) }, [{ t: "📧 Mail", tur: "mail" }]);
+  assert.equal(pushes.length, 2);
 });
 
 test("zamanlayıcıdan gelen kutu bildirimleri kaynağıyla türlenir", async () => {

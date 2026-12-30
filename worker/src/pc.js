@@ -3,7 +3,7 @@
 // Program bağlantıyı kendisi açtığı için modemde ayar gerekmez. Yalnızca programın tanıdığı işler yapılır.
 import { dateKey, esc, isQuiet, noticeUrl, plain, sameKey, trParts } from "./logic.js";
 import { PANEL_KEY } from "./panel.js";
-import { makeVapidKeys, sendPush } from "./webpush.js";
+import { isPhone, makeVapidKeys, sendPush } from "./webpush.js";
 import { SOHBET_OPS } from "./pc_is_sohbet.js";
 import { KAYIT_OPS } from "./pc_is_kayit.js";
 import { BILDIRIM_OPS, PUSH_SUBJECT } from "./pc_is_bildirim.js";
@@ -303,8 +303,9 @@ export class PcHub {
 
   // Panel şu an ekranda mı: sayfa görünürlüğünü "vis:1"/"vis:0" ile bildirir, bağlantının ekinde durur. Arka plana atılan
   // telefon "vis:0" gönderemeden donabilir; sayfa 30 sn'de bir ping atar, son 75 sn'de ping ya da vis gelmediyse görünmüyor.
-  appVisible(now = Date.now()) {
-    return this.sockets("app").some((ws) => {
+  // tag "tel": yalnız telefondaki panel (masaüstünde açık duran panel telefonu susturmaz).
+  appVisible(now = Date.now(), tag = "app") {
+    return this.sockets(tag).some((ws) => {
       let a;
       try { a = ws.deserializeAttachment?.(); } catch { return false; }
       if (a?.vis !== true) return false;
@@ -346,7 +347,7 @@ export class PcHub {
   // Botun kendi çağrıları (dışarıdan erişilemez: worker yalnızca /pc/pair, /pc/connect, /pc/upload ve /pc/haber'i buraya yönlendirir)
   async notice(text, preview) {
     await this.internal("feed",{texts:[text]});
-    await this.pushAll({title:"Jarvis",body:preview,url:noticeUrl(text)}).catch(()=>{});
+    await this.pushAll({title:"Jarvis",body:preview,url:noticeUrl(text)}, {metin:text}).catch(()=>{});
   }
 
   // Botun kendi işleri tablolardan (pc_is_*.js) gelir. Object.hasOwn: "toString" gibi adlar bilinmeyen iştir.
@@ -434,7 +435,7 @@ export class PcHub {
     }
     if ((message === "vis:1" || message === "vis:0") && (this.state.getTags?.(ws) ?? []).includes("app")) {
       try { ws.serializeAttachment?.({ vis: message === "vis:1", at: Date.now() }); } catch { /* kapandı */ }
-      if (message === "vis:1") await this.internal("gorundu", {}).catch(() => {});
+      if (message === "vis:1" && this.state.getTags(ws).includes("tel")) await this.internal("gorundu", {}).catch(() => {});
       return;
     }
     if (message === "ping") {
@@ -472,18 +473,22 @@ export class PcHub {
     }
   }
 
-  // Bütün kayıtlı cihazlara bildirim. Silinmiş abonelikler (404/410) bırakılır.
-  async pushAll(data) {
+  // Bütün kayıtlı cihazlara (yalnizTel: yalnız telefona) bildirim. Silinmiş abonelikler (404/410) bırakılır.
+  // Hiçbir telefon almadıysa bildirim Telegram'dan gider (metin: biçimli tam metin); telefon araması (bul) hariç.
+  async pushAll(data, { metin, yalnizTel = false } = {}) {
     // Aboneliği olmayan bir panel de canlı olabilir. Sessiz kayıtlar ve cihaz testleri buradan geçmez.
     if (!data.bul) this.broadcast({tip:"live-notice",id:crypto.randomUUID(),title:data.title,body:data.body,url:data.url});
     const storage = this.state.storage;
-    const subs = (await storage.get("subs")) ?? [];
-    if (!subs.length) return { sent: 0 };
-    const vapid = await this.vapid();
+    const all = (await storage.get("subs")) ?? [], subs = yalnizTel ? all.filter(isPhone) : all;
+    const vapid = subs.length ? await this.vapid() : null;
     const results = await Promise.all(subs.map((sub) => sendPush(sub, data, vapid, PUSH_SUBJECT, this.pushFetch ?? fetch).catch(() => 0)));
-    const alive = subs.filter((_, i) => results[i] !== 404 && results[i] !== 410);
-    if (alive.length !== subs.length) await storage.put("subs", alive);
-    return { sent: results.filter((r) => r >= 200 && r < 300).length };
+    const dead = subs.filter((_, i) => results[i] === 404 || results[i] === 410);
+    if (dead.length) await storage.put("subs", all.filter((sub) => !dead.includes(sub)));
+    const ok = (r) => r >= 200 && r < 300, sent = results.filter(ok).length;
+    if (data.bul || !this.env.TELEGRAM_BOT_TOKEN || subs.some((sub, i) => isPhone(sub) && ok(results[i]))) return { sent };
+    const duz = esc(data.title === "Jarvis" ? data.body : `${data.title}\n${data.body}`);
+    const telegram = (metin && await this.tg(metin)) || await this.tg(duz);   // bozuk biçimi Telegram geri çevirir
+    return { sent, telegram };
   }
 
   // Telefonumu bul: bir bildirim gönderir, süre bitmediyse bir sonrakini kurar.
@@ -591,7 +596,8 @@ export class PcHub {
       try { ws.close(4000, "çok bağlantı"); } catch { /* kapalı */ }
     }
     const pair = new WebSocketPair();
-    this.state.acceptWebSocket(pair[1], ["app"]);
+    const tel = /iPhone|iPad|Android/.test(request.headers.get("User-Agent") ?? "");
+    this.state.acceptWebSocket(pair[1], tel ? ["app", "tel"] : ["app"]);
     try { pair[1].send(JSON.stringify({ tip: "ses", acik: this.sockets("ses").length > 0 })); } catch { /* kapandı */ }
     return new Response(null, { status: 101, webSocket: pair[0] });
   }

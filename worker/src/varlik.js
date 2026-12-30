@@ -43,7 +43,7 @@ export async function cmdVarlik(args, ctx) {
   const desk = !ctx.pc ? "bilgisayar bağlantısı kurulu değil"
     : !pc?.online ? "bilgisayar bağlı değil"
       : idle === null ? "bilgisayar programı eski (boşta süresini söylemiyor): /pc bağla ile yenile"
-        : idle < MASA_SN ? "masa başındayken bildirimler Windows bildirimi olarak gelir"
+        : idle < MASA_SN ? "masa başındayken bildirimler telefonla birlikte Windows bildirimi olarak da gelir"
           : "bilgisayar boşta, bildirimler telefona gelir";
   return `${DURUMLAR[p.durum]}\n<i>${esc(p.neden)}</i>\n\n${esc(desk)}.`;
 }
