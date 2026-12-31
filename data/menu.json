@@ -1,5 +1,5 @@
 {
- "source": "Sevim Yemek Hizmetleri, Aralık 2026 yemek listesi (elle girildi)",
+ "source": "Yemek listesi, Ocak 2027 (mailden otomatik okundu)",
  "days": {
   "2026-11-02": {
    "Çorba": "Süzme Mercimek Çorba",
@@ -396,6 +396,186 @@
    "Tamamlayıcı": "Salata Bar",
    "Kalori": 1034,
    "Vejetaryen kalori": 957
+  },
+  "2027-01-04": {
+   "Çorba": "Kırmızı Mercimek Çorba",
+   "Ana yemek": "Sebze Gar. Eşliğinde Fırın Tavuk",
+   "Vejetaryen": "Patates Yemeği",
+   "Yardımcı": "Köri Soslu Makarna| Kremasız)",
+   "Tamamlayıcı": "Salata Bar",
+   "Kalori": 813,
+   "Vejetaryen kalori": 723
+  },
+  "2027-01-05": {
+   "Çorba": "Yayla Çorba",
+   "Ana yemek": "Kuru Fasülye",
+   "Vejetaryen": "Sebze Mix",
+   "Yardımcı": "Mısırlı Pirinç Pilavı",
+   "Tamamlayıcı": "Triliçe",
+   "Kalori": 987,
+   "Vejetaryen kalori": 875
+  },
+  "2027-01-06": {
+   "Çorba": "Tel Şehriye Çorba",
+   "Ana yemek": "Ekmek Arası Izgara Köfte",
+   "Vejetaryen": "Soğuk Sandviç",
+   "Yardımcı": "Halka Tatlı",
+   "Tamamlayıcı": "Ayran",
+   "Kalori": 844,
+   "Vejetaryen kalori": 611
+  },
+  "2027-01-07": {
+   "Çorba": "Ezogelin Çorba",
+   "Ana yemek": "Beş. Soslu Tavuk",
+   "Vejetaryen": "Fırın Türlü",
+   "Yardımcı": "Sebzeli Bulgur Pilavı",
+   "Tamamlayıcı": "Mandalina",
+   "Kalori": 944,
+   "Vejetaryen kalori": 619
+  },
+  "2027-01-08": {
+   "Çorba": "Anadolu Çorba",
+   "Ana yemek": "Şehriyeli Güveç",
+   "Vejetaryen": "Karnabahar Kızartma",
+   "Yardımcı": "Ispanaklı Börek",
+   "Tamamlayıcı": "Cevizli Tahinli Kabak Tatlısı",
+   "Kalori": 1049,
+   "Vejetaryen kalori": 847
+  },
+  "2027-01-11": {
+   "Çorba": "Mercimek Çorba",
+   "Ana yemek": "Susamlı Fırın Baget",
+   "Vejetaryen": "Beş Soslu Brokoli",
+   "Yardımcı": "Spagetti Makarna",
+   "Tamamlayıcı": "Akdeniz Salata",
+   "Kalori": 778,
+   "Vejetaryen kalori": 728
+  },
+  "2027-01-12": {
+   "Çorba": "Tavuk Suyu Çorba",
+   "Ana yemek": "Etli Nohut",
+   "Vejetaryen": "Etsiz Biber Dolma-Yoğurt",
+   "Yardımcı": "Şeh. Pirinç Pilavı",
+   "Tamamlayıcı": "Soğuk Baklava",
+   "Kalori": 1179,
+   "Vejetaryen kalori": 1050
+  },
+  "2027-01-13": {
+   "Çorba": "Köylü Çorba",
+   "Ana yemek": "Ekşili Köfte",
+   "Vejetaryen": "Bezelye Yemeği",
+   "Yardımcı": "Peynirli Tepsi Böreği",
+   "Tamamlayıcı": "Supangle",
+   "Kalori": 978,
+   "Vejetaryen kalori": 911
+  },
+  "2027-01-14": {
+   "Çorba": "Ezogelin Çorba",
+   "Ana yemek": "Tavuk Döner-*Baharatlı Patates",
+   "Vejetaryen": "Sebze Graten",
+   "Yardımcı": "Pirinç Pilavı",
+   "Tamamlayıcı": "Ayran",
+   "Kalori": 671,
+   "Vejetaryen kalori": 657
+  },
+  "2027-01-15": {
+   "Çorba": "Tarhana Çorba",
+   "Ana yemek": "Çardak Kebabı",
+   "Vejetaryen": "Ispanak",
+   "Yardımcı": "Kısır",
+   "Tamamlayıcı": "Elma",
+   "Kalori": 867,
+   "Vejetaryen kalori": 607
+  },
+  "2027-01-18": {
+   "Çorba": "Yoğurtlu Çorba",
+   "Ana yemek": "Piliç Fajita",
+   "Vejetaryen": "Patates Yemeği",
+   "Yardımcı": "Fırın Makarna",
+   "Tamamlayıcı": "Karalahana Havuç Sal.",
+   "Kalori": 844,
+   "Vejetaryen kalori": 915
+  },
+  "2027-01-19": {
+   "Çorba": "Düğün Çorba",
+   "Ana yemek": "Kuru Fasülye",
+   "Vejetaryen": "Fırın Karnabahar",
+   "Yardımcı": "Gar. Pirinç Pilavı",
+   "Tamamlayıcı": "Cocotruff",
+   "Kalori": 1047,
+   "Vejetaryen kalori": 1000
+  },
+  "2027-01-20": {
+   "Çorba": "Mercimek Çorba",
+   "Ana yemek": "Tekirdağ Köfte + Piyaz",
+   "Vejetaryen": "Pırasa Yemeği",
+   "Yardımcı": "Bulgur Pilavı",
+   "Tamamlayıcı": "Ayran",
+   "Kalori": 786,
+   "Vejetaryen kalori": 628
+  },
+  "2027-01-21": {
+   "Çorba": "Ezogelin Çorba",
+   "Ana yemek": "Mantı-Yoğurt",
+   "Vejetaryen": "Taze Fasülye",
+   "Yardımcı": "Karışık Kızartma",
+   "Tamamlayıcı": "Cevizli Havuçlu Kek",
+   "Kalori": 1057,
+   "Vejetaryen kalori": 792
+  },
+  "2027-01-22": {
+   "Çorba": "Krokanlı Domates Çorba",
+   "Ana yemek": "Cordon Bleusrus Salatası",
+   "Vejetaryen": "Bamya Yemeği",
+   "Yardımcı": "Pesto Soslu Makarna| Kremasız)",
+   "Tamamlayıcı": "Portakal",
+   "Kalori": 1009,
+   "Vejetaryen kalori": 597
+  },
+  "2027-01-25": {
+   "Çorba": "Mercimek Çorba",
+   "Ana yemek": "Fırın Tavuk Kanat",
+   "Vejetaryen": "Patates Borani",
+   "Yardımcı": "Sebzeli Bulgur Pilavı",
+   "Tamamlayıcı": "Pembe Sultan",
+   "Kalori": 637,
+   "Vejetaryen kalori": 806
+  },
+  "2027-01-26": {
+   "Çorba": "Arapaşı Çorba",
+   "Ana yemek": "Etli Nohut",
+   "Vejetaryen": "Fırın Türlü",
+   "Yardımcı": "Şeh. Pirinç Pilavı",
+   "Tamamlayıcı": "Fıstıklı İrmik Helva",
+   "Kalori": 1072,
+   "Vejetaryen kalori": 822
+  },
+  "2027-01-27": {
+   "Çorba": "Köylü Çorba",
+   "Ana yemek": "İzmir Köfte",
+   "Vejetaryen": "Ispanak Borani",
+   "Yardımcı": "Yoğ. Makarna",
+   "Tamamlayıcı": "Salata Bar",
+   "Kalori": 882,
+   "Vejetaryen kalori": 812
+  },
+  "2027-01-28": {
+   "Çorba": "Ezogelin Çorba",
+   "Ana yemek": "Ekmek Arası Tavuk Tantuni",
+   "Vejetaryen": "Soğuk Sandviç",
+   "Yardımcı": "Tulumba Tatlısı",
+   "Tamamlayıcı": "Ayran",
+   "Kalori": 729,
+   "Vejetaryen kalori": 596
+  },
+  "2027-01-29": {
+   "Çorba": "Kremalı Mısır Corba",
+   "Ana yemek": "Bahcıvan Kebabı",
+   "Vejetaryen": "Mercimek Köfte",
+   "Yardımcı": "Pirinc Pilavı",
+   "Tamamlayıcı": "Mandalina",
+   "Kalori": 802,
+   "Vejetaryen kalori": 655
   }
  }
 }
