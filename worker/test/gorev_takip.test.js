@@ -187,3 +187,35 @@ test("yedek: kayma alanı doğrulanır", async () => {
   backup.veriler.gorevler.items[0].adimlar[0].kayma = -1;
   assert.match(parseBackup(JSON.stringify(backup)).error, /Görevler/);
 });
+
+// Regresyon: görevler aynı boş vakti ayrı ayrı tartılıyordu; tek tek sığıp birlikte sığmayanlar uyarı üretmiyordu
+test("gecikme kuralı: görevler boş vakti paylaşır, son günü erken olanın işi sonrakinin hesabına girer", async () => {
+  const steps = (k, dk) => Array.from({ length: k }, (_, i) => ({ n: i + 1, metin: `Bölüm ${i + 1}`, dk }));
+  const first = task({ id: 1, hedef: "Rapor", son: "2026-12-23", adimlar: steps(2, 450) });
+  const second = task({ id: 2, hedef: "Sunum", son: "2026-12-24", adimlar: steps(3, 500) });
+  const ctx = make({ tasks: { next: 3, items: [first, second] } });
+  const w = await readWorld(ctx);
+  assert.ok(900 <= w.gorevBos[1] && 1500 <= w.gorevBos[2] && 2400 > w.gorevBos[2], JSON.stringify(w.gorevBos));
+  assert.deepEqual(risks(w, SCHEDULE, ctx.now).map((r) => [r.ref, r.metin]), [
+    ["2", `Sunum: tek başına sığıyor ama son günü daha erken ya da aynı olan görevlerle birlikte 24.12'e kadar ~2400 dk iş var, boş vaktin ~${w.gorevBos[2]} dk.`],
+  ]);
+  // Sonraki görevin işi öncekinin hesabına girmez; biri kapanınca öteki sığar
+  const alone = make({ tasks: { next: 3, items: [first, { ...second, bitti: "2026-12-22" }] } });
+  assert.deepEqual(risks(await readWorld(alone), SCHEDULE, alone.now), []);
+});
+
+// Regresyon: günü geçmiş adım Günüm'de "geç" diye kalıyor, akşam takibinde bir daha hiç sorulmuyordu
+test("akşam sorusu: günü geçmiş adım da sorulur (bugünküler önce); son günü geçmiş görevinki sorulmaz", async () => {
+  const live = task({ adimlar: [{ n: 1, metin: "Dünkü taslak", gun: "2026-12-21" }, { n: 2, metin: "Raporu yaz", gun: "2026-12-22" }, { n: 3, metin: "Biten", gun: "2026-12-20", bitti: "2026-12-20" }] });
+  const gone = task({ id: 2, hedef: "Eski iş", son: "2026-12-21", adimlar: [{ n: 1, metin: "Form", gun: "2026-12-20" }] });
+  const ctx = make({ now: at(22, 19, 22), tasks: { next: 3, items: [live, gone] } });
+  assert.deepEqual(await checkTaskFollowup(ctx), { sent: 2, asked: true });
+  assert.match(ctx.sent[0], /^🎯 <b>Görev adımları<\/b>\n1\) EE452 projesi: Raporu yaz\n2\) EE452 projesi: Dünkü taslak · 21\.12'den kaldı\n/);
+  assert.deepEqual(JSON.parse(ctx.kv.values.get(PENDING_KEY)).gorev_takip.refs, [[1, 2], [1, 1]]);
+  await handleMessage({ chat: { id: 1 }, text: "evet" }, ctx);
+  assert.deepEqual(stored(ctx).adimlar.map((a) => Boolean(a.bitti)), [true, true, true]);
+  // Yalnız bugünkü adım varsa başlık eskisi gibi
+  const today = make({ now: at(22, 19, 22) });
+  await checkTaskFollowup(today);
+  assert.match(today.sent[0], /^🎯 <b>Bugünkü görev adımları<\/b>/);
+});
