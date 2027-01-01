@@ -392,9 +392,10 @@ export const PANEL_JS_DEFTER = String.raw`  // ---------- Anı defteri: her gün
   // "+ Ekle": hatırlatma Jarvis'e yazılarak kurulur; yazma çubuğu örnekle açılır
   $("addReminder").addEventListener("click", function () {
     var input = $("chatInput");
-    input.placeholder = "Örnek: yarın 15:00'te kütüphaneye gitmeyi hatırlat";
     showChat();
     input.focus();
+    input.placeholder = "yarın 15:00'te sporu hatırlat";   // dar telefonda sığan örnek; yazınca ya da çubuktan çıkınca kalkar
+    ["input", "blur"].forEach(function (e) { input.addEventListener(e, function () { input.placeholder = "Jarvis'e yaz…"; }, { once: true }); });
   });
 
   // Son mailler: konu, gönderen ve kısa önizleme. "DEVAMINI GÖSTER" mailin tamamını getirir.`;

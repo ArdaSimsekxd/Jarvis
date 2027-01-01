@@ -1,5 +1,6 @@
 // PcHub.internal işleri: Bilgisayar: eşleştirme, telefonumu bul, kayıp modu, konum, karşılama, durum ve iş gönderme; plan, hedef ve kaldığın yer.
 // Her iş (hub, body) alır; hub PcHub'ın kendisidir (depo hub.state.storage). pc.js bu tabloyu OPS'a ekler; bu dosya pc.js'i içe almaz.
+import { isPhone } from "./webpush.js";
 import { changePlans, readPlans } from "./plan.js";
 import { pickerState } from "./fitness_picker.js";
 import { dateKey } from "./logic.js";
@@ -7,7 +8,7 @@ import { changeGoal } from "./hedef.js";
 import { changeResume, RESUME_KEY } from "./resume.js";
 
 const PAIR_TTL_MS = 60 * 60 * 1000;      // eşleştirme kodu 1 saat geçerli
-const SLOW_JOBS = ["ekran", "kamera", "konum", "getir", "kumanda"];
+const SLOW_JOBS = ["ekran", "kamera", "konum", "getir", "kumanda", "temizle"];
 const FIND_MS = 3 * 60 * 1000;           // telefonumu bul: 3 dakika boyunca
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";   // 32 harf: karışan 0/O, 1/I yok
 
@@ -114,14 +115,17 @@ export const CIHAZ_OPS = {
       planner:await readPlans(storage,Date.now()),
       noticeAt:(await storage.get("notices"))?.at(-1)?.at ?? 0,
     } : {};
-    const devices = ((await storage.get("subs")) ?? []).length;   // Web Push aboneliği olan cihaz sayısı
-    return { paired, online, devices, ...plans, ...resume, ...(welcome ? { welcome: true } : {}) };
+    const phones = ((await storage.get("subs")) ?? []).filter(isPhone).length;   // Web Push aboneliği olan telefon sayısı
+    return { paired, online, phones, ...plans, ...resume, ...(welcome ? { welcome: true } : {}) };
   },
-  // Ekran görüntüsü aldırır ve Telegram'daki kimliğini döndürür (/ekran). Yalnız bu istek sırasında gelen görüntü sayılır.
-  async ekranoku(hub) {
+  // Ekran görüntüsü ya da kamera fotoğrafı aldırır, Telegram'daki kimliğini döndürür (/ekran, /kamera). Yalnız bu istek
+  // sırasında gelen, istenen türdeki görüntü sayılır.
+  async ekranoku(hub, body) {
     if (!(await hub.state.storage.get("token"))) return { paired: false };
+    const is = body?.is === "kamera" ? "kamera" : "ekran";
     hub.shot = null;
-    const r = await hub.ask({ is: "ekran", arg: "" }, hub.slowWait);
+    hub.shotFrom = is === "kamera" ? "📷 Kamera" : "🖥 Ekran görüntüsü";
+    const r = await hub.ask({ is, arg: "" }, hub.slowWait);
     const img = hub.shot;
     hub.shot = null;
     return { paired: true, ...r, img };

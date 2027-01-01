@@ -3,11 +3,12 @@
 // Program bağlantıyı kendisi açtığı için modemde ayar gerekmez. Yalnızca programın tanıdığı işler yapılır.
 import { dateKey, esc, isQuiet, noticeUrl, plain, sameKey, trParts } from "./logic.js";
 import { PANEL_KEY } from "./panel.js";
-import { makeVapidKeys, sendPush } from "./webpush.js";
+import { isPhone, makeVapidKeys, sendPush } from "./webpush.js";
 import { SOHBET_OPS } from "./pc_is_sohbet.js";
 import { KAYIT_OPS } from "./pc_is_kayit.js";
 import { BILDIRIM_OPS, PUSH_SUBJECT } from "./pc_is_bildirim.js";
 import { CIHAZ_OPS, cleanCode } from "./pc_is_cihaz.js";
+import { SIRA_OPS } from "./pc_is_sira.js";
 import { TESLIM_OPS } from "./pc_is_teslim.js";
 import { ANLAM_OPS } from "./pc_is_anlam.js";
 import { DOSYA_OPS } from "./pc_is_dosya.js";
@@ -16,7 +17,7 @@ export { pairCode } from "./pc_is_cihaz.js";
 // PcHub.internal'ın işleri; aynı ad iki tabloda olursa modül yüklenirken hata verir.
 const VIS_FRESH_MS = 75 * 1000;   // panel görünür sayılması için son ping/vis bu kadar yeni olmalı (sayfa 30 sn'de bir ping atar)
 const OPS = {};
-for (const table of [SOHBET_OPS, KAYIT_OPS, BILDIRIM_OPS, CIHAZ_OPS, TESLIM_OPS, ANLAM_OPS, DOSYA_OPS]) {
+for (const table of [SOHBET_OPS, KAYIT_OPS, BILDIRIM_OPS, CIHAZ_OPS, TESLIM_OPS, ANLAM_OPS, DOSYA_OPS, SIRA_OPS]) {
   for (const [op, run] of Object.entries(table)) {
     if (Object.hasOwn(OPS, op)) throw new Error(`PcHub işi iki kez tanımlı: ${op}`);
     OPS[op] = run;
@@ -25,6 +26,7 @@ for (const table of [SOHBET_OPS, KAYIT_OPS, BILDIRIM_OPS, CIHAZ_OPS, TESLIM_OPS,
 export const PC_OPS = Object.freeze(Object.keys(OPS));
 
 export const PC_FILE = "pc/jarvis_pc.py";
+const MAX_PANO = 2000;
 const PAIR_TRIES = 10;                   // bu kadar yanlış denemeden sonra kod silinir
 const WAIT_MS = 9000;                    // bilgisayarın cevabı için beklenen süre (Telegram cevabı 30 saniyeye sığmalı)
 const SLOW_WAIT_MS = 15000;              // ekran görüntüsü gibi yavaş işler için
@@ -45,6 +47,8 @@ export const PC_HELP = [
   "<code>/pc ekran</code> ekran görüntüsü · <code>/pc kamera</code> kameradan fotoğraf · <code>/pc konum</code> bilgisayar nerede",
   "<code>/pc kayıp</code> kayıp/çalıntı modu: fotoğraf, konum, kilit; 15 dakikada bir tekrar. Bulunca <code>/pc bulundu</code>",
   "<code>/pc ses 40</code> · <code>/pc ses aç</code> · <code>/pc ses kıs</code> · <code>/pc ses kapat</code>",
+  "<code>/pc parlaklık 40</code> · <code>/pc pano metin</code> panoya koyar, <code>/pc pano</code> panodakini gösterir",
+  "<code>/pc temizle</code> 7 günden eski geçici dosyaları sayar; silmek için sorar",
   "<code>/pc müzik durdur</code> · <code>/pc müzik sonraki</code> · <code>/pc müzik önceki</code>",
   "<code>/pc aç spotify</code> uygulama, site ya da bağlantı açar; <code>/pc uygulamalar</code> tanıdıklarım",
   "<code>/pc dosyalar</code> İndirilenler ve Masaüstündeki son dosyalar; <code>/pc dosya 3</code> 3. dosyayı gönderir",
@@ -98,6 +102,18 @@ export function parsePc(args) {
     if (["kapat", "sessiz", "sustur", "sifir"].includes(rest[0])) return job("ses", "0");
     return { say: "Sesi nasıl ayarlayayım? Örnek: <code>/pc ses 40</code>, <code>/pc ses aç</code>, <code>/pc ses kıs</code>" };
   }
+  if (["parlaklik", "isik"].includes(first)) {
+    const n = /^\d{1,3}$/.test(rest[0] ?? "") ? Number(rest[0]) : null;
+    if (n !== null && n <= 100) return job("parlaklik", String(n));
+    if (["ac", "artir", "yukselt"].includes(rest[0])) return job("parlaklik", "ac");
+    if (["kis", "azalt", "dusur"].includes(rest[0])) return job("parlaklik", "kis");
+    return { say: "Parlaklığı nasıl ayarlayayım? Örnek: <code>/pc parlaklık 40</code>, <code>/pc parlaklık kıs</code>" };
+  }
+  if (first === "pano") {   // yazı verilirse panoya koyar (satırları korunur), verilmezse panodakini gösterir
+    const text = String(args).trim().replace(/^\S+\s*/, "");
+    return text.length > MAX_PANO ? { say: `Panoya en fazla ${MAX_PANO} karakter yazabilirim.` } : job("pano", text);
+  }
+  if (first === "temizle") return job("temizle", rest[0] === "onayla" ? "onayla" : "");   // onaysız yalnız sayar
   if (["muzik", "medya", "sarki", "video"].includes(first)) {
     if (["sonraki", "gec", "ileri", "atla"].includes(rest[0])) return job("medya", "sonraki");
     if (["onceki", "geri"].includes(rest[0])) return job("medya", "onceki");
@@ -120,6 +136,16 @@ export function parsePc(args) {
   }
   if (/^https?:\/\//i.test(raw)) return job("ac", raw.slice(0, 300));
   return { say: tail || first ? `Bunu bilgisayarda nasıl yapacağımı bilmiyorum.\n\n${PC_HELP}` : PC_HELP };
+}
+
+// "Parlaklığı 40 yap", "panoya merhaba yaz" → /pc argümanı. Panoyu okumak ve temizlik yalnız açık komutla.
+export function pcRequest(text) {
+  const raw = String(text ?? "").trim().replace(/^(?:hey )?jarvis,? /i, "");
+  const s = plain(raw).replace(/\s+/g, " ").replace(/[.!]+$/, "");
+  const m = /^(?:bilgisayarin |ekran(?:in)? )*parlakli(?:gi|gini|k) (?:%|yuzde )?(\d{1,3}|ac|artir|yukselt|kis|azalt|dusur)(?:['’]?(?:a|e|ya|ye))?(?: (?:yap|getir|ayarla|al))?$/.exec(s);
+  if (m) return `parlaklik ${m[1]}`;
+  const p = /^(?:(?:şunu|bunu) )?panoya (?:kopyala|yaz|koy): ?([^]+)$/iu.exec(raw) ?? /^panoya ([^]+?) (?:yaz|kopyala|koy)[.!]*$/iu.exec(raw);
+  return p ? `pano ${p[1].trim()}` : null;
 }
 
 const SETUP_CAPTION = [
@@ -277,8 +303,9 @@ export class PcHub {
 
   // Panel şu an ekranda mı: sayfa görünürlüğünü "vis:1"/"vis:0" ile bildirir, bağlantının ekinde durur. Arka plana atılan
   // telefon "vis:0" gönderemeden donabilir; sayfa 30 sn'de bir ping atar, son 75 sn'de ping ya da vis gelmediyse görünmüyor.
-  appVisible(now = Date.now()) {
-    return this.sockets("app").some((ws) => {
+  // tag "tel": yalnız telefondaki panel (masaüstünde açık duran panel telefonu susturmaz).
+  appVisible(now = Date.now(), tag = "app") {
+    return this.sockets(tag).some((ws) => {
       let a;
       try { a = ws.deserializeAttachment?.(); } catch { return false; }
       if (a?.vis !== true) return false;
@@ -320,7 +347,7 @@ export class PcHub {
   // Botun kendi çağrıları (dışarıdan erişilemez: worker yalnızca /pc/pair, /pc/connect, /pc/upload ve /pc/haber'i buraya yönlendirir)
   async notice(text, preview) {
     await this.internal("feed",{texts:[text]});
-    await this.pushAll({title:"Jarvis",body:preview,url:noticeUrl(text)}).catch(()=>{});
+    await this.pushAll({title:"Jarvis",body:preview,url:noticeUrl(text)}, {metin:text}).catch(()=>{});
   }
 
   // Botun kendi işleri tablolardan (pc_is_*.js) gelir. Object.hasOwn: "toString" gibi adlar bilinmeyen iştir.
@@ -408,7 +435,7 @@ export class PcHub {
     }
     if ((message === "vis:1" || message === "vis:0") && (this.state.getTags?.(ws) ?? []).includes("app")) {
       try { ws.serializeAttachment?.({ vis: message === "vis:1", at: Date.now() }); } catch { /* kapandı */ }
-      if (message === "vis:1") await this.internal("gorundu", {}).catch(() => {});
+      if (message === "vis:1" && this.state.getTags(ws).includes("tel")) await this.internal("gorundu", {}).catch(() => {});
       return;
     }
     if (message === "ping") {
@@ -446,18 +473,22 @@ export class PcHub {
     }
   }
 
-  // Bütün kayıtlı cihazlara bildirim. Silinmiş abonelikler (404/410) bırakılır.
-  async pushAll(data) {
+  // Bütün kayıtlı cihazlara (yalnizTel: yalnız telefona) bildirim. Silinmiş abonelikler (404/410) bırakılır.
+  // Hiçbir telefon almadıysa bildirim Telegram'dan gider (metin: biçimli tam metin); telefon araması (bul) hariç.
+  async pushAll(data, { metin, yalnizTel = false } = {}) {
     // Aboneliği olmayan bir panel de canlı olabilir. Sessiz kayıtlar ve cihaz testleri buradan geçmez.
     if (!data.bul) this.broadcast({tip:"live-notice",id:crypto.randomUUID(),title:data.title,body:data.body,url:data.url});
     const storage = this.state.storage;
-    const subs = (await storage.get("subs")) ?? [];
-    if (!subs.length) return { sent: 0 };
-    const vapid = await this.vapid();
+    const all = (await storage.get("subs")) ?? [], subs = yalnizTel ? all.filter(isPhone) : all;
+    const vapid = subs.length ? await this.vapid() : null;
     const results = await Promise.all(subs.map((sub) => sendPush(sub, data, vapid, PUSH_SUBJECT, this.pushFetch ?? fetch).catch(() => 0)));
-    const alive = subs.filter((_, i) => results[i] !== 404 && results[i] !== 410);
-    if (alive.length !== subs.length) await storage.put("subs", alive);
-    return { sent: results.filter((r) => r >= 200 && r < 300).length };
+    const dead = subs.filter((_, i) => results[i] === 404 || results[i] === 410);
+    if (dead.length) await storage.put("subs", all.filter((sub) => !dead.includes(sub)));
+    const ok = (r) => r >= 200 && r < 300, sent = results.filter(ok).length;
+    if (data.bul || !this.env.TELEGRAM_BOT_TOKEN || subs.some((sub, i) => isPhone(sub) && ok(results[i]))) return { sent };
+    const duz = esc(data.title === "Jarvis" ? data.body : `${data.title}\n${data.body}`);
+    const telegram = (metin && await this.tg(metin)) || await this.tg(duz);   // bozuk biçimi Telegram geri çevirir
+    return { sent, telegram };
   }
 
   // Telefonumu bul: bir bildirim gönderir, süre bitmediyse bir sonrakini kurar.
@@ -565,7 +596,8 @@ export class PcHub {
       try { ws.close(4000, "çok bağlantı"); } catch { /* kapalı */ }
     }
     const pair = new WebSocketPair();
-    this.state.acceptWebSocket(pair[1], ["app"]);
+    const tel = /iPhone|iPad|Android/.test(request.headers.get("User-Agent") ?? "");
+    this.state.acceptWebSocket(pair[1], tel ? ["app", "tel"] : ["app"]);
     try { pair[1].send(JSON.stringify({ tip: "ses", acik: this.sockets("ses").length > 0 })); } catch { /* kapandı */ }
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
@@ -612,7 +644,7 @@ export class PcHub {
     }
     // Ekran görüntüsü ve kamera fotoğrafı panelin sohbetine de düşer (Telegram'ın en büyük boyutunun kimliğiyle)
     const img = asPhoto ? (await res.json().catch(() => null))?.result?.photo?.at(-1)?.file_id : null;
-    if (typeof img === "string" && caption.startsWith("🖥 Ekran görüntüsü")) this.shot = img;   // /ekran bekliyorsa bunu yorumlar (yalnız bellekte)
+    if (typeof img === "string" && this.shotFrom && caption.startsWith(this.shotFrom)) this.shot = img;   // /ekran ya da /kamera bekliyorsa bunu yorumlar (yalnız bellekte)
     if (typeof img === "string") await this.internal("chatphoto", { img, t: caption }).catch((err) => console.error("fotoğraf sohbete yazılamadı", err?.message));
     return json({ ok: true });
   }

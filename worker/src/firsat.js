@@ -58,10 +58,10 @@ export function isScanTime(nowMs) {
 }
 
 // Arama sonuçları -> adaylar { key, title, url, text, source }
-export function searchItems(data) {
+export function searchItems(data, chars = ITEM_CHARS) {
   return (Array.isArray(data?.results) ? data.results : [])
     .filter((r) => typeof r?.url === "string" && /^https?:\/\//.test(r.url))
-    .map((r) => ({ key: urlKey(r.url), title: clip(r.title, 140) || host(r.url), url: r.url, text: clip(r.content, ITEM_CHARS), source: host(r.url) }));
+    .map((r) => ({ key: urlKey(r.url), title: clip(r.title, 140) || host(r.url), url: r.url, text: clip(r.content, chars), source: host(r.url) }));
 }
 
 // Son maillerden fırsat olabilecekler (mail ajanının aktardığı liste)

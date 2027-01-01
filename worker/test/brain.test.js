@@ -4,6 +4,7 @@ import { handleMessage } from "../src/index.js";
 import {
   AI_DOWN, HISTORY_KEY, PENDING_KEY, PLAN_SCHEMA, converse, leakedAction, mailNumber, parsePlan, plannerPrompt, rescueAction, stopRescue, toSteps,
 } from "../src/brain.js";
+import { reminderRequest } from "../src/beyin_adimlar.js";
 import { STATE_KEY } from "../src/fitness.js";
 import { MAIL_KEY, formatMails, listNumber, splitText, stems, trToMs } from "../src/logic.js";
 
@@ -940,4 +941,20 @@ test("kurtarma: bütçe ve düzenli ödeme soruları veriyi okur, ödeme kayıt 
   for (const t of ["ödemelerim neler?", "kira ödemem ne zaman", "faturalarım ödendi mi", "bu ay hangi ödemeler kaldı"]) assert.equal(ad(t), "odeme", t);
   for (const t of ["kirayı ödedim", "5000 TL kira ödedim", "kiralık ev var mı", "faturayı ödemedim", "ödeme ekle"]) assert.equal(ad(t), null, t);
   assert.deepEqual(toSteps([{ ad: "odeme" }], fakeCtx()), [{ type: "run", read: true, command: "odeme", args: "" }]);
+});
+
+test("hatırlatma: sabah/akşam denince saat nettir, Türkçe harfsiz yazım da modele kalmaz", () => {
+  const now = trToMs(2026, 12, 28, 10, 30), ask = (q) => reminderRequest(q, now);
+  assert.equal(ask("yarın sabah 4'te kalkmayı hatırlat"), "29.12.2026 04:00 kalk");
+  assert.equal(ask("sabah 7de ilaci hatirlat"), "29.12.2026 07:00 ilaci");
+  assert.equal(ask("akşam 8'de annemi aramayı hatırlat"), "28.12.2026 20:00 annemi ara");
+  assert.equal(ask("yarin aksam 6.30da sporu hatirlat"), "29.12.2026 18:30 sporu");
+  for (const q of ["akşam 12de yat hatırlat", "gece 2de bak hatırlat", "5te ara hatırlat", "sabah 14te x hatırlat", "sabah 9'da ne konuştuğumuzu hatırlatır mısın", "sabah 8'de kalktım, 15'te ilacımı hatırlat", "sabah 8'de kalktım 15'te ilacımı hatırlat",
+    "sabah 9'da derste ne konuştuk hatırlatır mısın", "sabah 9'da söylediğin şeyi hatırlat", "yarın sabah 9'da dersim var mı hatırlatır mısın"]) assert.equal(ask(q), null, q);
+});
+
+test("kurtarma: tavsiye sorusu harcama özeti ya da çıkış saati sayılmaz", () => {
+  for (const q of ["laptop alıcam 40 bin tl bütçem var ne önerirsin", "telefon alacağım bütçem 25 bin ne alsam", "bu akşam ders mi çalışayım dışarı mı çıkayım", "dışarı çıksam mı"]) assert.equal(rescueAction(q, NOW), null, q);
+  assert.equal(rescueAction("bütçem ne durumda?", NOW)?.ad, "harcama");
+  assert.equal(rescueAction("evden kaçta çıkayım", NOW)?.ad, "cikis");
 });

@@ -59,14 +59,14 @@ const RESCUE = [
     ask: /(ne durumda|\bkac|kaldi|goster|listele|var mi|hakk|astim|asar mi|sinir|kacirabil|gelmeyebil|girmeyebil|gitmeyebil)/,
     not: /(\bkota|mesaj|internet|\bgb\b|nedir|neden|nasil hesap|girmedim|gitmedim|katilmadim|kacirdim|gelmedim)/ },
   { ad: "harcama", topic: /(harcama|harcadim|masraf|\bgider(im|ler)|\bparam\b|\bbutce)/, ask: /(ne kadar|\bkac|goster|listele|nereye|ne durumda|toplam|ozet|\bneler\b|\bne\b)/,
-    not: /(\d ?(tl|lira)\b|₺|\bsaat|dakika|zaman|vakit|emek|enerji|harcamadim|odemedim)/ },
+    not: /(\boner|tavsiye|\bal(?:icam|acagim|acam|sam|ayim|mali|mayi)|\d ?(tl|lira)\b|₺|\bsaat|dakika|zaman|vakit|emek|enerji|harcamadim|odemedim)/ },
   // Düzenli ödemeler: "ödemelerim neler?", "kira ödemem ne zaman?"; "kirayı ödedim" kayıt cümlesi, kurtarılmaz
   { ad: "odeme", topic: /(\bodeme(ler|lerim|m|mi|min|si)?\b|\bfatura(lar|larim|m|mi)?\b|\bkira(m|mi|yi)?\b|\babonelik)/,
     ask: /(ne zaman|\bkac|ne kadar|kaldi|hangi|goster|listele|\bliste|\bneler\b|ne durumda|odendi mi|var mi|yaklasan)/,
     not: /(\d ?(tl|lira)\b|₺|\bodedim|odemedim|yatirdim|\bev\b ara|kiralik|kirala)/ },
   // /cikis bugünün canlı otobüsüne bakar: başka bir gün sorulduysa tahmin edilmez
   { ad: "cikis", topic: /(cikis saat|cikmam (lazim|gerek)|cikmaliyim|cikayim|ciksam|evden (ne zaman|kacta))/, today: true,
-    not: /(cikis yap|ciktim|kapat|\bac\b|uyari|okuldan|dersten|sinavdan|isten|toplanti|evden cik(t|ar))/ },
+    not: /(\bdisari|\bmi cik|cikis yap|ciktim|kapat|\bac\b|uyari|okuldan|dersten|sinavdan|isten|toplanti|evden cik(t|ar))/ },
   { ad: "final", topic: /\bfinal(in|i|e|de|den|inde|inden|im|imde|imden)?\b/, ask: /(\bkac\b|ne kadar|lazim|gerek|almaliyim|almam)/,
     not: /(ne zaman|tarih|kacta|finalist|butunleme|\bbut\b|nerede|salon|hangi gun|sonuc|aciklan|\baldim)/ },
   // Görevler de planlayıcıda yok (istem sınırı); haftalık kişisel hedef /hedef'e kalır

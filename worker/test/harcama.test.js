@@ -272,3 +272,15 @@ test("bütçe: /hafta iki aya yayılınca toplam iki ayı, bütçe satırı bu a
   assert.match(one, /💸 <b>Harcama<\/b>\nAralık bütçesi 3\.000 TL · kalan 2\.980 TL · günlük 129,56 TL/);
   assert.doesNotMatch(one, /Kasım/);
 });
+
+test("harcama ve bütçe: günlük yazım komuta çevrilir, olumsuz ve sorular çevrilmez", () => {
+  const cases = {
+    "yemege 145 tl verdim bugun": "bugun 145 yemek", "markete 90 TL ödedim dün": "dun 90 market",
+    "bu ay ne kadar harcadim bi baksana": "", "geçen ay ne kadar gitti ya": "ay gecen", "gecen ay ne kadar gitti ya cok mu acildik": "ay gecen",
+    "son harcamayi sil yanlis yazmistim": "sil", "bu ayki butcemi 4500 yap": "butce 4500",
+    "yemek bütçesi 1500 olsun bu ay": "butce yemek 1500", "eğlence bütçesini kaldır artık": "butce eğlence sil",
+    "aylık bütçemi sil": "butce sil", "bütçemden ne kadar kaldı": "butce",
+  };
+  for (const [text, args] of Object.entries(cases)) assert.equal(harcamaRequest(text), args, text);
+  for (const text of ["bugun kahveye 80 lira vermedim hic para harcamadim ya", "bütçe koyma", "son harcamayı silme", "yemek bütçesi 1500 olsun mu?", "ocak bütçesi 5000 olsun", "genel bütçesi 5000 olsun", "Yemek bütçesi 2000 olsun çok mu", "bütçem 5000 TL olsun çok mu"]) assert.equal(harcamaRequest(text), null, text);
+});

@@ -246,8 +246,9 @@ test("kayıp modu: bilgisayar bağlanınca fotoğraf, konum, kilit; 15 dakikada 
   await hub.alarm();
   assert.deepEqual(ws.jobs.map((j) => j.is), ["ekran", "kamera", "konum", "kilitle"], "önce fotoğraflar, en son kilit");
   assert.match(ws.jobs[1].arg, /Kayıp modu/);
-  assert.equal(sent.length, 0);
+  assert.equal(sent.length, 1, "kayıtlı telefon yok: rapor Telegram'dan gider");
   const text = (await internal(hub, "notices")).items[0].t;
+  assert.equal(sent[0].text, text);
   assert.match(text, /^🚨 <b>Kayıp modu<\/b> · 1\. rapor/);
   assert.match(text, /maps\.google\.com\/\?q=38\.73,35\.48/);
   assert.match(text, /Wi-Fi: &lt;Kafe&gt;/, "bilgisayardan gelen yazı kaçışlanır");
@@ -263,7 +264,7 @@ test("kayıp modu: bilgisayar bağlanınca fotoğraf, konum, kilit; 15 dakikada 
   state.sockets.length = 0;
   state.data.get("lost").next = 0;
   await hub.alarm();
-  assert.equal(sent.length, 0);
+  assert.equal(sent.length, 1);
   assert.equal((await internal(hub,"notices")).items.length,1);
   assert.equal(state.data.get("lost").next, null);
   assert.equal(state.alarm, null);
@@ -436,7 +437,7 @@ test("PcHub işleri bölmeden önceki 33 iş, chatphoto ve akıllı teslim; bili
     "notices", "chatclear", "chatphoto", "cget", "cput", "aiuse", "aiget", "sorun", "sorunlar", "notify", "lcheck", "lreset",
     "vapid", "pushsub", "pushclear", "pushunsub", "push", "find", "findstop", "lost", "where", "welcome", "status", "send",
     "teslim", "gorundu", "teslimayar", "bosta", "anlamara", "anlamsil", "ekranoku",
-    "dosyaekle", "dosyaliste", "dosyasil", "dosyagom", "dosyaara", "claudeuse"];
+    "dosyaekle", "dosyaliste", "dosyasil", "dosyagom", "dosyaara", "sira", "claudeuse"];
   assert.deepEqual([...PC_OPS].sort(), [...ops].sort());
   const hub = new PcHub(fakeState(), {});
   for (const op of ["yok", "toString", "constructor", "__proto__", "hasOwnProperty"]) {

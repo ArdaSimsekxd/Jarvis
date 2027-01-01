@@ -72,6 +72,10 @@ export function trToMs(y, m, d, hh = 0, mm = 0) {
 
 const two = (n) => String(n).padStart(2, "0");
 
+// Kaydı değiştirecek yol, okuyamadığı kaydı boş sayıp üstüne yazmasın: strict yükleyiciler bunu fırlatır.
+export class ReadFail extends Error {}
+export const READ_FAIL = "Kaydı şu an okuyamadım; hiçbir şeyi değiştirmedim. Biraz sonra yeniden dener misin?";
+
 export function dateKey(ms) {
   const p = trParts(ms);
   return `${p.y}-${two(p.m)}-${two(p.d)}`;
@@ -628,10 +632,14 @@ const HELP_LINES = [
   "",
   "/ara soru — internette ara (ör. <code>/ara RTX 5070 fiyatı</code>)",
   "/ozetle bağlantı — sayfayı okuyup özetle",
+  "/arastir konu — derin araştırma: birkaç arama yapar, kaynak numaralı rapor yazarım (\"LoRa'yı derinlemesine araştır\")",
+  "/izle konu — her gün bakarım, yeni bir gelişme olunca haber veririm (<code>/izle</code> liste, <code>/izle sil 1</code>)",
+  "/sesli — sesli mesajına sesli cevap; <code>/sesli ozet</code> günün özetini dinle, <code>/sesli sabah ac</code> her sabah gelsin",
+  "/izin — hangi küçük işleri sormadan yaptığım (hatırlatma sorusuna \"hep izin ver\" dersen eklenir)",
   "/panel — Jarvis paneli: her şey tek ekranda",
   "/odak 50 EE452 — süreli çalışma (odak) oturumu: önemsiz bildirimler bitişe kadar bekler, süre dolunca haber veririm; /odak bitir, /odak iptal. \"50 dakika EE452 çalışıyorum\" de olur",
-  "/varlik — şu an ne yaptığını nasıl gördüğüm: masada, derste, yolda, dışarıda, evde ya da uyuyor; masa başındayken bildirimler bilgisayara Windows bildirimi olarak gelir",
-  "/teslim — telefon bildirimleri: derste ve gece bekletilir, önemsizler özetlenir, panel açıkken gelmez (<code>/teslim derste kapat</code>, <code>/teslim sinir 10</code>, <code>/teslim bugun</code>)",
+  "/varlik — şu an ne yaptığını nasıl gördüğüm: masada, derste, yolda, dışarıda, evde ya da uyuyor; masa başındayken bildirimler telefonla birlikte bilgisayara da gelir",
+  "/teslim — telefon bildirimleri: derste ve gece bekletilir, önemsizler özetlenir, telefonda panel açıkken gelmez; uygulamaya ulaşmazsa Telegram'dan gelir (<code>/teslim derste kapat</code>, <code>/teslim sinir 10</code>, <code>/teslim bugun</code>)",
   "/hava — Kayseri'de hava (ya da: <code>/hava yarın</code>); kar, buzlanma, fırtına gibi önemli bir durum olunca sabah 07:00'de ve akşam 21:00'de kendim yazarım",
   "Bugün önerme · /inisiyatif bugün önerme ile otomatik önerilere gece yarısına kadar ara ver.",
   "/inisiyatif — günde 4 kez (10:30, 14:00, 18:00, 22:00) durumu kendim gözden geçirir, söylemeye değer bir şey görürsem yazarım (<code>/inisiyatif simdi</code> hemen bakar, <code>/inisiyatif kapat</code>)",
@@ -651,6 +659,7 @@ const HELP_LINES = [
   "",
   "/el — fiyat takibi ve karşılaştırma, bilgisayarında çalışır: <code>/el takip bağlantı 1500</code>, <code>/el ara kablosuz kulaklık</code>, <code>/el bilet kayseri istanbul cuma otobüs</code>; <code>/el form</code> formu doldurur, son düğmede onay kodu ister",
   "/ekran — ekranında ne olduğunu söylerim: \"ekranımdaki hata ne diyor?\" (<code>/ekran soru</code>)",
+  "/kamera — bilgisayarın kamerasına bakıp cevaplarım: \"kameraya bak, elimdeki ne?\"",
   "/dosya — ders dosyaların: PDF, slayt ya da Word gönder, sonra sor; sayfasıyla cevaplarım: \"ders notlarımda laplace nerede geçiyor?\" (Canvas'tan: <code>/dosya canvas EE201</code>)",
   "/rutin — tek sözle birkaç iş: <code>/rutin film zamanı = /pc aç netflix ; /pc ses 40</code>, sonra yalnız <code>film zamanı</code>",
   "/pilot — açık bir uygulamada düğmelere senin yerine basarım: <code>/pilot hesap makinesi: 12 ile 7'yi çarp</code> (<code>/pilot dur</code>)",

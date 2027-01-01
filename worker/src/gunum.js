@@ -6,7 +6,8 @@ import { loadItems } from "./aklimda.js";
 import { countdownText, daysLeft, examAt, examLabel, upcomingExams } from "./sinav.js";
 import { devamWarnings } from "./devam.js";
 import { freeDays, worldReader } from "./dunya.js";
-import { daySteps, placeSteps, stepTitle } from "./gorev.js";
+import { cmdGorev, daySteps, placeSteps, stepTitle } from "./gorev.js";
+import { izinli } from "./izin.js";
 import { fmtTl } from "./harcama.js";
 import { risks } from "./kurallar.js";
 import { onDate, readCalendar } from "./takvim.js";
@@ -145,22 +146,24 @@ export async function cmdGunum(args, ctx) {
   // başka bir onay beklemiyorsa. "evet" /gorev hatirlat'ı çalıştırır (yapay zekâsız da).
   const first = agendaTasks(data).find(it => it.at !== null);
   if (!first || first.step.hat || first.at < ctx.now + OFFER_LEAD * MIN) return text;
+  const job = `hatirlat ${first.task.id} ${first.step.n} ${time(first.at)}`;
   try {
+    if (await izinli(ctx.kv, "adim")) return `${text}\n${await cmdGorev(job, ctx)}`;
     if ((await ctx.kv.get(PENDING_KEY)) != null) return text;
-    await ctx.kv.put(PENDING_KEY, JSON.stringify({ command: "gorev", args: `hatirlat ${first.task.id} ${first.step.n} ${time(first.at)}` }), { expirationTtl: OFFER_TTL });
+    await ctx.kv.put(PENDING_KEY, JSON.stringify({ command: "gorev", args: job }), { expirationTtl: OFFER_TTL });
   } catch {
     return text;
   }
-  return `${text}\n⏰ «${label(stepTitle(first.task, first.step))}» · ${time(first.at)} için hatırlatayım mı? (<b>evet</b> / <b>hayır</b>)`;
+  return `${text}\n⏰ «${label(stepTitle(first.task, first.step))}» · ${time(first.at)} için hatırlatayım mı? (<b>evet</b> / <b>hayır</b> / <b>hep izin ver</b>)`;
 }
 
 // Dünya modelinin eksik adları → Günüm'deki ad. Ödeme satırı harcama ayı okunamazsa da eksik olabilir.
 const PARTIAL = [[["hafıza"], "hafıza (sınavlar)"], [["devamsızlık"], "devamsızlık"], [["ödemeler", "harcama"], "ödemeler"], [["görevler"], "görevler"]];
 const AGENDA_PARTS = ["hatirlatma", "hafiza", "fitness", "devam", "odeme", "butce", "odev", "gorev"];   // bütçe ödeme kuralı için; konum gerekmez
 // Günüm ve /simdi dünya modelinden beslenir. Canvas yedeğini yalnız burası açar: panelin önbelleği yoksa ödevler okunur.
-async function readAgenda(ctx, tomorrow = false) {
+async function readAgenda(ctx, tomorrow = 0) {   // kaç gün sonrası (true: yarın)
   const { y, m, d } = trParts(ctx.now);
-  const day = trToMs(y, m, d + (tomorrow ? 1 : 0));
+  const day = trToMs(y, m, d + Number(tomorrow));
   const world = await (ctx.world ?? worldReader(ctx))({ canvas: true, parca: AGENDA_PARTS });
   const { kaynak: k, eksik } = world;
   // Çakışma ve risk kuralları yalnız bugünün Günüm'ünde; kuralın söylediği ders devamsızlık satırında ikinci kez çıkmaz
@@ -177,7 +180,7 @@ async function readAgenda(ctx, tomorrow = false) {
   const cal = ctx.calendar ? await readCalendar(ctx).catch(() => null) : { items: [] };
   if (!cal || cal.eksik) partial.push("Google Takvim");
   const calendar = onDate(cal?.items ?? [], day);
-  const blocks = freeDays(world, ctx.schedule, ctx.now, dateKey(day), tomorrow ? 2 : 1)?.find(g => g.gun === dateKey(day))?.bloklar ?? null;
+  const blocks = freeDays(world, ctx.schedule, ctx.now, dateKey(day), Number(tomorrow) + 1)?.find(g => g.gun === dateKey(day))?.bloklar ?? null;
   const lastDay = dateKey(trToMs(y, m, d + 1));
   return { day, now: ctx.now, lessons: lessonsFor(ctx.schedule, day), fitness: k.fitness, reminders: k.reminders,
     homework: k.odev?.items ?? [], missing, partial, calendar,
@@ -195,9 +198,57 @@ async function readAgenda(ctx, tomorrow = false) {
 
 // Yalnızca açık, tek amaçlı sorular. İşlem isteklerini genel sohbetten devralma.
 export function nowQuestion(text) {
-  const m = /^(?:(\d{1,3}) (?:dakikam|dk) var[, ]+)?(?:(?:su an|simdi) )?ne (?:yapayim|onerirsin|yapmaliyim)[?.!]*$/.exec(plain(text));
-  if (!m || (!m[1] && !/^(su an|simdi) /.test(plain(text)))) return null;
+  const s = plain(text).replace(/\s+/g, " ").replace(/^(su an|simdi) (?=(?:bi |bir )?\d)/, "");
+  const m = /^(?:(?:bi |bir )?(\d{1,3}) (?:dakikam|dakika|dakka|dk) (?:var|bosum)[, ]+)?(?:(?:su an|simdi) )?ne (?:yapayim|yapiyim|yapim|yapsam|onerirsin|yapmaliyim)[?.!]*$/.exec(s);
+  if (!m || (!m[1] && !/^(su an|simdi) /.test(s))) return null;
   return m[1] ?? "";
+}
+
+// "sabah 4te ne var", "yarın 15:30'da dersim var mı", "gece yarısı ne olacak" -> { at }. Başka bir istek de varsa null.
+// Sabah/akşam denmeyen 1-7 öğleden sonradır. Gün denmediyse geçmiş saat yarınındır.
+const HOUR_Q = /^(?:(bugun|yarin) )?(?:(sabah|sabaha karsi|ogle|oglen|ogleden sonra|aksam|gece) )?(?:(yarisi)(?:nda)?|(?:saat )?(\d{1,2})(?:[:.](\d{2}))? ?'?(?:de|da|te|ta)?) (?:benim )?(?:ne(?:ler)? (?:var|olacak|olcak|yapacagim|yapicam|yapiyorum)|(?:bir |bi )?(?:sey|isim|dersim|planim|programim) var mi|(?:musait|bos) mi?yim|(?:musait|bos) muyum)(?: (bugun|yarin))?(?: (?:ya|acaba|jarvis))?[?.! ]*$/;
+export function hourQuestion(text, nowMs) {
+  const s = plain(text).replace(/[’`]/g, "'").replace(/\s+/g, " "), m = HOUR_Q.exec(s);
+  if (!m) return null;
+  const [, gunBas, part, midnight, hour, min, gunSon] = m, gun = gunBas ?? gunSon;
+  if (midnight ? part !== "gece" : !part && !min && !/saat|\d ?'?(?:de|da|te|ta) /.test(s)) return null;
+  let h = midnight ? 0 : Number(hour);
+  if (h > 23 || Number(min ?? 0) > 59) return null;
+  if ((part === "gece" || part === "aksam") && h === 12) h = 0;
+  const late = part === "gece" ? h < 6 : part === "aksam" && h === 0;   // gece yarısından sonrası: takvimde ertesi gün
+  if (!late && h < 12 && (part === "aksam" || part === "ogleden sonra" || (/^ogle/.test(part ?? "") && h < 6) || (part === "gece" && h >= 6) || (!part && hour.length === 1 && h >= 1 && h <= 7))) h += 12;   // "07:30" sabahtır, "7:30" akşam
+  const p = trParts(nowMs);
+  const on = (add) => trToMs(p.y, p.m, p.d + add, h, Number(min ?? 0));
+  // "bugün gece 1" bu gecedir: takvimde yarın; saat zaten gece yarısını geçtiyse ve o saat gelmediyse bugün
+  if (gun) return { at: on((gun === "yarin" ? 1 : 0) + (late && !(gun === "bugun" && p.hh < 6 && on(0) + MIN > nowMs) ? 1 : 0)) };
+  return { at: on(0) + MIN <= nowMs ? on(1) : on(0) };   // sorulan dakikanın içindeyken bugün
+}
+
+// "bugün hangi derslerim vardı", "yarın derslerim ne" -> /dersler argümanı ya da null. Model süren derse "bitti" diyordu.
+export function lessonQuestion(text) {
+  const m = /^(?:(bugun|yarin) )?(?:hangi dersler(?:im)? (?:var|vardi)|dersler(?:im)? (?:ne|neler|neydi|nelerdi))(?: (bugun|yarin))?(?: (?:ya|acaba))?[?.! ]*$/.exec(plain(text).replace(/\s+/g, " "));
+  return m ? (m[1] ?? m[2] ?? "") : null;
+}
+
+export async function cmdSaat(at, ctx) {
+  const midnight = ms => trToMs(...dateKey(ms).split("-").map(Number));
+  const offset = Math.round((midnight(at) - midnight(ctx.now)) / (24 * 60 * MIN));
+  const data = await readAgenda(ctx, offset);
+  // Gece yarısı sorulunca önceki günün 23:59 teslimi de görünsün
+  const before = at - midnight(at) < 30 * MIN && offset > 0 ? agendaEvents(await readAgenda(ctx, offset - 1)).filter(e => !e.end && at - e.at < 30 * MIN) : [];
+  const events = [...before, ...agendaEvents(data)], day = `${fmtDate(at)} ${time(at)}`;
+  const row = e => `${time(e.at)}${e.end ? "–" + time(e.end) : ""} · ${e.text}`;
+  const lines = [`🕓 <b>${day}</b>`];
+  const past = at + MIN <= ctx.now;
+  if (past) lines.push("Bu saat geçti.");
+  const here = events.filter(e => e.end ? e.at <= at && e.end > at : Math.abs(e.at - at) < 30 * MIN);
+  const next = events.find(e => e.at > at && !here.includes(e));
+  if (here.length) lines.push(...here.map(row));
+  else if (!past) lines.push("Kayıtlı bir şey yok.");
+  if (next) lines.push(`Sonra ${row(next)}`);
+  const eksik = [...data.missing, ...data.partial];
+  if (eksik.length) lines.push("Eksik kaynaklar · " + eksik.join(", "));
+  return lines.join("\n");
 }
 
 export async function cmdSimdi(args, ctx) {

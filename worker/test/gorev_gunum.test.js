@@ -55,7 +55,7 @@ test("Günüm: görev adımları çalışma önerisiyle çakışmadan yerleşir;
     "🎯 10:45–11:30 · Burs başvurusu: Formu doldur · <code>/gorev tamam 2 1</code>",
     "🎯 11:30–12:30 · EE452 projesi: Raporu yaz · <code>/gorev tamam 1 1</code>",
     "🎯 15:00–15:45 · EE452 projesi: Kaynakları oku \\(ertelendi\\) · <code>/gorev tamam 1 2</code>",
-    "⏰ «Burs başvurusu: Formu doldur» · 10:45 için hatırlatayım mı\\? \\(<b>evet</b> / <b>hayır</b>\\)$",
+    "⏰ «Burs başvurusu: Formu doldur» · 10:45 için hatırlatayım mı\\? \\(<b>evet</b> / <b>hayır</b> / <b>hep izin ver</b>\\)$",
   ].join("\n")));
   assert.deepEqual(JSON.parse(ctx.kv.values.get(PENDING_KEY)), { command: "gorev", args: "hatirlat 2 1 10:45" });
 

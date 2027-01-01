@@ -83,7 +83,7 @@ test("hub: uygulamaya haber verir, bilgisayarla karıştırmaz", async () => {
   state.sockets.push(app);
   await state.storage.put("token", "x");
   await state.storage.put("cache:data", { value: 1, exp: Date.now() + 1e6 });
-  assert.deepEqual(await call(hub, "status"), { paired: true, online: false, devices: 0 }, "telefon bağlantısı bilgisayar sayılmaz");
+  assert.deepEqual(await call(hub, "status"), { paired: true, online: false, phones: 0 }, "telefon bağlantısı bilgisayar sayılmaz");
   await call(hub, "notify");
   assert.equal(state.data.has("cache:data"), false);
   assert.deepEqual(app.sent.map((m) => JSON.parse(m)), [{ tip: "yenile" }]);
@@ -119,6 +119,10 @@ test("hub: ses programı (jarvis-ses) anahtarla bağlanır, panele haber verilir
     await hub.webSocketClose(state.sockets[1], 1000, "");
     state.sockets.splice(1);
     assert.deepEqual(last(), { tip: "ses", acik: false });
+    // Yalnız telefondaki panel "tel" etiketi alır: masaüstündeki açık panel telefonu susturmasın
+    assert.deepEqual(app.tags, ["app"]);
+    await hub.fetch(new Request("https://x/panel/live?k=anahtar", { headers: { Upgrade: "websocket", "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X)" } }));
+    assert.deepEqual(state.sockets.at(-1).tags, ["app", "tel"]);
   } finally { globalThis.WebSocketPair = Old.pair; globalThis.Response = Old.res; }
 });
 
@@ -241,7 +245,8 @@ test("Jarvis'in kendiliğinden gönderdiği mesajlar bildirime çevrilir", async
   assert.equal(await push("3"), false, "uygulamaya ulaşılamadı: mesaj panelde kalır");
   assert.equal(await push("4"), false, "bir turda en fazla 3 bildirim; fazlası gruplanır");
   assert.deepEqual(ops.map(([, b]) => b), [
-    { title: "⏰ Hatırlatma", body: "Kütüphane" }, { title: "Jarvis", body: "tek satır" }, { title: "Jarvis", body: "3" },
+    { title: "⏰ Hatırlatma", body: "Kütüphane", metin: "⏰ <b>Hatırlatma</b>\nKütüphane" },
+    { title: "Jarvis", body: "tek satır", metin: "tek satır" }, { title: "Jarvis", body: "3", metin: "3" },
   ]);
   assert.equal(await appPusher({})("x"), false, "uygulama kurulu değilse push gönderilmez");
 });
@@ -344,11 +349,10 @@ test("Canvas bildirimleri panele geçer: sohbete Jarvis'in satırı olarak yazı
   assert.equal(await relayInbox({ PC, KV: kv }, push, NOW + 600000), 1);
   assert.deepEqual(pushed.at(-1), "📢 Duyuru");
 
-  // 15 dakikadan eski kuyruk, bozuk kuyruk ve kapalı panel PcHub'ı hiç çağırmaz
+  // 15 dakikadan eski kuyruk, bozuk kuyruk PcHub'ı hiç çağırmaz
   const before = hubCalls;
   assert.equal(await relayInbox({ PC, KV: kv }, push, NOW + 3600000), 0);
   assert.equal(await relayInbox({ PC, KV: fakeKv({ "panel:inbox": "{bozuk" }) }, push, NOW), 0);
-  assert.equal(await relayInbox({ PC, KV: kv, PANEL: "kapali" }, push, NOW + 600000), 0);
   assert.equal(await relayInbox({ KV: kv }, push, NOW + 600000), 0);
   assert.equal(hubCalls, before);
 });
@@ -485,22 +489,57 @@ test("bildirim bölümü: not, ödev, mail kendi bölümünü açar; yeni not Ca
   assert.match(SERVICE_WORKER, /url\.indexOf\("\/panel\?bildirim=1"\) === 0\) list\[i\]\.postMessage\(\{ tip: "bildirim", bolum:/, "açık panel de bölüme gider");
 });
 
-test("bildirim cihazı yoksa öğlen bir kez Telegram'dan uyarır", async () => {
+test("bildirim hiçbir telefona ulaşmazsa Telegram'dan gider; yalnız bilgisayar tarayıcısı yetmez", async () => {
+  const state = fakeState(), hub = new PcHub(state, { TELEGRAM_BOT_TOKEN: "t", TELEGRAM_CHAT_ID: "42" }), tg = [], hedef = [];
+  const { sub } = await fakeSubscription();
+  const pc = { ...sub, endpoint: "https://fcm.googleapis.com/pc" }, tel = { ...sub, endpoint: "https://web.push.apple.com/tel" };
+  let durum = 201, red = false;
+  hub.pushFetch = async (url) => { hedef.push(url); return new Response("", { status: url === tel.endpoint ? durum : 201 }); };
+  hub.tgFetch = async (url, init) => { tg.push(JSON.parse(init.body).text); return new Response("{}", { status: red && tg.length === 1 ? 400 : 200 }); };
+  const metin = "📊 <b>Not girildi</b>\nXX101 &lt;55&gt;", m = { title: "📊 Not girildi", body: "XX101 <55>", metin };
+  await call(hub, "pushsub", { sub: pc });
+  assert.deepEqual(await call(hub, "push", m), { sent: 1, telegram: true });
+  assert.deepEqual(tg, [metin]);
+  // Telefon kayıtlı: Telegram susar; yalnizTel bilgisayar tarayıcısını atlar
+  await call(hub, "pushsub", { sub: tel });
+  assert.equal((await call(hub, "status")).phones, 1);
+  hedef.length = 0;
+  assert.deepEqual(await call(hub, "push", { ...m, yalnizTel: true }), { sent: 1 });
+  assert.deepEqual(hedef, [tel.endpoint]);
+  assert.equal(tg.length, 1);
+  // Bildirim servisi geçici hata verdi: kayıt durur, bu bildirim Telegram'dan gider
+  durum = 503;
+  assert.equal((await call(hub, "push", m)).telegram, true);
+  assert.equal(state.data.get("subs").length, 2);
+  // Kayıt ölmüş: silinir (bilgisayarınki kalır). Biçimi bozuk metin düz yazıyla yeniden denenir
+  durum = 410; red = true; tg.length = 0;
+  assert.deepEqual(await call(hub, "push", { ...m, yalnizTel: true }), { sent: 0, telegram: true });
+  assert.deepEqual(state.data.get("subs"), [pc]);
+  assert.deepEqual(tg, [metin, "📊 Not girildi\nXX101 &lt;55&gt;"]);
+  // Telefonu arama Telegram'a düşmez
+  tg.length = 0;
+  await hub.pushAll({ bul: true, title: "Telefon" });
+  assert.deepEqual(tg, []);
+});
+
+test("kayıtlı telefon yoksa öğlen haftada bir kez Telegram'dan uyarır", async () => {
   const { checkPushDevices, NO_DEVICE_KEY } = await import("../src/durum.js");
   const { trToMs } = await import("../src/logic.js");
   const noon = trToMs(2026, 12, 13, 12, 0), sent = [];
-  let devices = 0;
-  const ctx = { now: noon, kv: fakeKv(), send: async (t) => { sent.push(t); return true; }, pc: { call: async () => ({ paired: true, devices }) } };
+  let phones = 0;
+  const ctx = { now: noon, kv: fakeKv(), send: async (t) => { sent.push(t); return true; }, pc: { call: async () => ({ paired: true, phones }) } };
   await checkPushDevices(ctx);
   await checkPushDevices({ ...ctx, now: noon + 60e3 });
-  assert.equal(sent.length, 1, "günde bir kez");
-  assert.match(sent[0], /hiçbir cihaza ulaşmıyor/);
+  assert.equal(sent.length, 1, "bir kez");
+  assert.match(sent[0], /Telefonun .* kayıtlı değil/);
+  await checkPushDevices({ ...ctx, now: noon + 24 * 3600e3 });
+  assert.equal(sent.length, 1, "ertesi gün yinelenmez");
   assert.equal(await ctx.kv.get(NO_DEVICE_KEY), "2026-12-13");
-  devices = 1;
+  phones = 1;
   await checkPushDevices({ ...ctx, kv: fakeKv() });
   await checkPushDevices({ ...ctx, kv: fakeKv(), now: noon + 3600e3 });
   await checkPushDevices({ ...ctx, kv: fakeKv(), panelOff: true });
-  devices = 0;
+  phones = 0;
   await checkPushDevices({ ...ctx, kv: fakeKv(), pc: { call: async () => null } });
-  assert.equal(sent.length, 1, "cihaz varsa, başka saatte, panel kapalıyken ya da durum okunamazsa susar");
+  assert.equal(sent.length, 1, "telefon varsa, başka saatte, panel kapalıyken ya da durum okunamazsa susar");
 });

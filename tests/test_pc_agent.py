@@ -1,3 +1,5 @@
+import subprocess
+import base64
 import importlib.util
 import json
 import os
@@ -197,6 +199,66 @@ class HelpersTest(unittest.TestCase):
     def test_unknown_job(self):
         self.assertIn("bilmiyorum", pc.do_job({"is": "format_c"}, {}))
         self.assertIn("O numarada dosya yok", pc.do_job({"is": "dosya", "arg": "99"}, {}) if os.name == "nt" else "O numarada dosya yok")
+
+
+class ScreenClipboardCleanTest(unittest.TestCase):
+    """Parlaklık, pano ve geçici dosya temizliği (gerçek pano ve gerçek klasör kullanılmaz)."""
+
+    def ps(self, out):
+        self.calls = []
+
+        def fake(script, timeout=30, **env):
+            self.calls.append((script, env))
+            return mock.Mock(stdout=out)
+        return mock.patch.object(pc, "powershell", fake)
+
+    def test_brightness(self):
+        with self.ps("ok 40\n"):
+            self.assertEqual(pc.do_job({"is": "parlaklik", "arg": "40"}, {}), "🔆 Parlaklık %40.")
+            for bad in ("101", "40; calc", "", "²"):
+                self.assertIn("anlamadım", pc.do_job({"is": "parlaklik", "arg": bad}, {}))
+        self.assertEqual(self.calls, [(pc.BRIGHT_PS, {"JARVIS_DEGER": "40"})])
+        with self.ps(""):
+            self.assertIn("değiştiremedim", pc.brightness("ac"))
+
+    def test_clipboard_text_never_enters_the_script(self):
+        text = "'; Remove-Item C:\\ #\nçğş"
+        with self.ps("ok\n"):
+            self.assertIn("koydum", pc.do_job({"is": "pano", "arg": text}, {}))
+        self.assertEqual(self.calls, [(pc.CLIP_SET_PS, {"JARVIS_METIN": text})])
+        with self.ps(base64.b64encode("şifre değil".encode()).decode() + "\n"):
+            self.assertEqual(pc.do_job({"is": "pano", "arg": ""}, {}), "📋 Panoda:\nşifre değil")
+        with self.ps(""):
+            self.assertIn("yazı yok", pc.clipboard(""))
+
+    def test_clean_counts_first_and_keeps_new_files(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {"LOCALAPPDATA": d}):
+            self.assertIn("bulamadım", pc.clean_temp(True))
+            sub = Path(d) / "Temp" / "alt"
+            sub.mkdir(parents=True)
+            old = sub / "eski.tmp"
+            old.write_text("12345")
+            later = time.time() + (pc.TEMP_DAYS + 1) * 86400
+            self.assertIn("eski geçici dosya yok", pc.clean_temp(True))
+            self.assertTrue(old.exists(), "yeni dosya silinmez")
+            with mock.patch.object(pc.time, "time", lambda: later):
+                self.assertIn("1 eski geçici dosya var", pc.do_job({"is": "temizle", "arg": ""}, {}))
+                self.assertTrue(old.exists(), "onaysız silinmez")
+                self.assertIn("1 eski geçici dosyayı sildim", pc.do_job({"is": "temizle", "arg": "onayla"}, {}))
+            self.assertFalse(old.exists())
+            self.assertTrue(sub.exists())
+
+    @unittest.skipUnless(os.name == "nt", "bağlantı klasörü Windows'a özgü")
+    def test_clean_does_not_follow_junctions(self):
+        with tempfile.TemporaryDirectory() as d:
+            outside, root = Path(d) / "belgeler", Path(d) / "Temp"
+            outside.mkdir()
+            root.mkdir()
+            (outside / "tez.docx").write_text("x")
+            subprocess.run(["cmd", "/c", "mklink", "/J", str(root / "baglanti"), str(outside)], check=True, capture_output=True)
+            files, done = pc.old_temp_files(root, time.time() + 30 * 86400, time.monotonic() + 5)
+            os.rmdir(root / "baglanti")
+        self.assertEqual((files, done), ([], True))
 
 
 class HandTest(unittest.TestCase):

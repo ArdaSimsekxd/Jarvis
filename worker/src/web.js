@@ -63,6 +63,9 @@ function host(url) {
   }
 }
 
+// Tek arama, yorumsuz sonuç (/arastir ve /izle)
+export const webSearch = (ctx, query, extra = {}) => tavily(ctx, SEARCH_URL, { query, search_depth: "basic", max_results: MAX_RESULTS, topic: "general", ...extra });
+
 export function sourceList(results) {
   return results.map((r, i) => `${i + 1}. <a href="${esc(r.url)}">${esc(clip(r.title, 80) || host(r.url))}</a>`).join("\n");
 }

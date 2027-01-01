@@ -32,6 +32,7 @@ export const TURLER = {
   evening: { oncelik: "normal", omur: 360 },
   diger: { oncelik: "normal", omur: 720 },
   firsat: { oncelik: "dusuk", omur: 1440 },
+  izleme: { oncelik: "dusuk", omur: 1440 },
   menu: { oncelik: "dusuk", omur: 180 },
   nem: { oncelik: "dusuk", omur: 180 },
   ani: { oncelik: "dusuk", omur: 60 },
@@ -168,7 +169,7 @@ export function plan({ items = [], kuyruk = [], durum = {}, ayar: rawAyar, bag =
   return { gonder: metinler, kuyruk: q, durum: { ...st, sayac } };
 }
 
-const KARAR_AD = { masada: "Windows bildirimi oldu", simdi: "hemen", beklet: "bekletildi", birlestir: "özete girdi", sustur: "panel açıktı", tekrar: "tekrar", butce: "bütçe doldu", bayat: "süresi geçti", dusur: "düşürüldü" };
+const KARAR_AD = { masada: "Windows'ta da gösterildi", telegram: "uygulamaya ulaşmadı, Telegram'dan gitti", simdi: "hemen", beklet: "bekletildi", birlestir: "özete girdi", sustur: "panel açıktı", tekrar: "tekrar", butce: "bütçe doldu", bayat: "süresi geçti", dusur: "düşürüldü" };
 
 // Son 7 günün sayıları, türlere göre (metin, saat ya da kişisel veri yok).
 export function sayacText(sayac = {}) {

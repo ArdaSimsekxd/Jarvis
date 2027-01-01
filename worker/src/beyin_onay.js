@@ -8,6 +8,7 @@ import { confirmMove, cancelDays, loadState } from "./fitness.js";
 import { loadMemory, matchNotes, noteData, noteLine } from "./memory.js";
 import { dropPlan } from "./gorev.js";
 import { partialAnswer } from "./gorev_dil.js";
+import { HEP, izinTuru, izinVer } from "./izin.js";
 
 export const cancelQuestion = /^(?:iptal ettin mi|iptal edildi mi|iptal oldu mu|iptal ettin mi acaba)[.!?]*$/;
 export const cancelHelp = "İptal işlemi başlatmadım. Günleri açıkça yazar mısın? Örneğin “Pazartesi ve salı fitness randevularımı iptal et”.";
@@ -149,6 +150,11 @@ export async function resolvePending(message, ctx, run, moveOnly = false) {
     if (/^(hayir|iptal|vazgec|vazgectim|simdi alma)$/.test(s)) return "Tamam, randevu almadım.";
     if (/^(evet|olur|onayla|tamam|simdi al)\b/.test(s)) return "Önceki randevu isteğini uygulamadım. Yeni gün ve saatleri belirtir misin?";
     return null;
+  }
+  if (HEP.test(plain(message).replace(/[.!?]+$/, "").trim())) {   // "hep izin ver": yapar ve bir daha sormaz (yalnız iki hatırlatma işi)
+    const tur = izinTuru(pending);
+    if (!tur) return "Bunun için sürekli izin almıyorum, her seferinde sorarım. Şimdi yapmadım; istersen yeniden iste.";
+    return await run({ command: pending.command, args: pending.args }) + await izinVer(ctx.kv, tur);
   }
   const word = message.length <= 30 ? plain(message).split(/[\s,.!?]+/)[0] : "";   // "evet lütfen" de olur
   if (["evet", "onay", "onayla", "onayliyorum", "tamam", "olur", "yap", "aynen"].includes(word)) {

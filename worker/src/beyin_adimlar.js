@@ -7,9 +7,9 @@ import { lineAtStop, mentionedLine, mentionedStop, splitLine, stopCode } from ".
 import { WEEKDAYS, WEEKDAY_KEYS, dateKey, esc, listNumber, parseDay, plain, trParts, trToMs } from "./logic.js";
 
 // Saati açık hatırlatma istekleri modele sorulmaz: şemalı planlayıcı bunları "hava"ya çevirebiliyor (eval: hat-01).
-// Belirsiz olanlar (dakikasız 1-7 arası saat, sabah/akşam, geçmiş zaman) planlayıcıya kalır.
-const REMIND_END = /(?:\s+bana)?\s+hatırlat(?:ır mısın|abilir misin|ırsın)?(?:\s+bana)?[.!?\s]*$/;
-const REMIND_DAY = "bugün|yarın|pazartesi|salı|çarşamba|perşembe|cuma|cumartesi|pazar";
+// Belirsiz olanlar (sabah/akşam denmeyen dakikasız 1-7 arası saat, gece, geçmiş zaman) planlayıcıya kalır.
+const REMIND_END = /(?:\s+bana)?\s+hat[ıi]rlat(?:[ıi]r m[ıi]s[ıi]n|abilir misin|[ıi]rs[ıi]n)?(?:\s+bana)?[.!?\s]*$/;
+const REMIND_DAY = "bug[üu]n|yar[ıi]n|pazartesi|sal[ıi]|[çc]ar[şs]amba|per[şs]embe|cuma|cumartesi|pazar";
 export function reminderRequest(message, nowMs) {
   const low = String(message ?? "").toLocaleLowerCase("tr").replace(/[’`]/g, "'").replace(/\s+/g, " ").trim();
   if (!REMIND_END.test(low)) return null;
@@ -26,11 +26,17 @@ export function reminderRequest(message, nowMs) {
     const text = what(rel[3]);
     return +rel[1] >= 1 && text ? `${+rel[1]} ${rel[2] === "saat" ? "saat" : "dk"} ${text}` : null;
   }
-  const abs = new RegExp(`^(?:(${REMIND_DAY}) )?(?:saat )?(\\d{1,2})(?:[:.](\\d{2}))? ?'?(?:da|de|ta|te) (.+)$`).exec(head);
+  const abs = new RegExp(`^(?:(${REMIND_DAY}) )?(?:(sabah|akşam|aksam|öğleden sonra|ogleden sonra) )?(?:saat )?(\\d{1,2})(?:[:.](\\d{2}))? ?'?(?:da|de|ta|te) (.+)$`).exec(head);
   if (!abs) return null;
-  const h = +abs[2], m = abs[3] ? +abs[3] : 0, text = what(abs[4]);
-  if (!text || h > 23 || m > 59 || (!abs[3] && h < 8)) return null;
-  const day = parseDay(abs[1] ?? "", nowMs);
+  const part = abs[2], m = abs[4] ? +abs[4] : 0, text = what(abs[5]);
+  let h = +abs[3];
+  // Soru ya da geçmiş ("ne konuştuk", "dersim var mı", "söylediğin şeyi") hatırlatma değildir; ikinci bir saat varsa hangisi belirsizdir
+  if (/\b(?:ne|neler|kim\w*|nere\w*|hangi|kac|nasil|m[iu])\b|[dt][iu]g[iu]|,.*\d|\d ?'?(?:de|da|te|ta)\b/.test(plain(text))) return null;
+  if (!text || h > 23 || m > 59 || (!part && !abs[4] && h < 8)) return null;
+  if (part && (h === 0 || h >= 12)) { if (part === "sabah" || h === 0 || h === 12) return null; }   // "akşam 12", "sabah 14": planlayıcıya
+  else if (part && part !== "sabah") h += 12;
+  let day = parseDay(abs[1] ?? "", nowMs);
+  if (day !== null && part && !abs[1] && day + (h * 60 + m) * 60000 <= nowMs) day += DAY;   // "sabah 7'de" geçtiyse yarın sabah
   if (day === null || day + (h * 60 + m) * 60000 <= nowMs) return null;
   return `${dayArg(day)} ${two(h)}:${two(m)} ${text}`;
 }
@@ -146,6 +152,8 @@ export function toSteps(actions, nowMs, message = "") {
         steps.push({ type: "confirm", command: "pc", args: first, label });
       } else if (["ayir", "kaldir", "unut"].includes(first)) {
         steps.push({ type: "confirm", command: "pc", args: "ayir", label: "Bilgisayarın Jarvis bağlantısını kaldır" });
+      } else if (/^(?:pano|temizle)/.test(first)) {
+        steps.push({ type: "say", text: "Panoya bakmayı ve geçici dosyaları temizlemeyi yalnız sen <code>/pc pano</code> ya da <code>/pc temizle</code> yazınca yaparım." });
       } else {
         steps.push({ type: "private", label: "bilgisayar", command: "pc", args: job });
       }

@@ -47,7 +47,7 @@ jq -n --arg TELEGRAM_BOT_TOKEN "$TELEGRAM_BOT_TOKEN" --arg TELEGRAM_CHAT_ID "$TE
   --arg GH_TOKEN "${DISPATCH_TOKEN:-}" --arg CANVAS_TOKEN "${CANVAS_TOKEN:-}" --arg CANVAS_BASE_URL "${CANVAS_BASE_URL:-}" \
   --arg SCHEDULE "${DERS_PROGRAMI:-}" --arg BOOKED_USERNAME "${BOOKED_USERNAME:-}" --arg BOOKED_PASSWORD "${BOOKED_PASSWORD:-}" \
   --arg TAVILY_API_KEY "${TAVILY_API_KEY:-}" --arg TRACK17_KEY "${TRACK17_KEY:-}" --arg GOOGLE_TTS_KEY "${GOOGLE_TTS_KEY:-}" --arg SORUN_KEY "${SORUN_KEY:-}" \
-  --arg PROFIL "${PROFIL:-}" --arg GROQ_API_KEY "${GROQ_API_KEY:-}" --arg ANTHROPIC_API_KEY "${ANTHROPIC_API_KEY:-}" \
+  --arg PROFIL "${PROFIL:-}" --arg GROQ_API_KEY "${GROQ_API_KEY:-}" --arg GEMINI_API_KEY "${GEMINI_API_KEY:-}" --arg ANTHROPIC_API_KEY "${ANTHROPIC_API_KEY:-}" \
   --arg GMAIL_ADRES "${GMAIL_ADRES:-}" --arg GMAIL_UYGULAMA_SIFRESI "${GMAIL_UYGULAMA_SIFRESI:-}" --arg GOOGLE_TAKVIM_ICS "${GOOGLE_TAKVIM_ICS:-}" \
   '$ARGS.named | with_entries(select(.value != ""))' > "$RUNNER_TEMP/secrets.json"
 npx --yes wrangler@4 secret bulk "$RUNNER_TEMP/secrets.json"
@@ -77,6 +77,10 @@ curl -sS "$TG/setMyCommands" -H "Content-Type: application/json" -d '{"commands"
   {"command":"firsatlar","description":"Sana uygun yarışma ve programlar"},
   {"command":"ara","description":"İnternette ara: /ara soru"},
   {"command":"ozetle","description":"Bağlantıdaki sayfayı özetle"},
+  {"command":"arastir","description":"Derin araştırma: kaynaklı rapor"},
+  {"command":"izle","description":"Konu izle: yeni gelişme olunca haber"},
+  {"command":"sesli","description":"Sesli cevap ve sesli günün özeti"},
+  {"command":"izin","description":"Sormadan yaptığım küçük işler"},
   {"command":"panel","description":"Jarvis paneli: her şey tek ekranda"},
   {"command":"durum","description":"Jarvis durumu: işler, yapay zekâ, bilgisayar"},
   {"command":"kota","description":"Bugünkü yapay zekâ kotası: kaç mesaj kaldı"},
@@ -89,6 +93,7 @@ curl -sS "$TG/setMyCommands" -H "Content-Type: application/json" -d '{"commands"
   {"command":"pc","description":"Bilgisayarın: /pc kilitle, /pc ekran, /pc kayıp, /pc bağla"},
   {"command":"el","description":"Fiyat takibi, ürün ve bilet karşılaştırma, form"},
   {"command":"ekran","description":"Ekranımda ne var: /ekran bu hata ne diyor"},
+  {"command":"kamera","description":"Bilgisayar kamerasına bak: elimdeki ne"},
   {"command":"dosya","description":"Ders dosyalarına sor: PDF ya da slayt gönder"},
   {"command":"rutin","description":"Tek sözle birkaç iş: film zamanı"},
   {"command":"pilot","description":"Bir uygulamayı senin yerine kullanır"},

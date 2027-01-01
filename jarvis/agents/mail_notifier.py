@@ -158,6 +158,17 @@ def attachment_names(msg):
     return [decode(p.get_filename()) for p in msg.iter_attachments() if p.get_filename()]
 
 
+def guarded(read, fallback):
+    try:
+        return read()
+    except Exception as e:
+        print(f"Bir mail okunamadı ({type(e).__name__})")
+        return fallback
+
+
+UNREADABLE = "📧 Başlığı bozuk olduğu için okuyamadığım bir mail geldi. Okul mail kutundan bakabilirsin."
+
+
 def notification(msg):
     name, addr = parseaddr(decode(msg.get("From")))
     sender = name or addr or "(bilinmeyen gönderen)"
@@ -321,9 +332,12 @@ def mail_record(uid, msg):
 
 def mail_key(msg):
     """Mailin numaradan bağımsız kimliği (Message-ID'nin kısa özeti). Mail kutusu taşınıp numaralar değişse de aynı kalır."""
-    ident = str(msg.get("Message-ID") or "").strip()
-    if not ident:
-        ident = "|".join(str(msg.get(h) or "") for h in ("Date", "From", "Subject"))
+    try:
+        ident = str(msg.get("Message-ID") or "").strip()
+        if not ident:
+            ident = "|".join(str(msg.get(h) or "") for h in ("Date", "From", "Subject"))
+    except Exception:   # Python'un ayrıştıramadığı başlık: ham hâli kullanılır
+        ident = "|".join(f"{k}:{v}" for k, v in msg.raw_items() if k.lower() in ("message-id", "date", "from", "subject"))
     return hashlib.sha256(ident.encode("utf-8", "replace")).hexdigest()[:16]
 
 
@@ -338,7 +352,10 @@ def latest_records(mailbox, count):
     for uid in mailbox.all_uids()[-count:]:
         msg = mailbox.fetch(uid)
         if msg is not None:
-            out.append(mail_record(uid, msg))
+            try:
+                out.append(mail_record(uid, msg))
+            except Exception as e:   # tek bozuk mail listeyi durdurmasın
+                print(f"Bir mail okunamadı ({type(e).__name__})")
     return out
 
 
@@ -400,20 +417,22 @@ def run(mailbox, send, state, on_message=None, canvas_host="", store=None):
                 # Son başarılı UID korunur. Sonraki SEARCH silinen maili zaten listelemez.
                 raise RuntimeError("Mail okunamadı, sonraki kontrolde yeniden denenecek.")
             key = mail_key(msg)
-            rec = mail_record(uid, msg)
-            silenced = recent_mail.is_muted(rec, mute)
-            if not silenced:
+            # Bozuk mail arkadakileri bekletmesin. Üçü ayrı: metni kurulamayan mailin susturması ve kopya ayrımı kaybolmaz.
+            rec = guarded(lambda: mail_record(uid, msg), None)
+            copy = guarded(lambda: canvas_duplicate(msg, canvas_host), False)
+            silenced = rec is not None and recent_mail.is_muted(rec, mute)
+            if rec is not None and not silenced:
                 records.append(rec)   # Canvas kopyaları da bota aktarılır
             if key in seen:
                 pass   # bu turda ya da daha önce bildirildi
             elif silenced:
                 muted += 1   # panelde "ilgilenmiyorum" denmişti: bildirilmez, görüldü sayılır
                 remember(data, key)
-            elif canvas_duplicate(msg, canvas_host):
+            elif copy:
                 duplicates += 1
                 remember(data, key)
             else:
-                send(notification(msg))
+                send(guarded(lambda: notification(msg), UNREADABLE))
                 sent += 1
                 remember(data, key)
                 if on_message:

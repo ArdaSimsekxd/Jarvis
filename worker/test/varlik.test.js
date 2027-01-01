@@ -34,7 +34,7 @@ function fakePc(hub, answer) {
 }
 function hubEnv() {
   const state = fakeState(), hub = new PcHub(state, {}), pushes = [];
-  hub.pushAll = async (data) => { pushes.push(data); return { sent: 1 }; };
+  hub.pushAll = async (data, opts) => { pushes.push({ ...data, ...opts }); return { sent: 1 }; };
   const PC = { idFromName: (x) => x, get: () => ({ fetch: (url, init) => hub.fetch(new Request(url, init)) }) };
   return { state, hub, pushes, PC };
 }
@@ -72,10 +72,10 @@ test("PcHub'da teslim işi çökerse eski yol çalışır: bildirimler hemen gid
     }),
   };
   await deliverRound({ PC, KV: kvOf() }, { now: at(13, 1), schedule: {}, kv: kvOf() }, [{ t: "📦 Kargo dağıtımda", tur: "kargo" }]);
-  assert.deepEqual(pushes, [{ title: "Jarvis", body: "📦 Kargo dağıtımda" }]);
+  assert.deepEqual(pushes, [{ title: "Jarvis", body: "📦 Kargo dağıtımda", metin: "📦 Kargo dağıtımda" }]);
 });
 
-test("masa başındayken bildirim Windows bildirimi olur; eski ajan, boşta ya da gösterilemeyen bildirim telefona düşer", async () => {
+test("bildirim telefona her zaman gider; masa başındayken Windows bildirimi de çıkar", async () => {
   const run = async (answer) => {
     const { state, hub, pushes, PC } = hubEnv();
     const pc = fakePc(hub, answer);
@@ -85,12 +85,14 @@ test("masa başındayken bildirim Windows bildirimi olur; eski ajan, boşta ya d
   };
   let x = await run((j) => (j.is === "bosta" ? "42" : "ok"));
   assert.equal(x.r.masada, 1);
-  assert.equal(x.pushes.length, 0);
+  assert.equal(x.pushes.length, 1);
+  assert.equal(x.pushes[0].yalnizTel, true, "Windows bildirimi çıktı: tarayıcıya ikinci kez gitmez");
   assert.deepEqual(x.jobs.map((j) => j.is), ["bosta", "bildir"]);
   assert.deepEqual(JSON.parse(x.jobs[1].arg), { title: "⏰ İlaç", body: "Saat 13:00" });
   // Bildirim gösterilemedi (Windows bildirimleri kapalı): telefona
   x = await run((j) => (j.is === "bosta" ? "42" : "gosterilemedi"));
   assert.equal(x.pushes.length, 1);
+  assert.equal(x.pushes[0].yalnizTel, false);
   // Eski ajan "bosta"yı bilmez: bildir hiç gönderilmez
   x = await run(() => "Bu işi bilmiyorum. Programın yeni sürümü gerekebilir");
   assert.deepEqual(x.jobs.map((j) => j.is), ["bosta"]);

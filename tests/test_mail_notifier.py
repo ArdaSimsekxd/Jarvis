@@ -100,6 +100,26 @@ class MailNotifierTest(unittest.TestCase):
         self.assertIn("Konu 3", retry[1])
         self.assertEqual(self.run_once(box), [])
 
+    def test_unreadable_headers_do_not_block_later_mails(self):
+        box = FakeMailbox({})
+        self.run_once(box)
+        raw = "From: =?utf-8?q?A=0AB?= <a@b.c>\r\nSubject: x\r\nMessage-ID: <[abc]@x>\r\n\r\nhi".encode()
+        box.mails = {1: email.message_from_bytes(raw, policy=email.policy.default), 2: make("a@b.c", "Sağlam")}
+        sent = self.run_once(box)
+        self.assertEqual(sent[0], mn.UNREADABLE)
+        self.assertIn("Sağlam", sent[1])
+        self.assertEqual(self.run_once(box), [])
+
+    def test_unreadable_body_keeps_duplicate_and_mute_checks(self):
+        box = FakeMailbox({})
+        self.run_once(box)
+        box.mails = {1: make("a@b.c", "Konu")}
+        with mock.patch.object(mn, "notification", side_effect=ValueError), mock.patch.object(mn, "canvas_duplicate", return_value=True):
+            self.assertEqual(self.run_once(box), [])   # Canvas kopyası: "okunamadı" bildirimi de gitmez
+        box.mails[2] = make("a@b.c", "Konu 2")
+        with mock.patch.object(mn, "notification", side_effect=ValueError):
+            self.assertEqual(self.run_once(box), [mn.UNREADABLE])
+
     def test_expunge_between_search_and_fetch(self):
         box = FakeMailbox({})
         self.run_once(box)

@@ -82,6 +82,7 @@ export const BILDIRIM_OPS = {
   },
   async push(hub, body) {
     const title = String(body.title ?? "Jarvis").slice(0, 80), text = String(body.body ?? "").slice(0, 400);
-    return hub.pushAll({ title, body: text, url: noticeUrl(title === "Jarvis" ? text : title) });
+    const metin = typeof body.metin === "string" ? body.metin.slice(0, 4000) : undefined;
+    return hub.pushAll({ title, body: text, url: noticeUrl(title === "Jarvis" ? text : title) }, { metin, yalnizTel: body.yalnizTel === true });
   },
 };

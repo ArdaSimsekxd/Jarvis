@@ -5,9 +5,9 @@ import { fitnessPicker } from "./fitness_picker.js";
 // Jarvis paneli: Jarvis'in bildiği her şeyi tek ekranda gösteren, Iron Man tarzı sayfa.
 // Sayfanın kendisi veri içermez; veriler yalnızca gizli anahtarla (/panel komutunun verdiği bağlantı) okunur.
 import { muted } from "./rehber.js";
-import { addItem, doneById, loadItems } from "./aklimda.js";
+import { loadItems } from "./aklimda.js";
 import { MAX_ANI_BYTES, aniImage, aniList, aniSummary, dropAni, isJpeg, loadAni, saveAni, setCaption, validDay } from "./ani.js";
-import { lessonsFor, MAIL_KEY, WEEKDAYS, dateKey, esc, gradeData, isMissing, isSubmitted, oneLine, plain, sameKey, trParts, trToMs } from "./logic.js";
+import { ReadFail, lessonsFor, MAIL_KEY, WEEKDAYS, dateKey, esc, gradeData, isMissing, isSubmitted, oneLine, plain, sameKey, trParts, trToMs } from "./logic.js";
 import { panelProfile } from "./tanima.js";
 import { loadMemory, removeNote } from "./memory.js";
 import { dateSuggestions, htmlText, remindNote } from "./dates.js";
@@ -16,9 +16,10 @@ import { readWorld } from "./dunya.js";
 import { PANEL_HTML, PANEL_VERSION } from "./panel_page.js";
 import { cmdDevamsizlik, loadDevam, standing } from "./devam.js";
 import { cmdFinal } from "./final.js";
-import { cmdOdeme, loadPayments } from "./odeme.js";
+import { loadPayments } from "./odeme.js";
+import { sirali } from "./pc_is_sira.js";
 import { MAX_TEXT as TASK_TEXT, ONERI_PREFIX, cmdGorev, dropPlan, loadTasks, openTasks } from "./gorev.js";
-import { MAX_KURUS, addSpending, cmdButce, fmtTl, monthSummary, parseAmount, removeSpending } from "./harcama.js";
+import { MAX_KURUS, fmtTl, monthSummary, parseAmount } from "./harcama.js";
 import { countdownText, examAt, examLabel, upcomingExams } from "./sinav.js";
 import { ICON_180, ICON_512 } from "./app_icons.js";
 import { CLOUD_VOICES, MAX_SPOKEN, sayText } from "./ses.js";
@@ -140,8 +141,9 @@ export function senderKey(m) {
   return addr.includes("@") ? addr : foldText(m?.from).slice(0, 100);
 }
 
-export async function loadMute(kv) {
-  const data = await readJson(kv, MUTE_KEY);
+export async function loadMute(kv, strict = false) {
+  const data = await readJson(kv, MUTE_KEY, strict);
+  if (strict && data !== null && (typeof data !== "object" || Array.isArray(data))) throw new ReadFail("susturma kaydı bozuk");
   return Object.fromEntries(MUTE_BY.map((by) => [by, (Array.isArray(data?.[by]) ? data[by] : []).filter((e) => e?.k)]));
 }
 
@@ -159,7 +161,7 @@ export async function muteMail(kv, id, by) {
   if (!m) return { error: "Bu mail artık listede yok." };
   const k = by === "from" ? senderKey(m) : subjectKey(m.subject);
   if (!k) return { error: by === "from" ? "Bu mailin göndereni okunamadı." : "Bu mailin konusu yok." };
-  const mute = await loadMute(kv);
+  const mute = await loadMute(kv, true);
   if (!mute[by].some((e) => e.k === k)) {
     const label = String((by === "from" ? m.from || m.addr : m.subject) ?? "").slice(0, 120);
     const n = by === "from" ? foldText(m.from).slice(0, 100) : "";
@@ -171,7 +173,7 @@ export async function muteMail(kv, id, by) {
 }
 
 export async function unmuteMail(kv, by, k) {
-  const mute = await loadMute(kv);
+  const mute = await loadMute(kv, true);
   if (!MUTE_BY.includes(by) || !mute[by].some((e) => e.k === k)) return false;
   mute[by] = mute[by].filter((e) => e.k !== k);
   await kv.put(MUTE_KEY, JSON.stringify(mute));
@@ -370,10 +372,11 @@ export function devamToday(state, schedule, today, now) {
   return out;
 }
 
-async function readJson(kv, key) {
+async function readJson(kv, key, strict = false) {
   try {
     return JSON.parse(await kv.get(key));
-  } catch {
+  } catch (err) {
+    if (strict) throw new ReadFail(err?.message);
     return null;
   }
 }
@@ -446,7 +449,7 @@ export async function buildPanel(ctx, src) {
     now, greeting: greeting(now), v: PANEL_VERSION,
     homework: canvas.homework, canvas: canvas.ok, grades: canvas.grades ?? { graded: [], totals: [] },
     ...data,
-    planner:pc?.planner ?? null, noticeAt:pc?.noticeAt ?? 0, pushDevices:pc?.devices ?? null,
+    planner:pc?.planner ?? null, noticeAt:pc?.noticeAt ?? 0, pushPhones:pc?.phones ?? null,
     week:[...(data.week ?? []),...weekEvents({homework:canvas.homework},now)].sort((a,b)=>a.at-b.at),
     ...(pc && Object.hasOwn(pc, "resume") ? { resume: pc.resume } : {}),
     dayFlow: dayFlow(data.lessons.today, dayFitness, data.reminders, canvas.homework, now),
@@ -732,9 +735,9 @@ export async function handlePanel(request, ctx, src) {
     if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
     const body = await request.json().catch(() => ({}));
     if (request.method === "POST") {
-      const r = await addItem(ctx.kv, body.text, ctx.now, ctx.id?.() ?? crypto.randomUUID().slice(0, 8));
+      const r = await sirali(ctx, "aklimdaEkle", body.text);
       if (r.error) return json({ ok: false, error: r.error.replace(/<[^>]+>/g, "") }, r.dup ? 409 : 400);
-    } else if (!(await doneById(ctx.kv, String(body.id ?? "")))) {
+    } else if (!(await sirali(ctx, "aklimdaBitti", String(body.id ?? "")))) {
       return json({ ok: false }, 404);
     }
     await ctx.pc?.call("notify").catch(() => {});
@@ -904,14 +907,14 @@ export async function handlePanel(request, ctx, src) {
       if (kurus == null) return json({ error: "Tutarı sayı olarak yaz (örn. 85 ya da 85,50)." }, 400);
       if (!/^[\p{L}\d]{1,30}$/u.test(cat)) return json({ error: "Kategori tek kelime olmalı (en fazla 30 harf)." }, 400);
       if (note.length > 80) return json({ error: "Not en fazla 80 karakter olabilir." }, 400);
-      const added = await addSpending(ctx.kv, { kurus, cat, note, day: ctx.now });   // panelden yalnız bugüne
+      const added = await sirali(ctx, "harcamaEkle", { kurus, cat, note, day: ctx.now });   // panelden yalnız bugüne
       if (added.error) return json({ error: added.error }, 400);
       return json({ ok: true, id: added.item.id, warn: added.warnings });   // düz yazı; sayfa textContent ile gösterir
     }
     if (request.method === "DELETE") {
       const id = Number(body.id);
       if (!Number.isInteger(id) || id < 1) return json({ error: "kayıt" }, 400);
-      const { gone, unpaid = [] } = await removeSpending(ctx.kv, ctx.now, id);
+      const { gone, unpaid = [] } = await sirali(ctx, "harcamaSil", id);
       if (!gone) return json({ error: "yok" }, 404);
       if (!unpaid.length) return json({ ok: true });
       await ctx.pc?.call("notify").catch(() => {});   // ödeme Yaklaşanlar'a geri döner
@@ -921,11 +924,11 @@ export async function handlePanel(request, ctx, src) {
   // Harcama bölümünden aylık bütçe: /harcama butce ile aynı yol (cmdButce). Bütçe buildPanel'de yok: notify gerekmez.
   if (path === "/panel/butce" && (request.method === "POST" || request.method === "DELETE")) {
     if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
-    if (request.method === "DELETE") return json({ ok: true, text: replyText(await cmdButce(["sil"], ctx)) });
+    if (request.method === "DELETE") return json({ ok: true, text: replyText(await sirali(ctx, "butce", ["sil"])) });
     const tutar = String((await request.json().catch(() => ({}))).tutar ?? "").trim().replace(/\s+/g, "");
     const kurus = parseAmount(tutar);
     if (kurus == null || kurus <= 0 || kurus > MAX_KURUS) return json({ error: "Bütçe 0'dan büyük ve 100.000 TL'den küçük bir tutar olmalı." }, 400);
-    return json({ ok: true, text: replyText(await cmdButce([tutar], ctx)) });
+    return json({ ok: true, text: replyText(await sirali(ctx, "butce", [tutar])) });
   }
   // Menüdeki telefon bildirimi ayarı (akıllı teslim): ayar PcHub'da, sınırları oradaki ayarOf denetler; KV okunmaz.
   if (path === "/panel/teslim" && (request.method === "GET" || request.method === "POST")) {
@@ -982,8 +985,8 @@ export async function handlePanel(request, ctx, src) {
     const body = await request.json().catch(() => ({}));
     const id = Number(body.id), ay = String(body.ay ?? "");
     if (!Number.isInteger(id) || id < 1 || !/^\d{4}-(0[1-9]|1[0-2])$/.test(ay)) return json({ error: "ödeme" }, 400);
-    if (!(await loadPayments(ctx.kv)).items.some((x) => x.id === id)) return json({ ok: false }, 404);
-    const text = replyText(await cmdOdeme(`odedim ${id} ${ay}`, ctx));
+    if (!(await sirali(ctx, "odemeler")).items.some((x) => x.id === id)) return json({ ok: false }, 404);
+    const text = replyText(await sirali(ctx, "odeme", `odedim ${id} ${ay}`));
     await ctx.pc?.call("notify").catch(() => {});
     return json({ ok: true, text });
   }
@@ -1033,7 +1036,7 @@ export async function handlePanel(request, ctx, src) {
   // ?yazi=1 (mikrofon düğmesi): yalnızca yazıya çevrilir, hiçbir şey çalıştırılmaz; yazıyı kullanıcı görüp kendisi gönderir.
   if (path === "/panel/voice" && request.method === "POST") {
     if (!(await authorized(request, ctx.kv))) return json({ error: "yetkisiz" }, 401);
-    const only = new URL(request.url).searchParams.get("yazi") === "1";
+    const params = new URL(request.url).searchParams, only = params.get("yazi") === "1";
     const off = "Sesli komut bu kurulumda açık değil.";
     if (only ? !src.transcribe : !src.voice) return json(only ? { text: "", error: off } : { text: "", replies: [off] });
     if (Number(request.headers.get("Content-Length") ?? 0) > MAX_PANEL_AUDIO) return json({ error: "Kayıt çok uzun (en fazla 1 dakika)." }, 413);
@@ -1044,14 +1047,14 @@ export async function handlePanel(request, ctx, src) {
     const failed = "Sesi yazıya çeviremedim. Birazdan tekrar dener misin ya da yazarak gönderir misin?";
     try {
       if (only) {
-        const text = await src.transcribe(bytes);
-        return json(text ? { text } : { text: "", error: deaf });
+        const { text, heard } = await src.transcribe(bytes, params.get("son") === "1");
+        return json(text ? { text, ...(heard ? { heard } : {}) } : { text: "", error: deaf });
       }
       const r = await src.voice(bytes);
       const spoke = Date.now();
-      if (!r.text) return json({ text: "", replies: [deaf] });
+      if (!r.text) return json({ text: "", replies: [deaf], bos: true });   // bos: panel bir kez daha dinler
       // İşlem sonucu kesinleştikten sonra seslendirme ve ortak geçmiş birbirini beklemez.
-      const audio = withAudio(r, new URL(request.url).searchParams.get("ses"), ctx);
+      const audio = withAudio(r, params.get("ses"), ctx);
       const log = Promise.resolve().then(() => src.logVoice?.(r)).catch(() => console.error("Sesli tur kaydedilemedi"));
       const out = await audio;
       const ses = Date.now() - spoke;
