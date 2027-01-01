@@ -1,5 +1,6 @@
 // PcHub.internal işleri: Kısa süreli panel önbelleği, yapay zekâ kotası sayacı ve sorun kaydı.
 // Her iş (hub, body) alır; hub PcHub'ın kendisidir (depo hub.state.storage). pc.js bu tabloyu OPS'a ekler; bu dosya pc.js'i içe almaz.
+import { addClaude } from "./claude.js";
 import { addUse } from "./kota.js";
 import { addProblem, problemsSince } from "./sorunlar.js";
 
@@ -25,6 +26,13 @@ export const KAYIT_OPS = {
   async aiget(hub, body) {
     const storage = hub.state.storage;
     return { state: (await storage.get("aiuse")) ?? null };
+  },
+  // Claude'un aylık harcaması (claude.js). usd yoksa yalnız okur.
+  async claudeuse(hub, body) {
+    const storage = hub.state.storage;
+    const r = addClaude(await storage.get("claudeuse"), body);
+    if (body.usd) await storage.put("claudeuse", r.state);
+    return r;
   },
   // Sorun kaydı (sorunlar.js): her mesajda yazılabilir, bu yüzden KV'de değil burada durur.
   async sorun(hub, body) {
