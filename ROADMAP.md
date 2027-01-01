@@ -4,7 +4,7 @@
 
 Bu dosya ilk sürümün iş listesidir. Başlangıç noktası [#142](https://github.com/ArdaSimsekxd/Jarvis/pull/142) sonrasındaki koddur. Bir özellik için kod bulunması kullanıcının cihazında etkin olduğu anlamına gelmez.
 
-**Son güncelleme** — 1 Ocak 2027. İlk sürümün on görevinden sekizi kodda tamam; 09 ve 10 cihaz denemesi bekliyor. Ondan sonra eklenenler aşağıda, "İlk sürümden sonra eklenenler" bölümünde.
+**Son güncelleme** — 2 Ocak 2027. İlk sürümün on görevinden sekizi kodda tamam; 09 ve 10 cihaz denemesi bekliyor. Ondan sonra eklenenler aşağıda, "İlk sürümden sonra eklenenler" bölümünde.
 
 ## Bugün hangi parçalar hazır?
 
@@ -57,8 +57,8 @@ Bunlar ilk sürümün on görevinin dışında, kullanım sırasında birlikte s
 
 ## Sıradaki
 
-1. **09 · Cihazda ses ve süreklilik** ve **10 · Sürüm kontrolü** — ilk sürümü kapatan cihaz denemeleri hâlâ açık. [Sürüm kontrol raporu](SURUM-KONTROLU.md) 20 Aralık'tan beri güncellenmedi; yeniden çalıştırılıp yeni özelliklerle birlikte belgelenmeli.
-2. **Görev motorunun iki pürüzü** — gecikme kuralı her görevi aynı boş vakitle ayrı ayrı tartıyor (birlikte sığmayan iki görev uyarı üretmiyor); günü geçmiş adımlar akşam takibinde bir daha sorulmuyor.
+1. **09 · Cihazda ses ve süreklilik** ve **10 · Sürüm kontrolü** — ilk sürümü kapatan cihaz denemeleri hâlâ açık. [Sürüm kontrol raporu](SURUM-KONTROLU.md) 2 Ocak'ta yenilendi: otomatik testler yeni akışlarla birlikte geçti; cihazda yapılacak denemeler raporun sonunda listeli.
+2. ~~**Görev motorunun iki pürüzü**~~ — [#251](https://github.com/ArdaSimsekxd/Jarvis/pull/251) ile düzeldi: gecikme kuralı görevleri birlikte tartıyor, günü geçmiş adımlar akşam yeniden soruluyor.
 3. **Claude sohbeti** — anahtar eklemeden önce `node worker/eval/sohbet.js` ile Gemma'yla kör karşılaştırma. Fark küçükse ücretli anahtar eklenmez.
 
 ## Kapsam ve maliyet
