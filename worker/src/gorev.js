@@ -519,15 +519,18 @@ export async function checkTaskFollowup(ctx, remember = null) {
   if ((await ctx.kv.get(mark)) != null) return { skipped: "soruldu" };
   if (await muted(ctx).catch(() => true)) return { skipped: "susturuldu" };
   const s = await loadTasks(ctx.kv, true);   // okunamazsa hata: işaret yazılmaz, sonraki tur dener
-  const refs = openTasks(s).flatMap((x) => x.adimlar.filter((a) => !a.bitti && a.gun === day).map((a) => [x, a])).slice(0, FOLLOW_MAX);
+  // Önce bugünün adımları, sonra günü geçmiş ama görevi hâlâ açık ve son günü gelmemiş olanlar: cevapsız kalan adım ertesi
+  // akşam yeniden sorulur, yoksa Günüm'de "geç" diye kalıp bir daha hiç sorulmuyordu
+  const steps = openTasks(s).flatMap((x) => x.adimlar.filter((a) => !a.bitti && a.gun && (a.gun === day || (a.gun < day && x.son >= day))).map((a) => [x, a]));
+  const refs = [...steps.filter(([, a]) => a.gun === day), ...steps.filter(([, a]) => a.gun < day)].slice(0, FOLLOW_MAX);
   if (!refs.length) {
     await ctx.kv.put(mark, "0", { expirationTtl: 2 * 24 * 3600 });
     return { skipped: "adım yok" };
   }
   const asked = (await ctx.kv.get(PENDING_KEY)) == null;
   const text = [
-    "🎯 <b>Bugünkü görev adımları</b>",
-    ...refs.map(([x, a], i) => `${i + 1}) ${esc(stepTitle(x, a))}`),
+    refs.some(([, a]) => a.gun < day) ? "🎯 <b>Görev adımları</b>" : "🎯 <b>Bugünkü görev adımları</b>",
+    ...refs.map(([x, a], i) => `${i + 1}) ${esc(stepTitle(x, a))}${a.gun < day ? ` · ${a.gun.slice(8)}.${a.gun.slice(5, 7)}'den kaldı` : ""}`),
     asked ? "Bitirdin mi? <b>evet</b> hepsini bitti işaretler, <b>hayır</b> boş vaktine kaydırır." : "Bitirdiklerini işaretle, kalanları kaydır:",
     `Tek tek: <code>/gorev tamam ${refs[0][0].id} ${refs[0][1].n}</code> · <code>/gorev kaydir ${refs[0][0].id} ${refs[0][1].n}</code>`,
   ].join("\n");

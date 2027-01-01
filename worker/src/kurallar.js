@@ -65,18 +65,28 @@ function paymentBudget(world, nowMs) {
 
 // Görev gecikmesi: son günü 3 gün içindeki açık görevde kalan adımların süresi (süresiz 45 dk) son güne kadarki boş
 // vakti aşıyor (gorevBos: readWorld hesaplar; boş vakit bilinmiyorsa yoktur ve bu kısım susar) ya da bir adım iki ya da
-// daha çok kez kaydı. Görev kaydı okunamazsa susar. ref: görev id'si ya da "id:adım".
+// daha çok kez kaydı. Görevler aynı boş vakti paylaşır: son günü daha erken (ya da aynı) olanların işi de o güne kadar
+// bitmeli, bu yüzden son güne göre sırayla toplanır. Görev kaydı okunamazsa susar. ref: görev id'si ya da "id:adım".
 function taskDelay(world) {
   if (world.eksik.includes("görevler")) return [];
-  const out = [];
-  for (const x of world.kaynak?.gorevler ?? []) {
-    const open = x.adimlar.filter((a) => !a.bitti);
-    const free = world.gorevBos?.[x.id];
-    const need = open.reduce((n, a) => n + stepMinutes(a), 0);
-    if (Number.isFinite(free) && open.length && need > free) {
+  const out = [], tasks = world.kaynak?.gorevler ?? [];
+  const openOf = (x) => x.adimlar.filter((a) => !a.bitti);
+  const needOf = (x) => openOf(x).reduce((n, a) => n + stepMinutes(a), 0);
+  const timed = tasks.filter((x) => Number.isFinite(world.gorevBos?.[x.id])).sort((a, b) => a.son.localeCompare(b.son) || a.id - b.id);
+  const late = new Map();
+  for (const x of timed) {
+    const free = world.gorevBos[x.id], need = needOf(x);
+    // Aynı son günlü görevler birbirinin işini de görür: hepsi o günün boş vaktini paylaşır
+    const sum = timed.filter((t) => t.son <= x.son).reduce((n, t) => n + needOf(t), 0);
+    if (need && sum > free) late.set(x.id, { free, need, sum });
+  }
+  for (const x of tasks) {
+    const open = openOf(x), l = late.get(x.id);
+    if (l) {
       const [, m, d] = x.son.split("-");
-      out.push({ tur: "gorev_gecikme", ref: String(x.id),
-        metin: `${x.hedef}: son güne (${d}.${m}) kadar ${open.length} adım ~${need} dk, boş vaktin ~${free} dk.` });
+      out.push({ tur: "gorev_gecikme", ref: String(x.id), metin: l.need > l.free
+        ? `${x.hedef}: son güne (${d}.${m}) kadar ${open.length} adım ~${l.need} dk, boş vaktin ~${l.free} dk.`
+        : `${x.hedef}: tek başına sığıyor ama son günü daha erken ya da aynı olan görevlerle birlikte ${d}.${m}'e kadar ~${l.sum} dk iş var, boş vaktin ~${l.free} dk.` });
     }
     for (const a of open.filter((a) => (a.kayma ?? 0) >= SHIFT_LIMIT)) {
       out.push({ tur: "gorev_gecikme", ref: `${x.id}:${a.n}`, metin: `${x.hedef}: «${a.metin}» ${a.kayma} kez ertelendi.` });
