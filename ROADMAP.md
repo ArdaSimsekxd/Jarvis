@@ -4,6 +4,8 @@
 
 Bu dosya ilk sürümün iş listesidir. Başlangıç noktası [#142](https://github.com/ArdaSimsekxd/Jarvis/pull/142) sonrasındaki koddur. Bir özellik için kod bulunması kullanıcının cihazında etkin olduğu anlamına gelmez.
 
+**Son güncelleme** — 1 Ocak 2027. İlk sürümün on görevinden sekizi kodda tamam; 09 ve 10 cihaz denemesi bekliyor. Ondan sonra eklenenler aşağıda, "İlk sürümden sonra eklenenler" bölümünde.
+
 ## Bugün hangi parçalar hazır?
 
 | Alan | Mevcut dayanak | Eksik kalan bağlantı |
@@ -38,6 +40,26 @@ Bu dosya ilk sürümün iş listesidir. Başlangıç noktası [#142](https://git
 - [ ] **10 · Sürüm kontrolü** — Python ve Worker testlerini çalıştır. Sahte hizmetlerle eskimiş fitness listesi, kısmi Canvas yanıtı, başarısız kayıt, çift bağlantı ve gece yarısını sınayarak sonuçları belgele. Panelde bir günlük akışı cihazda doğrula. Açık hata ve maliyetleri listele.
 
 **09–10 durumu** — Ölçüm aracı ve otomatik testler hazır. Windows ve telefon üzerinde gerçek ölçümler ile canlı günlük akış bekliyor. [Sürüm kontrol raporu](SURUM-KONTROLU.md).
+
+## İlk sürümden sonra eklenenler
+
+Bunlar ilk sürümün on görevinin dışında, kullanım sırasında birlikte seçilen işlerdir. Her satırın testleri kendi PR'ındadır.
+
+- **Panel ve bildirimler** ([#151](https://github.com/ArdaSimsekxd/Jarvis/pull/151)–[#166](https://github.com/ArdaSimsekxd/Jarvis/pull/166), [#183](https://github.com/ArdaSimsekxd/Jarvis/pull/183)–[#186](https://github.com/ArdaSimsekxd/Jarvis/pull/186), [#200](https://github.com/ArdaSimsekxd/Jarvis/pull/200), [#223](https://github.com/ArdaSimsekxd/Jarvis/pull/223), [#246](https://github.com/ArdaSimsekxd/Jarvis/pull/246)–[#247](https://github.com/ArdaSimsekxd/Jarvis/pull/247)) — parçacıklı çekirdek ve pencereler, Günüm, bildirim merkezi, Harcama ve Görevler bölümleri, Web Push.
+- **Okul araçları** ([#187](https://github.com/ArdaSimsekxd/Jarvis/pull/187)–[#208](https://github.com/ArdaSimsekxd/Jarvis/pull/208)) — fırsat taraması, çıkış uyarısı, final hesabı, sınav geri sayımı, devamsızlık ve ders sonu yoklaması, harcama ve bütçe, düzenli ödemeler, yedek ve geri yükleme.
+- **Dünya modeli** ([#209](https://github.com/ArdaSimsekxd/Jarvis/pull/209)–[#217](https://github.com/ArdaSimsekxd/Jarvis/pull/217)) — bütün kaynakları tek okumada toplayan durum nesnesi, risk kuralları ve teslim pencereleri, çıkışta yağış payı.
+- **Görev motoru** ([#218](https://github.com/ArdaSimsekxd/Jarvis/pull/218)–[#224](https://github.com/ArdaSimsekxd/Jarvis/pull/224)) — son tarihli, adım adım görevler; boş vakte göre plan önerisi, Günüm'de adımlar, akşam takibi, düz cümleler, panel bölümü ve kayıt güvenliği.
+- **Akıllı teslim ve bağlam** ([#225](https://github.com/ArdaSimsekxd/Jarvis/pull/225), [#227](https://github.com/ArdaSimsekxd/Jarvis/pull/227), [#228](https://github.com/ArdaSimsekxd/Jarvis/pull/228)) — bildirimlerin önceliğe ve ana göre beklemesi ya da birleşmesi, masada/derste/evde algısı, süreli odak oturumu.
+- **Beyin ve modeller** ([#226](https://github.com/ArdaSimsekxd/Jarvis/pull/226), [#229](https://github.com/ArdaSimsekxd/Jarvis/pull/229), [#237](https://github.com/ArdaSimsekxd/Jarvis/pull/237), [#240](https://github.com/ArdaSimsekxd/Jarvis/pull/240), [#242](https://github.com/ArdaSimsekxd/Jarvis/pull/242)) — ajan döngüsü, anlamsal bellek, Groq yedeği, Gemma'ya geçiş, isteğe bağlı Claude sohbeti (anahtar eklenmeden kapalı).
+- **Bilgisayar ve dış hizmetler** ([#230](https://github.com/ArdaSimsekxd/Jarvis/pull/230)–[#239](https://github.com/ArdaSimsekxd/Jarvis/pull/239), [#241](https://github.com/ArdaSimsekxd/Jarvis/pull/241)–[#243](https://github.com/ArdaSimsekxd/Jarvis/pull/243)) — jarvis-el (fiyat takibi, onaylı form), Çevrem, jarvis-ses, ekran ve kamera okuma, rutinler, Pilot, sesli kumanda, Gmail taslağı, Google Takvim, ders dosyası soru-cevabı, derin araştırma, konu izleme.
+- **Ses** ([#244](https://github.com/ArdaSimsekxd/Jarvis/pull/244), [#248](https://github.com/ArdaSimsekxd/Jarvis/pull/248)) — kısık sesi yükseltme, kaydın kesilmemesi, Gemini ile yazıya çevirme.
+- **Güvenilirlik** ([#201](https://github.com/ArdaSimsekxd/Jarvis/pull/201), [#205](https://github.com/ArdaSimsekxd/Jarvis/pull/205), [#245](https://github.com/ArdaSimsekxd/Jarvis/pull/245), [#249](https://github.com/ArdaSimsekxd/Jarvis/pull/249)) — inceleme düzeltmeleri, kayıt güvenliği, telefona ulaşmayan bildirimin Telegram'dan gitmesi.
+
+## Sıradaki
+
+1. **09 · Cihazda ses ve süreklilik** ve **10 · Sürüm kontrolü** — ilk sürümü kapatan cihaz denemeleri hâlâ açık. [Sürüm kontrol raporu](SURUM-KONTROLU.md) 20 Aralık'tan beri güncellenmedi; yeniden çalıştırılıp yeni özelliklerle birlikte belgelenmeli.
+2. **Görev motorunun iki pürüzü** — gecikme kuralı her görevi aynı boş vakitle ayrı ayrı tartıyor (birlikte sığmayan iki görev uyarı üretmiyor); günü geçmiş adımlar akşam takibinde bir daha sorulmuyor.
+3. **Claude sohbeti** — anahtar eklemeden önce `node worker/eval/sohbet.js` ile Gemma'yla kör karşılaştırma. Fark küçükse ücretli anahtar eklenmez.
 
 ## Kapsam ve maliyet
 
